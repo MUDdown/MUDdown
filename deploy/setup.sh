@@ -76,7 +76,13 @@ apt-get install -y -qq \
 
 # ── 3. Install Node.js 22 LTS ────────────────────────────────────────────────
 
-if ! command -v node &>/dev/null || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 22 ]]; then
+NODE_MIN="22.23.4"  # keep in sync with "engines.node" in package.json
+node_ok() {
+  command -v node &>/dev/null || return 1
+  printf '%s\n%s\n' "${NODE_MIN}" "$(node -v | tr -d v)" | sort -V -C
+}
+
+if ! node_ok; then
   echo "==> Installing Node.js 22..."
   NODESOURCE_SCRIPT=$(mktemp)
   trap 'rm -f "${NODESOURCE_SCRIPT}"' EXIT
@@ -88,6 +94,10 @@ if ! command -v node &>/dev/null || [[ "$(node -v | cut -d. -f1 | tr -d v)" -lt 
   rm -f "${NODESOURCE_SCRIPT}"
   trap - EXIT
   apt-get install -y -qq nodejs
+  if ! node_ok; then
+    echo "ERROR: Node.js $(node -v 2>/dev/null || echo missing) is older than the required ${NODE_MIN}." >&2
+    exit 1
+  fi
 fi
 echo "    Node.js $(node -v), npm $(npm -v)"
 
