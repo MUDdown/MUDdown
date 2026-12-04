@@ -45,6 +45,15 @@ jobs:
             echo "==> Pulling latest changes..."
             cd "$INSTALL_DIR"
             sudo -u muddown git fetch origin main
+
+            echo "==> Checking Node.js version..."
+            NODE_MIN=$(sudo -u muddown git show origin/main:package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).engines.node.replace(/^>=\s*/, "")')
+            NODE_CUR=$(node -v | tr -d v)
+            if ! printf '%s\n%s\n' "$NODE_MIN" "$NODE_CUR" | sort -V -C; then
+              echo "ERROR: Node.js $NODE_CUR is older than the required $NODE_MIN. Upgrade Node on the host (e.g. apt-get install nodejs) and re-run." >&2
+              exit 1
+            fi
+
             sudo -u muddown git reset --hard origin/main
 
             echo "==> Installing dependencies..."

@@ -60,7 +60,7 @@ MUDdown/
 ## Quick Start
 
 ```bash
-# Prerequisites: Node.js >= 22.9
+# Prerequisites: Node.js >= 22.23.4
 git clone https://github.com/MUDdown/MUDdown.git
 cd MUDdown
 npm install
