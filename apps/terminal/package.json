@@ -15,14 +15,14 @@
   "dependencies": {
     "@muddown/client": "*",
     "@muddown/shared": "*",
-    "chalk": "^5.4.1",
+    "chalk": "^6.0.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/ws": "^8.18.1"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "license": "MIT"
 }
