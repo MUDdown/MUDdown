@@ -160,6 +160,8 @@ beforeAll(() => {
 });
 ```
 
+Tests that need a running server and the WebSocket protocol belong in the end-to-end suites instead; see the `e2e-harness` skill.
+
 ## Key Conventions
 
 1. **New helpers go in `helpers.ts`** — exported pure functions that are easy to unit test.
