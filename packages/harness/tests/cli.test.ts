@@ -137,6 +137,24 @@ describe("muddown-harness CLI", () => {
     await served;
   });
 
+  it("play exits 0 when the last command is quit", async () => {
+    const { child, done: served, info } = await serve();
+    const play = await run(["play", "--url", info.wsUrl, "look", "quit"]).done;
+    expect(play.code).toBe(0);
+    expect(play.stdout).toContain("Farewell");
+    child.kill("SIGTERM");
+    await served;
+  });
+
+  it("play exits 1 when the connection closes before the remaining commands", async () => {
+    const { child, done: served, info } = await serve();
+    const play = await run(["play", "--url", info.wsUrl, "quit", "look"]).done;
+    expect(play.code).toBe(1);
+    expect(play.stderr).toContain('Connection closed (code 4001) before "quit" was acknowledged');
+    child.kill("SIGTERM");
+    await served;
+  });
+
   it("play exits 1 when the url is unreachable", async () => {
     const result = await run(["play", "--url", "ws://localhost:1", "look"]).done;
     expect(result.code).toBe(1);
