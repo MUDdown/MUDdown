@@ -69,8 +69,7 @@ export const test = base.extend({
     } finally {
       serverProblems = server.takeProblems();
     }
-    expect(pageProblems, "page problems").toEqual([]);
-    expect(serverProblems, "server problems").toEqual([]);
+    expect({ page: pageProblems, server: serverProblems }).toEqual({ page: [], server: [] });
   },
 });
 

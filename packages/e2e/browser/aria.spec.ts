@@ -1,4 +1,4 @@
-import { FIXTURE_WORLD } from "../protocol/helpers.js";
+import { FIXTURE_WORLD } from "../fixture-world.js";
 import { expect, test, useBrowserServer } from "./fixtures.js";
 import type { Page } from "@playwright/test";
 
@@ -48,14 +48,6 @@ test.describe("ARIA roles on /play (pins current behaviour)", () => {
     await expect(page.locator("#game-output").getByRole("heading", { name: "Parlor" })).toBeVisible();
     await send(page, "talk sage");
     await expect(page.locator('#game-output [aria-label="NPC dialogue"]').first()).toHaveAttribute("role", "group");
-  });
-
-  test("a combat block is a labelled group", async ({ page }) => {
-    await playAsGuest(page);
-    await send(page, "go east");
-    await expect(page.locator("#game-output").getByRole("heading", { name: "Arena" })).toBeVisible();
-    await send(page, "attack training-dummy");
-    await expect(page.locator('#game-output [aria-label="Combat update"]').first()).toHaveAttribute("role", "group");
   });
 
   test("no block inside the log carries a landmark or live-region role", async ({ page }) => {

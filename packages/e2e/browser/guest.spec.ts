@@ -1,4 +1,4 @@
-import { FIXTURE_WORLD } from "../protocol/helpers.js";
+import { FIXTURE_WORLD } from "../fixture-world.js";
 import { expect, test, useBrowserServer } from "./fixtures.js";
 import type { Page } from "@playwright/test";
 
@@ -56,6 +56,10 @@ test("the inventory panel updates after taking an item", async ({ page }) => {
   await input.fill("take brass-key");
   await input.press("Enter");
   await expect(panel.getByRole("list", { name: "Inventory items" })).toContainText("Brass Key");
+  // The armory is shared by the file's server; put the key back.
+  await input.fill("drop brass-key");
+  await input.press("Enter");
+  await expect(panel).toContainText("Your inventory is empty.");
 });
 
 test("the page never contacts port 3300", async ({ page }) => {

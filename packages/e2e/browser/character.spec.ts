@@ -1,4 +1,4 @@
-import { FIXTURE_WORLD } from "../protocol/helpers.js";
+import { FIXTURE_WORLD } from "../fixture-world.js";
 import { expect, test, useBrowserServer } from "./fixtures.js";
 
 const ctx = useBrowserServer({ worldDir: FIXTURE_WORLD, auth: true });

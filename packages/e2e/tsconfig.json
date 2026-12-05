@@ -3,5 +3,5 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["protocol", "browser", "playwright.config.ts"]
+  "include": ["protocol", "browser", "playwright.config.ts", "fixture-world.ts"]
 }

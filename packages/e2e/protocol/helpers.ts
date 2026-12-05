@@ -1,11 +1,11 @@
-import { fileURLToPath } from "node:url";
 import { validateEnvelope } from "@muddown/harness";
 import type { StartServerOptions } from "@muddown/harness";
 import type { ServerMessage } from "@muddown/shared";
 import WebSocket from "ws";
 import { useServer } from "@muddown/harness/vitest";
+import { FIXTURE_WORLD } from "../fixture-world.js";
 
-export const FIXTURE_WORLD: string = fileURLToPath(new URL("../world", import.meta.url));
+export { FIXTURE_WORLD };
 
 export function useFixtureServer(options?: StartServerOptions) {
   return useServer({ worldDir: FIXTURE_WORLD, ...options });
