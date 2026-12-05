@@ -17,6 +17,8 @@ You receive one of:
 
 If no scope is given, audit the entire world tree.
 
+The e2e fixture world at `packages/e2e/world/` follows the same rules; audit it the same way when the scope names it.
+
 ## What to check
 
 The MUDdown world is documented in `AGENTS.md` § "MUDdown Format Rules" and `packages/spec/SPECIFICATION.md`. Validate every applicable invariant:
