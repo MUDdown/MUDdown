@@ -3,8 +3,10 @@
 # § "Agent Hooks". Allows the human to override by running the command
 # manually outside the agent.
 #
-# Input  : Claude Code hook JSON on stdin (tool_input.command).
-# Output : exit 0 to allow; exit 2 + stderr to block.
+# Input  : Claude Code hook JSON on stdin (tool_input.command, permission_mode).
+# Output : exit 0 to allow; exit 2 + stderr to block; exit 0 + a
+#          permissionDecision "ask" JSON on stdout to make Claude Code
+#          prompt the human (see ask_human below).
 
 set -uo pipefail
 
@@ -21,12 +23,14 @@ if command -v jq >/dev/null 2>&1; then
     echo "[block-dangerous] ERROR: jq failed to parse hook payload — blocking." >&2
     exit 2
   fi
+  mode="$(printf '%s' "$payload" | jq -r '.permission_mode // ""' 2>/dev/null)"
 else
   echo "[block-dangerous] warning: jq not found; using best-effort sed fallback (escaped quotes may be mis-parsed)" >&2
   # Match the first "command":"..." value, stopping at the first unescaped
   # double quote (character class [^"]*). Escaped quotes inside the value
   # WILL truncate the match — accept that and rely on jq for correctness.
   cmd="$(printf '%s' "$payload" | sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+  mode="$(printf '%s' "$payload" | sed -n 's/.*"permission_mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 fi
 
 # block() exits the script with status 2 (Claude Code's "deny" signal).
@@ -37,6 +41,20 @@ block() {
   echo "[block-dangerous] Refusing: $1" >&2
   echo "[block-dangerous] Run manually outside the agent if intentional." >&2
   exit 2
+}
+
+# ask_human() records a command that may run only after the human approves
+# it in Claude Code's permission prompt. The decision is emitted at the end
+# of the script, after every block() check has run, so a chained command
+# (`git branch -D x && npm publish`) is still blocked outright. Claude Code
+# documents a hook "ask" as prompting in the default and auto modes only, so
+# every other mode (or a payload without permission_mode) blocks instead.
+ask_reason=""
+ask_human() {
+  case "$mode" in
+    default|auto) ask_reason="$1" ;;
+    *) block "$1" ;;
+  esac
 }
 
 # git push --force / --force-with-lease / -f (also when bundled, e.g. -fu/-uf)
@@ -98,10 +116,10 @@ case "$cmd" in
 esac
 if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])git[[:space:]]+branch([[:space:]]|$)'; then
   if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])-[a-zA-Z]*D[a-zA-Z]*([[:space:]]|$)'; then
-    block "git branch -D (force-delete branch) is not allowed via the agent."
+    ask_human "git branch -D (force-delete branch) needs the human's approval."
   fi
   if printf '%s' "$cmd" | grep -qE -- '--delete[[:space:]]+--force|--force[[:space:]]+--delete'; then
-    block "git branch --delete --force is not allowed via the agent."
+    ask_human "git branch --delete --force needs the human's approval."
   fi
 fi
 
@@ -154,4 +172,7 @@ if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])rm[[:space:]]'; then
   fi
 fi
 
+if [ -n "$ask_reason" ]; then
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[block-dangerous] %s"}}\n' "$ask_reason"
+fi
 exit 0
