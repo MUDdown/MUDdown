@@ -16,7 +16,7 @@
     "@ai-sdk/anthropic": "^3.0.66",
     "@muddown/parser": "*",
     "@muddown/shared": "*",
-    "ai": "^6.0.146",
+    "ai": "^7.0.187",
     "better-sqlite3": "^12.8.0",
     "ws": "^8.17.0",
     "zod": "^4.3.6"
