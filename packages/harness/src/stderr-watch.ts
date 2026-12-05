@@ -3,6 +3,11 @@ const EXEMPT_BOOT_LINES: ReadonlySet<string> = new Set([
   "Set DISCORD_CLIENT_ID/SECRET, GITHUB_CLIENT_ID/SECRET, MICROSOFT_CLIENT_ID/SECRET, or GOOGLE_CLIENT_ID/SECRET to enable authentication.",
 ]);
 
+/** A copy of pattern without the g and y flags, so test() keeps no lastIndex state between lines. */
+export function statelessPattern(pattern: RegExp): RegExp {
+  return pattern.global || pattern.sticky ? new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, "")) : pattern;
+}
+
 export class StderrWatch {
   private partial = "";
   private booted = false;
@@ -42,9 +47,9 @@ export class StderrWatch {
     return this.bootLines.filter((l) => !EXEMPT_BOOT_LINES.has(l));
   }
 
-  /** Declare a pattern as expected until clearExpectations(). */
+  /** Declare a pattern as expected until clearExpectations(). The g and y flags are ignored. */
   expect(pattern: RegExp): void {
-    this.patterns.push(pattern);
+    this.patterns.push(statelessPattern(pattern));
   }
 
   clearExpectations(): void {

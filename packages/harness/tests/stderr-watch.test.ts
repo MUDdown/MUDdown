@@ -37,6 +37,14 @@ describe("StderrWatch", () => {
     expect(w.takeUnexpected()).toEqual(["boom"]);
   });
 
+  it("ignores the g flag so a pattern matches every line", () => {
+    const w = new StderrWatch();
+    w.endBoot();
+    w.expect(/boom/g);
+    w.push("boom\nboom\nboom\n");
+    expect(w.takeUnexpected()).toEqual([]);
+  });
+
   it("takeUnexpected drains", () => {
     const w = new StderrWatch();
     w.endBoot();

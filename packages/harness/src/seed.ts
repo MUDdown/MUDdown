@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { SqliteDatabase } from "@muddown/server/db";
 import { CLASS_STATS } from "@muddown/shared";
 import type { CharacterClass, EquipSlot } from "@muddown/shared";
+import { HarnessError } from "./launcher.js";
 
 export interface SeedCharacterInput {
   name: string;
@@ -34,6 +35,9 @@ export function seedCharacter(dbPath: string, input: SeedCharacterInput): Seeded
 
   const db = new SqliteDatabase(dbPath);
   try {
+    if (db.getCharacterByName(input.name) !== undefined) {
+      throw new HarnessError(`character name ${input.name} already seeded`);
+    }
     db.createAccount({
       id: accountId,
       displayName: input.name,
