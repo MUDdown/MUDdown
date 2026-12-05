@@ -24,7 +24,7 @@ Turborepo monorepo with npm workspaces:
 | `apps/desktop` | Tauri v2 desktop app (macOS, Windows, Linux) |
 | `apps/terminal` | Terminal/CLI client (Node.js, ink) |
 
-Dependency graph: `server` → `shared`; `parser` → `shared`; `client` → `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `harness` → `server`, `parser`, `shared`; `e2e` → `harness`, `server`, `parser`, `shared`; `website` → `spec` (reads Markdown at build time).
+Dependency graph: `server` → `shared`; `parser` → `shared`; `client` → `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `harness` → `server`, `parser`, `shared`; `e2e` → `harness`, `server`, `parser`, `shared`, `website`; `website` → `spec` (reads Markdown at build time).
 
 ## TypeScript Conventions
 
