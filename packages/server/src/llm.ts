@@ -1,4 +1,4 @@
-import { generateObject } from "ai";
+import { generateText, Output } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { z } from "zod";
 import type { NpcDefinition } from "@muddown/shared";
@@ -141,10 +141,10 @@ export async function generateNpcDialogue(
 
   try {
     const provider = createProvider(config);
-    const { object } = await generateObject({
+    const { output: object } = await generateText({
       model: provider(config.model),
-      schema: dialogueSchema,
-      system,
+      output: Output.object({ schema: dialogueSchema }),
+      instructions: system,
       messages,
       abortSignal: AbortSignal.timeout(LLM_TIMEOUT),
     });
@@ -272,10 +272,10 @@ export async function generateHint(
 
   try {
     const provider = createProvider(config);
-    const { object } = await generateObject({
+    const { output: object } = await generateText({
       model: provider(config.model),
-      schema: hintSchema,
-      system,
+      output: Output.object({ schema: hintSchema }),
+      instructions: system,
       messages: [
         { role: "user", content: "What should I do?" },
       ],
@@ -398,10 +398,10 @@ export async function generateRoomDescription(
 
   try {
     const provider = createProvider(config);
-    const { object } = await generateObject({
+    const { output: object } = await generateText({
       model: provider(config.model),
-      schema: roomDescriptionSchema,
-      system,
+      output: Output.object({ schema: roomDescriptionSchema }),
+      instructions: system,
       messages: [
         { role: "user", content: `Write a brief second-person atmospheric impression as the player enters ${ctx.roomName}.` },
       ],
@@ -507,10 +507,10 @@ export async function generateLoreAnswer(
 
   try {
     const provider = createProvider(config);
-    const { object } = await generateObject({
+    const { output: object } = await generateText({
       model: provider(config.model),
-      schema: loreSchema,
-      system,
+      output: Output.object({ schema: loreSchema }),
+      instructions: system,
       messages: [
         { role: "user", content: ctx.query },
       ],
