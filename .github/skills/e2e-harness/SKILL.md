@@ -30,8 +30,8 @@ The server must be built first; `turbo` does this through `dependsOn: ["^build"]
 | `ctx.server.connect({ as? })` | Open a session; a guest by default, or as a seeded character (`as` needs `useFixtureServer({ auth: true })`). Resolves after the `ready` envelope. |
 | `session.command(text)` | Send and wait for the ack. Returns `{ envelopes, replies, text, closed }`. |
 | `session.waitFor(predicate)` | Wait for an envelope you did not ask for (another player's broadcast). |
-| `ctx.server.seedCharacter({ name, ... })` | Write a character straight into the database: name, class, room, inventory, equipped, hp, xp. Throws unless the server was started with `useFixtureServer({ auth: true })`. |
-| `ctx.server.expectError(/pattern/)` | Declare a stderr line the test is meant to provoke, before provoking it. Any undeclared stderr line fails the test. Returns a promise that resolves when a matching line arrives (rejects if the server exits first); await it before the test ends. |
+| `ctx.server.seedCharacter({ name, ... })` | Write a character straight into the database. Fields: `name`, `characterClass`, `currentRoom`, `inventory`, `equipped`, `hp`, `maxHp`, `xp`. Throws unless the server was started with `useFixtureServer({ auth: true })`, and throws on a name that is already seeded (case-insensitive, also across `restart()`). |
+| `ctx.server.expectError(/pattern/)` | Declare a stderr line the test is meant to provoke, before provoking it. Any undeclared stderr line fails the test. Returns a promise that resolves when a matching line arrives (rejects if the server exits first); await it before the test ends. A declared pattern that never matches a line is itself a failure. |
 | `startServer({ worldDir: FIXTURE_WORLD })` | From `@muddown/harness` (`FIXTURE_WORLD` from `./helpers.js`). A pristine server of the test's own, for a test that changes world state. Stop it in `finally`, as `recipes.test.ts` and `combat.test.ts` do. |
 
 Example, copied from `packages/e2e/protocol/items.test.ts`:
@@ -60,7 +60,7 @@ npx muddown-harness serve [--seed <n>] [--world <dir>] [--auth]
 npx muddown-harness play --url <wsUrl> "look" "go north"
 ```
 
-`serve` prints one JSON line (`httpUrl`, `wsUrl`, `dbPath`, `pid`, `mcpEnv`) and runs until SIGINT or SIGTERM. `play` sends each command in order and prints the replies. To let an agent play through `@muddown/mcp`, start the MCP server with the printed `mcpEnv` (`MUDDOWN_SERVER_URL`) in its environment. `--auth` configures a placeholder GitHub OAuth provider so the server serves its `/auth/*` routes (`/auth/ws-ticket` among them) like an auth-enabled deployment; the placeholder cannot complete a real login. The CLI cannot seed a character or print a session token, and `play` always connects as a guest. For seeded or ticketed play, use `startServer({ auth: true })` and `seedCharacter` in code. Exit codes: `serve` returns 0 after a clean SIGINT/SIGTERM stop, 1 if the server exits unexpectedly or fails to stop, and 2 on a usage error or harness error such as a missing server build (the message names the build command). `play` returns 0 on success, 1 on a connect or command failure, and 2 only on a usage error (missing `--url` or commands).
+`serve` prints one JSON line (`httpUrl`, `wsUrl`, `dbPath`, `pid`, `mcpEnv`) and runs until SIGINT or SIGTERM. `play` sends each command in order and prints the replies. To let an agent play through `@muddown/mcp`, start the MCP server with the printed `mcpEnv` (`MUDDOWN_SERVER_URL`) in its environment. `--auth` configures a placeholder GitHub OAuth provider so the server serves the provider-gated `/auth/*` routes (`/auth/ws-ticket` among them); the placeholder cannot complete a real login. The CLI cannot seed a character or print a session token, and `play` always connects as a guest. For seeded or ticketed play, use `startServer({ auth: true })` and `seedCharacter` in code. Exit codes: `serve` returns 0 after a clean SIGINT/SIGTERM stop, 1 if the server exits unexpectedly or fails to stop, and 2 on a usage error or harness error such as a missing server build (the message names the build command). `play` returns 0 on success, 1 on a connect or command failure, and 2 only on a usage error (missing `--url` or commands).
 
 ## Rules
 
@@ -87,7 +87,7 @@ If a suite reveals wrong product behavior, do not fix it in the test change. Pin
 | item | `oak-stick`, `flint-shard` | `town-square` | takeable; recipe ingredients |
 | item | `flint-axe` | nowhere | recipe result of `oak-stick` + `flint-shard` |
 | npc | `sage` | `parlor` | dialogue tree: `start` with two responses leading to nodes `lore` and `farewell`; no combat |
-| npc | `training-dummy` | `arena` | combat: hp 6, ac 8, attack bonus 0, damage `"1d1"`; a `start` dialogue node is optional |
+| npc | `training-dummy` | `arena` | combat: hp 6, ac 8, attack bonus 0, damage `"1d1"` |
 
 `town-square` must exist: the server hard-codes it as the guest start and respawn room.
 
@@ -103,3 +103,4 @@ Extend the fixture world when a new mechanic needs an entity it lacks, following
 | Adding a sleep to make a test pass | Wait on a condition: `command` for your own reply, `waitFor` for anything else. |
 | Ignoring an unexpected stderr line | It is a finding. Fix the cause; use `expectError` only when the test provokes the error on purpose. |
 | Not awaiting `expectError` | The line can arrive after the test ends; `await` the returned promise. |
+| Declaring an `expectError` pattern the server may not emit | An unmatched pattern is reported as a problem at the end of the test. Declare only lines the test reliably provokes. |
