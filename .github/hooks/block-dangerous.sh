@@ -12,6 +12,9 @@ set -uo pipefail
 # A closed stdout must surface as a failed write (handled where the ask
 # decision is printed), not as a SIGPIPE exit that Claude Code ignores.
 trap '' PIPE
+# Bytes, not characters: in a UTF-8 locale grep and sed misjudge a line that
+# holds an invalid byte, and the hook would let it through.
+export LC_ALL=C
 # Fail closed: a hook that dies for any reason other than its own allow (0) or
 # block (2) would let the command run, so turn every other status into a block.
 trap 'status=$?; if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then echo "[block-dangerous] ERROR: hook failed unexpectedly (status $status), blocking." >&2; exit 2; fi' EXIT
@@ -34,7 +37,7 @@ if command -v jq >/dev/null 2>&1; then
   # Fail-closed: jq parse failure (malformed JSON, truncated input) blocks
   # rather than passing through with an empty cmd that would silently
   # bypass every dangerous-pattern check below.
-  if ! cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // ""' 2>/dev/null)"; then
+  if ! cmd="$(printf '%s' "$payload" | jq -r '(.tool_input.command // "") | if type == "string" then . else "" end' 2>/dev/null)"; then
     echo "[block-dangerous] ERROR: jq failed to parse hook payload — blocking." >&2
     exit 2
   fi
@@ -44,8 +47,13 @@ else
   # Match the first "command":"..." value, stopping at the first unescaped
   # double quote (character class [^"]*). Escaped quotes inside the value
   # WILL truncate the match — accept that and rely on jq for correctness.
-  cmd="$(printf '%s' "$payload" | sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
-  mode="$(printf '%s' "$payload" | sed -n 's/.*"permission_mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+  # LC_ALL=C: in a UTF-8 locale sed fails on an invalid byte and the command
+  # would read as empty.
+  if ! cmd="$(printf '%s' "$payload" | LC_ALL=C sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"; then
+    echo "[block-dangerous] ERROR: could not read the command from the payload — blocking." >&2
+    exit 2
+  fi
+  mode="$(printf '%s' "$payload" | LC_ALL=C sed -n 's/.*"permission_mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 fi
 
 # A backslash-newline becomes a space and each run of spaces and tabs becomes
@@ -61,6 +69,10 @@ if ! cmd="$(normalize_cmd "$cmd")"; then
   echo "[block-dangerous] ERROR: could not normalise the command — blocking." >&2
   exit 2
 fi
+if [ -z "$cmd" ]; then
+  echo "[block-dangerous] ERROR: no command in the hook payload — blocking." >&2
+  exit 2
+fi
 
 # Drop git's global options (`git -C dir`, `-c key=value`, `--git-dir=x`,
 # `--no-pager`, …) so `git -C . push --force` is checked like
@@ -69,13 +81,15 @@ fi
 # that removed a valued option, so `git -c a=b -C . push` loses `-C .`
 # whole. Same function in check-dco.sh: keep them in sync.
 strip_git_global_opts() {
-  local s="$1" word="$2" prev=""
+  local s="$1" word="$2" prev="" passes=0
   while [ "$s" != "$prev" ]; do
+    [ "$passes" -lt 64 ] || return 1
+    passes=$((passes + 1))
     prev="$s"
-    s="$(printf '%s' "$s" | sed -E \
+    s="$(printf '%s' "$s" | LC_ALL=C sed -E \
       -e "s/(^|[[:space:]])git[[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source)[[:space:]]+$word/\\1git/g" \
       -e t \
-      -e "s/(^|[[:space:]])git[[:space:]]+-($word)?/\\1git/g")"
+      -e "s/(^|[[:space:]])git[[:space:]]+-($word)?/\\1git/g")" || return 1
   done
   printf '%s' "$s"
 }
@@ -84,10 +98,13 @@ strip_git_global_opts() {
 # that treats quotes as ordinary characters (so a quote closing an earlier
 # string, as in `grep "use git -C" f && git -C . commit`, can't swallow the
 # rest). A flag in one copy never counts for a command found in another.
-# Stripping can then only add matches, never hide one, and a sed failure
-# falls back to the original.
-cmd_quoted="$(strip_git_global_opts "$cmd" "((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)")"
-cmd_plain="$(strip_git_global_opts "$cmd" "([^[:space:]]+)")"
+# Stripping can then only add matches, never hide one. If the stripping fails
+# (a sed error, or more than 64 passes), the hook blocks.
+if ! cmd_quoted="$(strip_git_global_opts "$cmd" "((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)")" ||
+   ! cmd_plain="$(strip_git_global_opts "$cmd" "([^[:space:]]+)")"; then
+  echo "[block-dangerous] ERROR: could not strip git global options — blocking." >&2
+  exit 2
+fi
 
 # block() exits the script with status 2 (Claude Code's "deny" signal).
 # Note: `exit 2` here terminates the entire hook process, not just the

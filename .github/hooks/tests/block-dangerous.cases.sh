@@ -56,16 +56,33 @@ expect_dangerous allow auto 'git --no-pager log -n 5'
 
 section "quotes that look like options"
 expect_dangerous block auto 'grep -n "use git -C" f.sh && git push --force fork "main"' 'git push --force'
-expect_dangerous block auto 'grep -n "use git --no-pager" f.sh && rm -rf "$HOME/foo"' 'rm -rf'
+expect_dangerous block auto 'grep -n "use git --no-pager" f.sh && rm -rf "$HOME/foo"' 'rm -rf outside build directories'
 expect_dangerous block auto 'grep -n "use git -C" f.sh && npm publish' 'npm publish'
+
+section "unbalanced quote in a global option value"
+expect_dangerous block auto 'git -c "a push --force fork x' 'git push --force' # only the plain-word stripped copy sees the push
 
 section "push"
 expect_dangerous block auto 'git push --force fork x' 'git push --force'
 expect_dangerous block auto 'git  push --force x' 'git push --force'
 expect_dangerous block auto $'git push \\\n--force origin main' 'git push --force'
 expect_dangerous allow auto 'git push origin main'
+expect_dangerous block auto 'git push -f origin x' 'git push -f'
+expect_dangerous block auto 'git push -fu origin x' 'git push -f'
+expect_dangerous block auto 'git push -uf origin x' 'git push -f'
+expect_dangerous block auto 'git push origin +main:main' 'force refspec'
+expect_dangerous block auto 'git push --force-with-lease origin x' 'git push --force'
+expect_dangerous allow auto 'git push -u origin main'
+expect_dangerous allow auto 'git push origin a+b'
+expect_dangerous block auto 'git commit --no-verify -s -m x' 'git commit --no-verify'
+expect_dangerous block auto 'git commit -nm x -s' 'git commit -n'
+expect_dangerous block auto 'git commit --no-verify=1 -s -m x' 'git commit --no-verify'
+expect_dangerous block auto 'git clean --force' 'git clean --force'
+expect_dangerous block auto 'git clean -fdx' 'git clean -f'
+expect_dangerous block auto 'git checkout -- src' 'git checkout'
+expect_dangerous block auto 'git restore -- src' 'git restore'
 expect_dangerous allow auto 'git  status'
-expect_dangerous allow auto ''
+expect_dangerous block auto '' 'no command in the hook payload' # was allowed on main: an empty command is never a real Bash call
 expect_dangerous allow auto "git -c core.pager='less -n -F' commit -s -m ok" # was blocked on main: the joined copies mixed the option value into the commit check
 expect_dangerous allow auto "git -c core.pager='less --force -R' push origin main" # was blocked on main: the joined copies mixed the option value into the push check
 expect_dangerous allow auto "git -c x='a +b' push origin main" # was blocked on main: the joined copies mixed the option value into the push check
@@ -87,20 +104,26 @@ section "rm -rf"
 expect_dangerous allow auto 'rm -rf dist && rm -rf node_modules'
 expect_dangerous allow auto 'rm -rf dist; rm x'
 expect_dangerous allow auto 'rm  -rf  dist'
-expect_dangerous block auto 'rm -rf src && rm -rf dist' 'rm -rf' # was allowed on main: only the last rm on a line was inspected
-expect_dangerous block auto 'rm -rf ~/foo; rm x' 'rm -rf' # was allowed on main: only the last rm on a line was inspected
-expect_dangerous block auto 'rm -rf / && echo rm x' 'rm -rf' # was allowed on main: only the last rm on a line was inspected
+expect_dangerous block auto 'rm -rf src && rm -rf dist' 'rm -rf outside build directories' # was allowed on main: only the last rm on a line was inspected
+expect_dangerous block auto 'rm -rf ~/foo; rm x' 'rm -rf with absolute path' # was allowed on main: only the last rm on a line was inspected
+expect_dangerous block auto 'rm -rf / && echo rm x' 'rm -rf with absolute path' # was allowed on main: only the last rm on a line was inspected
 expect_dangerous block auto 'foo;rm -rf /' 'rm -rf with absolute path' # was allowed on main: rm after ; was not seen as a word
-expect_dangerous block auto 'rm "a;b" -rf src' 'rm -rf'
-expect_dangerous block auto $'rm \\\n-rf src' 'rm -rf'
-expect_dangerous block auto $'rm -rf ~/foo \\\n&& rm x' 'rm -rf'
-expect_dangerous block auto $'rm -rf dist\nrm x' 'rm -rf'
-expect_dangerous block auto $'rm -rf dist\necho done' 'rm -rf'
+expect_dangerous block auto 'rm "a;b" -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm \\\n-rf src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf ~/foo \\\n&& rm x' 'rm -rf with absolute path'
+expect_dangerous block auto $'rm -rf dist\nrm x' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf dist\necho done' 'rm -rf outside build directories'
 expect_dangerous allow auto $'rm -rf dist \\\nnode_modules' # was blocked on main: the continuation was read as an rm target
 expect_dangerous block auto 'rm -rf src || rm -rf dist' 'rm -rf outside build directories'
 expect_dangerous block auto 'rm -rf / &' 'rm -rf with absolute path'
 expect_dangerous block auto 'ls | rm -rf src; rm x' 'rm -rf outside build directories'
 expect_dangerous allow auto 'rm -rf dist || rm -rf node_modules'
+expect_dangerous block auto 'rm -rf dist/../..' 'rm -rf with parent traversal'
+expect_dangerous block auto 'rm -rf node_modules/../src' 'rm -rf with parent traversal'
+expect_dangerous block auto 'rm --recursive --force src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -r -f src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -Rf src' 'rm -rf outside build directories'
+expect_dangerous allow auto 'rm -r src'
 
 section "git reset --hard in either order"
 expect_dangerous block auto 'echo --hard | xargs git reset' 'git reset --hard' # was allowed by the per-copy check: --hard came before git reset

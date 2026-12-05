@@ -45,10 +45,11 @@ payload() {
 
 # run_hook <hook-file-name> <payload>: sets HOOK_RC, HOOK_OUT, HOOK_ERR.
 run_hook() {
+  # HOOK_ENV: extra NAME=value words (no spaces) for the hook's environment.
   if [ -n "${HOOK_PATH:-}" ]; then
-    HOOK_OUT="$(printf '%s' "$2" | PATH="$HOOK_PATH" "$HOOK_BASH" "$HOOK_DIR/$1" 2>"$TMP/err")"
+    HOOK_OUT="$(printf '%s' "$2" | env ${HOOK_ENV:-} PATH="$HOOK_PATH" "$HOOK_BASH" "$HOOK_DIR/$1" 2>"$TMP/err")"
   else
-    HOOK_OUT="$(printf '%s' "$2" | "$HOOK_BASH" "$HOOK_DIR/$1" 2>"$TMP/err")"
+    HOOK_OUT="$(printf '%s' "$2" | env ${HOOK_ENV:-} "$HOOK_BASH" "$HOOK_DIR/$1" 2>"$TMP/err")"
   fi
   HOOK_RC=$?
   HOOK_ERR="$(cat "$TMP/err")"
@@ -106,7 +107,11 @@ for hook in block-dangerous.sh check-dco.sh; do
   run_hook "$hook" 'not json'
   check "$hook: not json" block "jq failed to parse"
   run_hook "$hook" '{"tool_input":{}}'
-  check "$hook: no command" allow
+  check "$hook: no command" block "no command in the hook payload" # was allowed on main: an empty command is never a real Bash call
+  run_hook "$hook" '{"tool_input":{"command":null}}'
+  check "$hook: null command" block "no command in the hook payload"
+  run_hook "$hook" '{"tool_input":{"command":["git"]}}'
+  check "$hook: array command" block "no command in the hook payload"
   run_hook "$hook" ''
   check "$hook: empty payload" block "empty hook payload"
 done
@@ -121,6 +126,30 @@ run_hook check-dco.sh "$(payload - 'git commit -m x')"
 check "no jq: unsigned git commit" block "without DCO sign-off"
 run_hook block-dangerous.sh "$(payload auto 'git  reset --hard')"
 check "no jq: git  reset --hard (two spaces), auto" block "git reset --hard"
+# \377 is not valid UTF-8; a UTF-8 locale must not make the sed fallback read an empty command.
+HOOK_ENV="LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8"
+run_hook block-dangerous.sh "$(printf '{"permission_mode":"auto","tool_input":{"command":"x\377 git push --force origin main"}}')"
+check "no jq: invalid UTF-8 byte then a force push, UTF-8 locale" block "git push --force"
+run_hook check-dco.sh "$(printf '{"tool_input":{"command":"x\377 git commit -m x"}}')"
+check "no jq: invalid UTF-8 byte then an unsigned commit, UTF-8 locale" block "without DCO sign-off"
+HOOK_ENV=""
+HOOK_PATH=""
+
+section "sed fallback: command not readable"
+HOOK_PATH="$(tool_dir nocmd cat grep head)"
+REAL_SED="$(command -v sed)"
+cat > "$HOOK_PATH/sed" <<EOF
+#!/bin/sh
+case "\$*" in
+  *'"command"'*) exit 1 ;;
+esac
+exec "$REAL_SED" "\$@"
+EOF
+chmod +x "$HOOK_PATH/sed"
+for hook in block-dangerous.sh check-dco.sh; do
+  run_hook "$hook" "$(payload auto 'git status')"
+  check "$hook: no jq, the extracting sed failing" block "could not read the command from the payload"
+done
 HOOK_PATH=""
 
 section "self-test: sed broken"
@@ -162,11 +191,26 @@ for hook in block-dangerous.sh check-dco.sh; do
 done
 HOOK_PATH=""
 
-section "exit trap"
-HOOK_PATH="$(tool_dir nohead cat sed grep head=fail)"
-run_hook check-dco.sh "$(payload - 'git status')"
-check "check-dco.sh: no jq, head failing" block "hook failed unexpectedly (status 1)"
+section "stripping failure"
+HOOK_PATH="$(tool_dir nostrip cat grep head jq)"
+cat > "$HOOK_PATH/sed" <<EOF
+#!/bin/sh
+case "\$*" in
+  *'git[[:space:]]+(-C'*) exit 1 ;;
+esac
+exec "$REAL_SED" "\$@"
+EOF
+chmod +x "$HOOK_PATH/sed"
+for hook in block-dangerous.sh check-dco.sh; do
+  run_hook "$hook" "$(payload auto 'git status')"
+  check "$hook: git status with the stripping sed failing" block "could not strip git global options"
+done
 HOOK_PATH=""
+MANY_OPTS=""
+i=0
+while [ "$i" -lt 100 ]; do MANY_OPTS="$MANY_OPTS -C ."; i=$((i + 1)); done
+expect_dangerous block auto "git$MANY_OPTS push origin main" "could not strip git global options"
+expect_dco block "git$MANY_OPTS commit -s -m x" "could not strip git global options"
 
 section "closed stdout"
 printf '%s' "$(payload auto 'git branch -D foo')" | "$HOOK_BASH" "$HOOK_DIR/block-dangerous.sh" >&- 2>"$TMP/err"
