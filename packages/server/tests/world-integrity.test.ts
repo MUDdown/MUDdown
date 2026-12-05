@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { fileURLToPath } from "node:url";
 import type { WorldMap } from "../src/world.js";
 import { loadWorld } from "../src/world.js";
@@ -6,9 +6,23 @@ import { loadWorld } from "../src/world.js";
 function describeWorldInvariants(label: string, load: () => WorldMap): void {
   describe(`world invariants — ${label}`, () => {
     let world: WorldMap;
+    let warn: ReturnType<typeof vi.spyOn>;
+    let error: ReturnType<typeof vi.spyOn>;
 
     beforeAll(() => {
-      world = load();
+      warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        world = load();
+      } finally {
+        warn.mockRestore();
+        error.mockRestore();
+      }
+    });
+
+    it("loads without warnings", () => {
+      expect(warn.mock.calls).toEqual([]);
+      expect(error.mock.calls).toEqual([]);
     });
 
     const opposites: Record<string, string> = {

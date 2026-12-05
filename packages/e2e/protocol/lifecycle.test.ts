@@ -51,7 +51,9 @@ it("invalid JSON gets a notification and no ack", async () => {
   ctx.server.expectError(
     /^ {4}at Receiver\.(?:receiverOnMessage|dataMessage|getData|startLoop|_write) \(\S*\/node_modules\/ws\/lib\/(?:websocket|receiver)\.js:\d+:\d+\)$/,
   );
-  // writeOrBuffer is the trace's last frame, so its arrival means the whole trace has arrived.
+  // writeOrBuffer is the trace's last frame only because V8 caps stack traces at 10 frames, not because
+  // of the call path. These frame patterns go away with #153.
+  // Its arrival means the whole trace has arrived.
   const traceDone = ctx.server.expectError(/^ {4}at writeOrBuffer \(node:internal\/streams\/writable:\d+:\d+\)$/);
   const raw = openRaw(ctx.server.wsUrl);
   try {
