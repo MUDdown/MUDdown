@@ -7,7 +7,7 @@ const ctx = useFixtureServer({ rateLimit: { burst: 2, refill: 1 } });
 const isThrottleNotice = (m: ServerMessage): boolean => m.muddown.includes("too quickly");
 
 it("commands beyond the burst are dropped with a notice and no ack", async () => {
-  ctx.server.expectError(/\[rate-limit\]/);
+  const logged = ctx.server.expectError(/\[rate-limit\]/);
   const raw = openRaw(ctx.server.wsUrl);
   try {
     await raw.next(isReady);
@@ -22,6 +22,7 @@ it("commands beyond the burst are dropped with a notice and no ack", async () =>
     expect(notice[0].muddown).toBe(
       ':::system{type="notification"}\nYou\'re sending commands too quickly. Slow down a bit.\n:::',
     );
+    await logged;
   } finally {
     raw.ws.close();
   }

@@ -31,7 +31,7 @@ The server must be built first; `turbo` does this through `dependsOn: ["^build"]
 | `session.command(text)` | Send and wait for the ack. Returns `{ envelopes, replies, text, closed }`. |
 | `session.waitFor(predicate)` | Wait for an envelope you did not ask for (another player's broadcast). |
 | `ctx.server.seedCharacter({ name, ... })` | Write a character straight into the database: name, class, room, inventory, equipped, hp, xp. Throws unless the server was started with `useFixtureServer({ auth: true })`. |
-| `ctx.server.expectError(/pattern/)` | Declare a stderr line the test is meant to provoke. Any undeclared stderr line fails the test. |
+| `ctx.server.expectError(/pattern/)` | Declare a stderr line the test is meant to provoke, before provoking it. Any undeclared stderr line fails the test. Returns a promise that resolves when a matching line arrives (rejects if the server exits first); await it before the test ends. |
 | `startServer({ worldDir: FIXTURE_WORLD })` | From `@muddown/harness` (`FIXTURE_WORLD` from `./helpers.js`). A pristine server of the test's own, for a test that changes world state. Stop it in `finally`, as `recipes.test.ts` and `combat.test.ts` do. |
 
 Example, copied from `packages/e2e/protocol/items.test.ts`:
@@ -102,3 +102,4 @@ Extend the fixture world when a new mechanic needs an entity it lacks, following
 | More than 5 ticket connects per character per minute | `/auth/ws-ticket` allows 5 per account per 60 s (`TICKET_RATE_LIMIT` in `packages/server/src/auth.ts`); a seeded character is its own account. Reuse a session instead of reconnecting. |
 | Adding a sleep to make a test pass | Wait on a condition: `command` for your own reply, `waitFor` for anything else. |
 | Ignoring an unexpected stderr line | It is a finding. Fix the cause; use `expectError` only when the test provokes the error on purpose. |
+| Not awaiting `expectError` | The line can arrive after the test ends; `await` the returned promise. |
