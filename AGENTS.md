@@ -92,6 +92,7 @@ npx turbo run build --filter=@muddown/server...      # Build server + deps only
 npx turbo run test                                   # Run all tests
 npx turbo run test:e2e                               # Run end-to-end suites (private servers)
 npx turbo run test:browser                           # Run Playwright browser tests on /play
+npm run test:all                                     # All three of the above (cached tasks are skipped)
 cd packages/server && npm start                      # Start game server (port 3300, loads .env)
 cd apps/website && npm run dev                       # Start Astro dev server (port 4321)
 cd apps/mobile && npm start                          # Start Expo dev server (mobile app)
@@ -99,7 +100,7 @@ cd apps/mobile && npm start                          # Start Expo dev server (mo
 
 ## Testing
 
-All unit-test suites use **vitest**. New server game-logic helpers belong in `packages/server/src/helpers.ts` (exported, pure) so they can be tested without WebSocket mocking. Run `npx turbo run test` before committing. See the `testing` skill for test file organization, fixture patterns, and world-integrity testing. End-to-end tests against a private server are covered by the `e2e-harness` skill.
+All unit-test suites use **vitest**. New server game-logic helpers belong in `packages/server/src/helpers.ts` (exported, pure) so they can be tested without WebSocket mocking. Run `npm run test:all` before committing: it runs the unit, end-to-end and browser suites, takes about 15 seconds from a cold cache, and skips whatever hasn't changed. See the `testing` skill for test file organization, fixture patterns, and world-integrity testing. End-to-end tests against a private server are covered by the `e2e-harness` skill.
 
 ## Accessibility
 
