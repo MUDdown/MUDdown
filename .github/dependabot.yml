@@ -35,6 +35,12 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # 1.x connects only to the first existing discord-ipc-N socket, so a
+      # stale socket breaks Rich Presence on macOS/Linux (see #134). Stay on
+      # 0.2.x until upstream scans past failed connections again.
+      - dependency-name: "discord-rich-presence"
+        update-types: ["version-update:semver-major"]
 
   # GitHub Actions versions
   - package-ecosystem: "github-actions"
