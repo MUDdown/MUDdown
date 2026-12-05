@@ -94,7 +94,7 @@ it("a defeated NPC can no longer be attacked", async () => {
 
 // Observed: the defeated dummy is removed from the NPC list but `look` still renders
 // the room file's static "Present" section, so it stays listed.
-it.fails("a defeated NPC is gone from the room (#TBD)", async () => {
+it.fails("a defeated NPC is gone from the room (#152)", async () => {
   const server = await startServer({ worldDir: FIXTURE_WORLD, seed: 1 });
   try {
     const s = await server.connect();
