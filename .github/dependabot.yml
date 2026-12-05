@@ -12,6 +12,16 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    # Expo pins these per SDK; change them only via `npx expo install --fix`
+    # during an SDK upgrade (see the mobile-testing skill).
+    ignore:
+      - dependency-name: "react"
+      - dependency-name: "react-native"
+      - dependency-name: "@types/react"
+      - dependency-name: "expo"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "expo-*"
+        update-types: ["version-update:semver-major"]
 
   # Rust crates for the Tauri desktop app
   - package-ecosystem: "cargo"
