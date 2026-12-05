@@ -59,11 +59,17 @@ export const test = base.extend({
 
     await use(page);
 
+    // Snapshot before closing: close() aborts in-flight requests, which would report as failures.
+    const pageProblems = [...problems];
     // Close the page first so the server has seen the disconnect before problems are collected.
-    await page.close();
-    await server.closeSessions();
-    const serverProblems = server.takeProblems();
-    expect(problems, "page problems").toEqual([]);
+    let serverProblems: string[];
+    try {
+      await page.close();
+      await server.closeSessions();
+    } finally {
+      serverProblems = server.takeProblems();
+    }
+    expect(pageProblems, "page problems").toEqual([]);
     expect(serverProblems, "server problems").toEqual([]);
   },
 });
