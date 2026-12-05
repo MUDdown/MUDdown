@@ -18,6 +18,7 @@
     "lint": "turbo run lint",
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
+    "test:browser": "turbo run test:browser",
     "clean": "turbo run clean"
   },
   "devDependencies": {
