@@ -28,6 +28,16 @@ export interface ServerProcess {
   stop(): Promise<void>;
 }
 
+// Preload for the server: when the harness's end of the stdin pipe closes (parent died, even by
+// SIGKILL), shut down through the server's normal SIGTERM path.
+const LIFELINE_URL =
+  "data:text/javascript," +
+  encodeURIComponent(
+    'process.stdin.on("close", () => process.kill(process.pid, "SIGTERM"));' +
+      "process.stdin.unref();" +
+      "process.stdin.resume();",
+  );
+
 const LISTENING = /listening on http:\/\/localhost:(\d+)/;
 
 export function resolveServerEntry(override?: string): string {
@@ -70,13 +80,17 @@ export async function launchServer(
 ): Promise<ServerProcess> {
   const entry = resolveServerEntry();
   const dbPath = join(dataDir, "game.sqlite");
-  const child = spawn(process.execPath, [entry], {
+  const child = spawn(process.execPath, ["--import", LIFELINE_URL, entry], {
     cwd: dataDir,
     env: buildEnv(dbPath, options),
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["pipe", "pipe", "pipe"],
   });
+  // Spawn failures arrive as an async 'error' event; handle it before anything can throw.
+  child.once("error", () => {});
   const pid = child.pid;
-  if (pid === undefined) throw new HarnessError(`Failed to spawn server process from ${entry}`);
+  if (pid === undefined) {
+    throw new HarnessError(`Failed to spawn server process from ${entry} in ${dataDir}`);
+  }
 
   const stderr = new StderrWatch();
   child.stderr.setEncoding("utf8");
