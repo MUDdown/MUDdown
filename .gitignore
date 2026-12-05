@@ -17,3 +17,7 @@ coverage/
 **/src-tauri/target/
 **/src-tauri/gen/
 .signing-state.env
+
+# Playwright
+test-results/
+playwright-report/
