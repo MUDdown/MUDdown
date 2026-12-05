@@ -30,9 +30,9 @@ expect_dco block 'git --help commit' 'without DCO sign-off' # a known false posi
 section "sign-off hidden in a global option value"
 expect_dco block "git -c core.pager='less -s' commit -m x" 'without DCO sign-off'
 expect_dco block 'git -c alias.z=--signoff commit -m x' 'without DCO sign-off'
-expect_dco allow 'git -c alias.z=--no-edit commit -m x' # main: allow; task 2 makes it block
-expect_dco allow 'git -c x=y -s commit -m x' # main: allow; task 2 makes it block
-expect_dco allow 'git -C -s commit -m x' # main: allow; task 2 makes it block
+expect_dco block 'git -c alias.z=--no-edit commit -m x' 'without DCO sign-off' # was allowed on main: a flag from a stripped copy counted for the original
+expect_dco block 'git -c x=y -s commit -m x' 'without DCO sign-off' # was allowed on main: a flag from a stripped copy counted for the original
+expect_dco block 'git -C -s commit -m x' 'without DCO sign-off' # was allowed on main: a flag from a stripped copy counted for the original
 
 section "line continuations"
 expect_dco allow $'git \\\ncommit -m x' # main: allow; task 4 makes it block

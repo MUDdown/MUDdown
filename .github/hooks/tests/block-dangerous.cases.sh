@@ -66,10 +66,11 @@ expect_dangerous block auto $'git push \\\n--force origin main' 'git push --forc
 expect_dangerous allow auto 'git push origin main'
 expect_dangerous allow auto 'git  status'
 expect_dangerous allow auto ''
-expect_dangerous block auto "git -c core.pager='less -n -F' commit -s -m ok" 'git commit -n' # main: block; task 2 makes it allow
-expect_dangerous block auto "git -c core.pager='less --force -R' push origin main" 'git push --force' # main: block; task 2 makes it allow
-expect_dangerous block auto "git -c x='a +b' push origin main" 'force refspec' # main: block; task 2 makes it allow
-expect_dangerous block auto 'git -C . -f push origin main' 'git push -f' # main: block; task 2 makes it allow
+expect_dangerous allow auto "git -c core.pager='less -n -F' commit -s -m ok" # was blocked on main: the joined copies mixed the option value into the commit check
+expect_dangerous allow auto "git -c core.pager='less --force -R' push origin main" # was blocked on main: the joined copies mixed the option value into the push check
+expect_dangerous allow auto "git -c x='a +b' push origin main" # was blocked on main: the joined copies mixed the option value into the push check
+expect_dangerous allow auto 'git -C . -f push origin main' # was blocked on main: the joined copies mixed the original's -f into the push check
+expect_dangerous ask auto 'git branch -D a && git -C . branch -D b'
 
 section "spacing, tabs and line continuations"
 expect_dangerous allow auto 'git  reset --hard' # main: allow; task 4 makes it block
