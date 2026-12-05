@@ -28,7 +28,10 @@ it("say reaches others in the room and not the next room", async () => {
   const a = await ctx.server.connect();
   const b = await ctx.server.connect();
   const c = await ctx.server.connect();
+  // c's ack can reach c before the departure broadcast reaches a; wait for it so it can't land in a's say window.
+  const left = a.waitFor((m) => m.muddown === `*${nameOf(c)} heads north.*`);
   await c.command("go north");
+  await left;
 
   const aName = nameOf(a);
   const heard = b.waitFor((m) => m.muddown.includes("hello"));
