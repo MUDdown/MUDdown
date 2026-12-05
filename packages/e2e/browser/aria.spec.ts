@@ -10,6 +10,9 @@ async function playAsGuest(page: Page): Promise<void> {
   await expect(page.getByRole("log").getByRole("group", { name: "Room description" })).toBeVisible();
 }
 
+// Only help's output contains this text; the welcome system block does not.
+const HELP_TEXT = "for detailed usage and examples";
+
 async function send(page: Page, command: string): Promise<void> {
   const input = page.getByLabel("Game command input");
   await input.fill(command);
@@ -34,7 +37,9 @@ test.describe("ARIA roles on /play (pins current behaviour)", () => {
   test("a system block is a labelled group", async ({ page }) => {
     await playAsGuest(page);
     await send(page, "help");
-    await expect(page.locator('#game-output [aria-label="System message"]').first()).toHaveAttribute("role", "group");
+    await expect(page.locator("#game-output")).toContainText(HELP_TEXT);
+    const help = page.locator('#game-output [aria-label="System message"]').filter({ hasText: HELP_TEXT });
+    await expect(help).toHaveAttribute("role", "group");
   });
 
   test("a dialogue block is a labelled group", async ({ page }) => {
@@ -56,7 +61,7 @@ test.describe("ARIA roles on /play (pins current behaviour)", () => {
   test("no block inside the log carries a landmark or live-region role", async ({ page }) => {
     await playAsGuest(page);
     await send(page, "help");
-    await expect(page.locator('#game-output [aria-label="System message"]').first()).toBeVisible();
+    await expect(page.locator("#game-output")).toContainText(HELP_TEXT);
     await expect(page.locator("#game-output").locator('[role="main"], [role="alert"], [role="log"]')).toHaveCount(0);
   });
 });
