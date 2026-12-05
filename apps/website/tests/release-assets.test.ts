@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   classify,
   pickAsset,
-  pickMacosPair,
   isUpdaterArtifact,
   formatSize,
   formatDigestShort,
@@ -16,17 +15,11 @@ const asset = (name: string, url = `https://example/${name}`): ReleaseAsset => (
 });
 
 describe("classify", () => {
-  it("recognises macOS DMGs and tags arch from aarch64/x64 tokens", () => {
+  it("recognises macOS DMGs and tags the Apple Silicon arch", () => {
     expect(classify("MUDdown_1.0.0_aarch64.dmg")).toEqual({
       platform: "macos",
       arch: "arm64 (Apple Silicon)",
       archToken: "arm64",
-      kind: "DMG",
-    });
-    expect(classify("MUDdown_1.0.0_x64.dmg")).toEqual({
-      platform: "macos",
-      arch: "x64 (Intel)",
-      archToken: "x64",
       kind: "DMG",
     });
   });
@@ -88,7 +81,6 @@ describe("classify", () => {
 describe("pickAsset", () => {
   const assets = [
     asset("MUDdown_1.0.0_aarch64.dmg"),
-    asset("MUDdown_1.0.0_x64.dmg"),
     asset("MUDdown_1.0.0_x64_en-US.msi"),
     asset("MUDdown_1.0.0_amd64.AppImage"),
     asset("MUDdown_1.0.0_amd64.AppImage.tar.gz"),
@@ -96,17 +88,13 @@ describe("pickAsset", () => {
     asset("muddown-1.0.0-1.x86_64.rpm"),
   ];
 
-  it("matches macos-arm64 only against arm DMGs", () => {
+  it("matches macos and macos-arm64 against the arm DMG", () => {
+    expect(pickAsset(assets, "macos")?.name).toBe("MUDdown_1.0.0_aarch64.dmg");
     expect(pickAsset(assets, "macos-arm64")?.name).toBe("MUDdown_1.0.0_aarch64.dmg");
   });
 
-  it("matches macos-x64 against explicit x64/x86_64 DMGs first", () => {
-    expect(pickAsset(assets, "macos-x64")?.name).toBe("MUDdown_1.0.0_x64.dmg");
-  });
-
-  it("falls back to non-arm DMGs for macos-x64 when no explicit token is present", () => {
-    const sparse = [asset("MUDdown_1.0.0.dmg"), asset("MUDdown_1.0.0_aarch64.dmg")];
-    expect(pickAsset(sparse, "macos-x64")?.name).toBe("MUDdown_1.0.0.dmg");
+  it("ignores DMGs without an arm token", () => {
+    expect(pickAsset([asset("MUDdown_1.0.0_x64.dmg")], "macos")).toBeNull();
   });
 
   it("returns null when the requested platform is missing", () => {
@@ -127,42 +115,6 @@ describe("pickAsset", () => {
 
   it("returns null for unknown slugs", () => {
     expect(pickAsset(assets, "freebsd")).toBeNull();
-  });
-});
-
-describe("pickMacosPair", () => {
-  it("returns both URLs when a complete release is published", () => {
-    const pair = pickMacosPair([
-      asset("MUDdown_1.0.0_aarch64.dmg", "https://example/arm.dmg"),
-      asset("MUDdown_1.0.0_x64.dmg", "https://example/x64.dmg"),
-    ]);
-    expect(pair.arm64).toBe("https://example/arm.dmg");
-    expect(pair.x64).toBe("https://example/x64.dmg");
-  });
-
-  it("returns null on the missing side when only one matrix leg succeeded", () => {
-    const armOnly = pickMacosPair([asset("MUDdown_1.0.0_aarch64.dmg")]);
-    expect(armOnly.arm64).not.toBeNull();
-    expect(armOnly.x64).toBeNull();
-
-    const x64Only = pickMacosPair([asset("MUDdown_1.0.0_x64.dmg")]);
-    expect(x64Only.x64).not.toBeNull();
-    expect(x64Only.arm64).toBeNull();
-  });
-
-  it("mirrors pickAsset('macos-x64') by falling back to non-arm DMGs", () => {
-    const pair = pickMacosPair([
-      asset("MUDdown_1.0.0_aarch64.dmg"),
-      asset("MUDdown_1.0.0.dmg", "https://example/generic.dmg"),
-    ]);
-    expect(pair.x64).toBe("https://example/generic.dmg");
-  });
-
-  it("returns null for both sides when no DMG is present", () => {
-    expect(pickMacosPair([asset("MUDdown_1.0.0_x64_en-US.msi")])).toEqual({
-      arm64: null,
-      x64: null,
-    });
   });
 });
 

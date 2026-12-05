@@ -240,7 +240,7 @@ xcrun stapler validate MUDdown_{version}_aarch64.dmg</code></pre>
 </Base>
 
 <script is:inline>
-  // Detect the visitor's OS (and macOS architecture) and elevate the matching
+  // Detect the visitor's OS and elevate the matching
   // primary download. iOS/iPadOS are explicitly excluded from the macOS branch
   // because a DMG is not installable on iOS — those visitors fall through to
   // the "pick an installer below" fallback, which still shows web/telnet links.
@@ -272,7 +272,7 @@ xcrun stapler validate MUDdown_{version}_aarch64.dmg</code></pre>
     // Pick a download link inside a section, optionally requiring a specific arch.
     // When `requireArch` is set we return null on miss — callers must show a
     // generic fallback rather than a wrong-arch link mislabelled with the
-    // requested arch (e.g. an arm64 DMG advertised as "Download for macOS (Intel)").
+    // requested arch.
     const findLink = (sectionHeading, requireArch) => {
       const heads = Array.from(document.querySelectorAll(".downloads-platform h3"));
       const head = heads.find((h) => h.textContent.trim() === sectionHeading);
@@ -305,36 +305,10 @@ xcrun stapler validate MUDdown_{version}_aarch64.dmg</code></pre>
     // userAgentData.platform values: "macOS", "Windows", "Linux", "Android", "Chrome OS".
     // Legacy navigator.platform values include "MacIntel", "Win32", "Linux x86_64", etc.
     if (/^macOS$/i.test(platform) || /Mac/.test(platform) || /Macintosh/.test(ua)) {
-      // macOS arch detection: prefer UA-CH high-entropy hint, fall back to UA
-      // string heuristics. "Intel Mac OS X" is unambiguous; otherwise newer
-      // Safari hides the arch and we default to arm64 (the active product).
-      const finish = (arch) => {
-        const target = findLink("macOS", arch);
-        if (target) renderCta(target, arch === "arm64" ? "macOS (Apple Silicon)" : "macOS (Intel)");
-        else msg.textContent = "Pick the right installer for your operating system below.";
-      };
-      const fallbackArch = /Intel Mac OS X/i.test(ua) ? "x64" : "arm64";
-      if (uaData && typeof uaData.getHighEntropyValues === "function") {
-        var settled = false;
-        var settle = function (arch) {
-          if (settled) return;
-          settled = true;
-          finish(arch);
-        };
-        // 3s timeout: the UA-CH spec permits stub implementations to never
-        // settle the returned Promise, which would leave the visitor stuck on
-        // "Detecting your platform…" forever.
-        var timer = setTimeout(function () { settle(fallbackArch); }, 3000);
-        uaData.getHighEntropyValues(["architecture"]).then((hints) => {
-          clearTimeout(timer);
-          settle(hints && hints.architecture === "x86" ? "x64" : "arm64");
-        }).catch(() => {
-          clearTimeout(timer);
-          settle(fallbackArch);
-        });
-      } else {
-        finish(fallbackArch);
-      }
+      // macOS ships Apple Silicon only.
+      const target = findLink("macOS", "arm64");
+      if (target) renderCta(target, "macOS (Apple Silicon)");
+      else msg.textContent = "Pick the right installer for your operating system below.";
       return;
     }
     if (/^Windows$/i.test(platform) || /Win/.test(platform)) {
