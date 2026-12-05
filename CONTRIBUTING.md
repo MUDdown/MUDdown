@@ -50,7 +50,7 @@ git rebase --continue
 ```bash
 npm install
 npx turbo run build
-(cd packages/e2e && npx playwright install chromium)   # once per machine, for the browser tests
+(cd packages/e2e && npx playwright install chromium)   # once per machine, for the browser tests; on Linux use --with-deps
 npm run test:all
 ```
 
