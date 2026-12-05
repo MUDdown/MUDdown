@@ -36,6 +36,23 @@ else
   cmd="$(printf '%s' "$payload" | sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 fi
 
+# Drop git's global options (`git -C dir`, `-c key=value`, `--git-dir=x`,
+# `--no-pager`, …) so `git -C . commit` is checked like `git commit`.
+# Options that take a separate value consume the next word, quoted or not.
+# Same function in block-dangerous.sh: keep them in sync.
+strip_git_global_opts() {
+  local s="$1" prev="" word
+  word="((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)"
+  while [ "$s" != "$prev" ]; do
+    prev="$s"
+    s="$(printf '%s' "$s" | sed -E \
+      -e "s/(^|[[:space:]])git[[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace|--config-env)[[:space:]]+$word/\\1git/g" \
+      -e "s/(^|[[:space:]])git[[:space:]]+-((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*)/\\1git/g")"
+  done
+  printf '%s' "$s"
+}
+cmd="$(strip_git_global_opts "$cmd")"
+
 # Pass through anything that isn't a `git commit` invocation. Token-boundary
 # match so other subcommands like `git commit-tree` / `git commit-graph` are
 # not falsely treated as commits.

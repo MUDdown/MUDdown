@@ -36,6 +36,23 @@ else
   mode="$(printf '%s' "$payload" | sed -n 's/.*"permission_mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 fi
 
+# Drop git's global options (`git -C dir`, `-c key=value`, `--git-dir=x`,
+# `--no-pager`, …) so `git -C . push --force` is checked like
+# `git push --force`. Options that take a separate value consume the next
+# word, quoted or not. Same function in check-dco.sh: keep them in sync.
+strip_git_global_opts() {
+  local s="$1" prev="" word
+  word="((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)"
+  while [ "$s" != "$prev" ]; do
+    prev="$s"
+    s="$(printf '%s' "$s" | sed -E \
+      -e "s/(^|[[:space:]])git[[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace|--config-env)[[:space:]]+$word/\\1git/g" \
+      -e "s/(^|[[:space:]])git[[:space:]]+-((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*)/\\1git/g")"
+  done
+  printf '%s' "$s"
+}
+cmd="$(strip_git_global_opts "$cmd")"
+
 # block() exits the script with status 2 (Claude Code's "deny" signal).
 # Note: `exit 2` here terminates the entire hook process, not just the
 # function — do not refactor this into a subshell ($(block ...) etc.) or
