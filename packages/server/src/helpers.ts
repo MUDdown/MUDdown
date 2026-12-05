@@ -985,3 +985,9 @@ export function extractNarrativeDescription(muddown: string): { text: string; st
 
   return { text, startIdx: afterTitle, endIdx: sectionMatch };
 }
+
+export function resolvePort(raw: string | undefined): number {
+  if (raw === undefined || !/^\d+$/.test(raw)) return 3300;
+  const port = Number(raw);
+  return port <= 65535 ? port : 3300;
+}

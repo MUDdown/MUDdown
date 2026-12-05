@@ -15,7 +15,7 @@ import {
   sanitizeRoomDescription, buildNarrativeImpression,
   buildTalkFillerMessages, buildStatsPayload,
   getClientIp, canAcceptFeedConnection,
-  findDisplacedSessions, displaceSession,
+  findDisplacedSessions, displaceSession, resolvePort,
 } from "./helpers.js";
 import { SqliteDatabase } from "./db/index.js";
 import type { GameDatabase } from "./db/types.js";
@@ -126,9 +126,9 @@ const npcHpMap = new Map<string, number>();
 
 // ─── Server ──────────────────────────────────────────────────────────────────
 
-const PORT = Number(process.env.PORT) || 3300;
+const PORT = resolvePort(process.env.PORT);
 const SERVER_STARTED_AT = Math.floor(Date.now() / 1000);
-const world: WorldMap = loadWorld();
+const world: WorldMap = loadWorld(process.env.MUDDOWN_WORLD_DIR || undefined);
 const sessions = new Map<WebSocket, PlayerSession>();
 
 // ── Lore Vector Store ──────────────────────────────────────────────────────
@@ -389,8 +389,10 @@ server.on("upgrade", (req: IncomingMessage, socket, head) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`MUDdown server listening on http://localhost:${PORT}`);
-  console.log(`WebSocket endpoint: ws://localhost:${PORT}`);
+  const address = server.address();
+  const boundPort = typeof address === "object" && address !== null ? address.port : PORT;
+  console.log(`MUDdown server listening on http://localhost:${boundPort}`);
+  console.log(`WebSocket endpoint: ws://localhost:${boundPort}`);
   console.log(`[feed] capPerIp=${FEED_CAP_PER_IP} capTotal=${FEED_CAP_TOTAL} pingMs=${FEED_PING_MS} trustProxy=${FEED_TRUST_PROXY}`);
 });
 
