@@ -81,41 +81,22 @@ for cmd in openssl curl jq python3 gh; do
   command -v "$cmd" >/dev/null || { echo "Missing required tool: $cmd" >&2; exit 1; }
 done
 
-# `openssl pkcs12 -legacy` is an OpenSSL 3.x option needed for macOS
-# Keychain compatibility on Sequoia/Sonoma. macOS ships LibreSSL at
-# /usr/bin/openssl, which does NOT support -legacy and would otherwise
-# fail late in the script — *after* a Developer ID cert has already been
-# burned against the 5-per-team cap. Catch it now.
-if ! openssl pkcs12 -help 2>&1 | grep -q -- '-legacy'; then
+# The script is tested against OpenSSL 3+. macOS ships LibreSSL at
+# /usr/bin/openssl; catch that now rather than late in the script —
+# *after* a Developer ID cert has already been burned against the
+# 5-per-team cap.
+if ! openssl version 2>/dev/null | grep -qE '^OpenSSL ([3-9]|[1-9][0-9])\.'; then
   cat <<EOF >&2
 Detected openssl: $(command -v openssl) ($(openssl version))
-This build does not support 'pkcs12 -legacy', which this script requires
-for macOS Keychain compatibility. macOS ships LibreSSL at
-/usr/bin/openssl, which lacks this flag.
+This script requires OpenSSL 3 or newer. macOS ships LibreSSL at
+/usr/bin/openssl.
 
-Install OpenSSL 3 via Homebrew and put it first on PATH:
+Install OpenSSL via Homebrew and put it first on PATH:
 
-  brew install openssl@3
-  export PATH="\$(brew --prefix openssl@3)/bin:\$PATH"
+  brew install openssl
+  export PATH="\$(brew --prefix openssl)/bin:\$PATH"
 
 Then re-run this script.
-EOF
-  exit 1
-fi
-
-# Functional runtime check: the help-text grep above catches LibreSSL, but
-# some Linux distributions package OpenSSL 3.x with the legacy provider
-# compiled out — it appears in help text but fails at runtime.
-_legacy_err=$(openssl genrsa 512 2>/dev/null \
-  | openssl pkcs12 -export -legacy -inkey /dev/stdin \
-    -out /dev/null -passout pass:smoke 2>&1 || true)
-if printf '%s' "$_legacy_err" | grep -qiE 'provider|unknown option.*legacy'; then
-  cat <<EOF >&2
-Detected openssl: $(command -v openssl) ($(openssl version))
-The '-legacy' provider is not available at runtime.
-
-On macOS:  brew install openssl@3 && export PATH="\$(brew --prefix openssl@3)/bin:\$PATH"
-On Linux:  install the openssl-legacy package for your distribution.
 EOF
   exit 1
 fi
@@ -401,12 +382,7 @@ fi
 # ──────────────────────────────────────────────────────────────────────
 echo "→ Building ${P12_PATH}…"
 # Convert the DER cert to PEM for openssl pkcs12; the private key is
-# already PEM. -legacy avoids macOS Keychain "MAC verification failed"
-# loading errors on Sequoia / Sonoma. Note: GitHub-hosted Linux runners
-# using OpenSSL 3.x must explicitly enable the legacy provider to read
-# this .p12 (`-provider legacy -provider default` on the import side, or
-# rely on Apple's `apple-actions/import-codesign-certs` which already
-# does this).
+# already PEM.
 CER_PEM_PATH="$WORK_DIR/${P12_NAME}.pem"
 openssl x509 -inform DER -in "$CER_PATH" -out "$CER_PEM_PATH"
 
@@ -442,7 +418,13 @@ esac
 
 # Pass the password via file rather than `pass:…` so it never appears in
 # the process argv (visible to other users via `ps`).
-openssl pkcs12 -export -legacy \
+#
+# 3DES with a SHA-1 MAC is the only PKCS12 format that both the CI
+# runner's OpenSSL (no `-legacy`, so no RC2) and macOS `security import`
+# (no PBES2/AES) accept. See the comment above the "Import Apple cert"
+# step in .github/workflows/desktop-build.yml.
+openssl pkcs12 -export \
+  -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 \
   -inkey "$KEY_PATH" -in "$CER_PEM_PATH" \
   -name "$SIGNING_IDENTITY" \
   -out "$P12_PATH" \
@@ -457,11 +439,11 @@ echo "  Signing identity: $SIGNING_IDENTITY"
 # explicitly via the empty-string and equality tests below.
 set +e
 _P12_CERT_MOD=$(openssl pkcs12 -in "$P12_PATH" -clcerts -nokeys \
-  -passin "file:$P12_PASSWORD_FILE" -legacy 2>/dev/null \
+  -passin "file:$P12_PASSWORD_FILE" 2>/dev/null \
   | openssl x509 -noout -modulus 2>/dev/null \
   | openssl md5 2>/dev/null | awk '{print $NF}')
 _P12_KEY_MOD=$(openssl pkcs12 -in "$P12_PATH" -nocerts \
-  -passin "file:$P12_PASSWORD_FILE" -legacy -passout pass:smoke 2>/dev/null \
+  -passin "file:$P12_PASSWORD_FILE" -passout pass:smoke 2>/dev/null \
   | openssl rsa -passin pass:smoke -noout -modulus 2>/dev/null \
   | openssl md5 2>/dev/null | awk '{print $NF}')
 set -e

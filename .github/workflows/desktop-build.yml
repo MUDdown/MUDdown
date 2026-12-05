@@ -316,11 +316,19 @@ jobs:
       #
       # We deliberately do NOT pass APPLE_CERTIFICATE / APPLE_CERTIFICATE_PASSWORD
       # to tauri-action. tauri-bundler's env-driven `security import` codepath
-      # is unreliable on macOS 15 runners — both the OpenSSL `-legacy` (RC2-40)
-      # and OpenSSL 3 default (PBES2/AES) PKCS12 formats are rejected by
-      # `security import` against the runner's default keychain, with errors
-      # like "One or more parameters passed to a function were not valid" or
-      # "MAC verification failed during PKCS12 import (wrong password?)".
+      # imports into the runner's default keychain, which is unreliable on
+      # macOS 15 runners ("One or more parameters passed to a function were
+      # not valid").
+      #
+      # The .p12 must use 3DES encryption with a SHA-1 MAC. That is the only
+      # PKCS12 format both tools below accept:
+      #   - RC2-40 (Keychain Access exports, `openssl pkcs12 -legacy`):
+      #     the runner's OpenSSL 3+ refuses it without `-legacy`.
+      #   - PBES2/AES (OpenSSL 3+ default): `security import` refuses it,
+      #     "MAC verification failed" with a SHA-256 MAC or "Unknown format"
+      #     with SHA-1.
+      # Convert with `openssl pkcs12 -export -keypbe PBE-SHA1-3DES
+      # -certpbe PBE-SHA1-3DES -macalg sha1` (see apps/desktop/UPDATER_KEYS.md).
       #
       # Instead, the "Import Apple cert into build keychain" step below creates
       # a temporary keychain, imports the .p12 there, and adds it to the
