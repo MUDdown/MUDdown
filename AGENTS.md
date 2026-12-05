@@ -18,13 +18,13 @@ Turborepo monorepo with npm workspaces:
 | `packages/bridge` | Telnet bridge — TLS proxy to WebSocket game server (port 2323) |
 | `packages/discord-bridge` | Discord bridge — bot proxy that lets Discord users play via DMs/embeds/buttons (no ANSI/OSC 8) |
 | `packages/harness` | End-to-end test harness — private server launcher, ack-driven session, stderr watch, `muddown-harness` CLI |
-| `packages/e2e` | End-to-end suites — protocol tests on a fixture world |
+| `packages/e2e` | End-to-end suites — protocol tests (fixture world, plus a live-world smoke test) |
 | `apps/website` | Astro site: landing page, spec docs, playable web client |
 | `apps/mobile` | Expo React Native app for iOS/Android |
 | `apps/desktop` | Tauri v2 desktop app (macOS, Windows, Linux) |
 | `apps/terminal` | Terminal/CLI client (Node.js, ink) |
 
-Dependency graph: `server` → `shared`; `parser` → `shared`; `client` → `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `harness` → `server`, `parser`, `shared`; `e2e` → `harness`; `website` → `spec` (reads Markdown at build time).
+Dependency graph: `server` → `shared`; `parser` → `shared`; `client` → `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `harness` → `server`, `parser`, `shared`; `e2e` → `harness`, `server`, `parser`, `shared`; `website` → `spec` (reads Markdown at build time).
 
 ## TypeScript Conventions
 
@@ -107,7 +107,7 @@ Tool-use hooks under [`.github/hooks/`](.github/hooks/) (with symlinks at `.clau
 
 - `check-dco.sh` (PreToolUse / Bash) — blocks `git commit` without `Signed-off-by:` and rejects forbidden AI-attribution trailers
 - `block-dangerous.sh` (PreToolUse / Bash) — blocks `git push --force`, `git reset --hard`, `git commit --no-verify`, `git clean -f` (any `-f` bundle: `-f`, `-fd`, `-fx`, `-fdx`, …), `git restore .` / `git checkout .` / `git checkout -- …`, `git branch -D`, `npm publish`, and unsafe `rm -rf`
-- `validate-world.sh` (PostToolUse / Write|Edit) — runs `vitest world-integrity.test.ts` after any edit under `packages/server/world/**`
+- `validate-world.sh` (PostToolUse / Write|Edit) — runs `vitest world-integrity.test.ts` after any edit under `packages/server/world/**` or `packages/e2e/world/**`
 
 Wired up via [`.claude/settings.json`](.claude/settings.json). See [`.github/hooks/README.md`](.github/hooks/README.md) for adding hooks. These are *agent* hooks; the *game-engine* hooks in [`packages/server/src/hooks.ts`](packages/server/src/hooks.ts) are unrelated.
 

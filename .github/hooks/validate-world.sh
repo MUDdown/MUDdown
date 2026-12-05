@@ -39,7 +39,8 @@ fi
 repo_root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 
 # Anchor the path match to the resolved repo root so unrelated repos that
-# happen to contain a `packages/server/world/` substring don't trigger.
+# happen to contain a `packages/server/world/` or `packages/e2e/world/`
+# substring don't trigger.
 if [[ "$file" != "$repo_root"/packages/server/world/* && "$file" != "$repo_root"/packages/e2e/world/* ]]; then
   exit 0
 fi
