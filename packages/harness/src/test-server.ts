@@ -22,7 +22,12 @@ export interface TestServer {
   stderrTail(lines?: number): string[];
   connect(options?: { as?: SeededCharacter; timeout?: number }): Promise<Session>;
   seedCharacter(input: SeedCharacterInput): SeededCharacter;
-  expectError(pattern: RegExp): void;
+  /**
+   * Declare pattern as expected until the next takeProblems(). Resolves on the first matching line that
+   * arrives after this call; rejects with HarnessError if the process exits first. Await it before the
+   * test ends: stderr and WebSocket frames are not ordered. Ignoring it never causes an unhandled rejection.
+   */
+  expectError(pattern: RegExp): Promise<void>;
   /** Undeclared stderr lines and envelope violations so far; drains them and clears expectations. */
   takeProblems(): string[];
   /** Close every session opened through connect(). */
@@ -114,9 +119,29 @@ class Harness implements TestServer {
     return seedCharacterRow(this.proc.dbPath, input);
   }
 
-  expectError(pattern: RegExp): void {
+  expectError(pattern: RegExp): Promise<void> {
     this.patterns.push(pattern);
-    this.proc.stderr.expect(pattern);
+    const proc = this.proc;
+    proc.stderr.expect(pattern);
+    const arrived = new Promise<void>((resolve, reject) => {
+      const off = proc.stderr.onLine((line) => {
+        if (!pattern.test(line)) return;
+        off();
+        resolve();
+      });
+      // exited resolves after every stderr line has been pushed, so a match always settles first.
+      void proc.exited.then((code) => {
+        off();
+        reject(
+          new HarnessError(
+            `Server exited with code ${code} before stderr matched ${pattern}\n${proc.stderr.tail(20).join("\n")}`,
+          ),
+        );
+      });
+    });
+    // Mark handled so a caller that ignores the promise never sees an unhandled rejection.
+    arrived.catch(() => {});
+    return arrived;
   }
 
   takeProblems(): string[] {

@@ -61,10 +61,49 @@ describe("TestServer", () => {
 
   it("expectError removes a declared line", async () => {
     await withServer({ rateLimit: { burst: 1, refill: 1 } }, async (srv) => {
-      srv.expectError(/\[rate-limit\]/);
+      const arrived = srv.expectError(/\[rate-limit\]/);
       await throttle(srv);
+      await arrived;
       expect(srv.takeProblems()).toEqual([]);
     });
+  });
+
+  it("expectError resolves once the provoked line arrives", async () => {
+    await withServer({ rateLimit: { burst: 1, refill: 1 } }, async (srv) => {
+      const arrived = srv.expectError(/\[rate-limit\]/);
+      await throttle(srv);
+      await expect(arrived).resolves.toBeUndefined();
+      expect(srv.stderrTail().some((l) => l.includes("[rate-limit]"))).toBe(true);
+      expect(srv.takeProblems()).toEqual([]);
+    });
+  });
+
+  it("expectError rejects when the server exits before a match", async () => {
+    const srv = await startServer();
+    const arrived = srv.expectError(/never written/);
+    process.kill(srv.pid, "SIGTERM");
+    const code = await srv.exited;
+    await expect(arrived).rejects.toThrow(HarnessError);
+    await expect(arrived).rejects.toThrow(`code ${code}`);
+    await expect(srv.stop()).rejects.toThrow(/exited on its own/);
+  });
+
+  it("an un-awaited expectError causes no unhandled rejection at stop()", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const srv = await startServer();
+      srv.expectError(/never written/);
+      await srv.stop();
+      // Node reports unhandled rejections after the microtask queue drains; give it one macrotask turn.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 
   it("stop() rejects when problems remain", async () => {
