@@ -99,7 +99,7 @@ it("a defeated NPC can no longer be attacked", async () => {
 // outside `it.fails` so a start, fight or stop failure fails the suite instead of
 // satisfying the expected failure.
 describe("after the dummy's defeat", () => {
-  let server: Awaited<ReturnType<typeof startServer>>;
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
   let lookText: string;
 
   beforeAll(async () => {
@@ -110,7 +110,7 @@ describe("after the dummy's defeat", () => {
   });
 
   afterAll(async () => {
-    await server.stop();
+    await server?.stop();
   });
 
   it.fails("a defeated NPC is gone from the room (#152)", () => {
