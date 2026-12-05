@@ -17,7 +17,7 @@ You receive one of:
 
 If no scope is given, audit the entire world tree.
 
-The e2e fixture world at `packages/e2e/world/` follows the same rules; audit it the same way when the scope names it.
+The e2e fixture world at `packages/e2e/world/` follows the same rules. Below, `<world>` means the world root being audited: `packages/server/world/` by default, or `packages/e2e/world/` when the scope names it.
 
 ## What to check
 
@@ -31,11 +31,11 @@ The MUDdown world is documented in `AGENTS.md` § "MUDdown Format Rules" and `pa
    - `northeast ↔ southwest`
    - `northwest ↔ southeast`
    Missing or non-mirrored exits are violations. Connections to nonexistent room IDs are also violations. (Other direction names like `in`/`out` are not currently in the runtime inverse map — if you encounter them, surface them as warnings rather than violations until the runtime supports them.)
-3. **Item references.** Every entry in a room's frontmatter `items:` list must correspond to a file `packages/server/world/items/<item-id>.json`. Conversely, items referenced via `[…](item:<id>)` links in the body should exist.
-4. **NPC references.** Every NPC reference (`[…](npc:<id>)`) should resolve to `packages/server/world/npcs/<id>.json`.
-5. **Recipe references.** `packages/server/world/recipes.json` references items by ID; every input and output ID must exist as an item file.
+3. **Item references.** Every entry in a room's frontmatter `items:` list must correspond to a file `<world>/items/<item-id>.json`. Conversely, items referenced via `[…](item:<id>)` links in the body should exist.
+4. **NPC references.** Every NPC reference (`[…](npc:<id>)`) should resolve to `<world>/npcs/<id>.json`.
+5. **Recipe references.** `<world>/recipes.json` references items by ID; every input and output ID must exist as an item file.
 6. **Container balance.** Every `:::<kind>{…}` opener must have a matching closing `:::`.
-7. **Region directory match.** A room file's `region:` field should match the directory it lives in (`packages/server/world/<region>/<room-id>.md`).
+7. **Region directory match.** A room file's `region:` field should match the directory it lives in (`<world>/<region>/<room-id>.md`).
 8. **Orphaned files.** Item or NPC JSON files that no room or recipe references at all are not strictly violations — list them as a separate "orphans" group at the end of the report.
 
 ## How to work
@@ -62,7 +62,7 @@ Files inspected: <n>
 - <file:line> — <description>
 
 ### Orphans (informational)
-- packages/server/world/items/<id>.json — not referenced by any room or recipe
+- <world>/items/<id>.json — not referenced by any room or recipe
 
 ### Summary
 <n> critical, <n> warnings, <n> orphans.
@@ -82,5 +82,5 @@ Files inspected: <n>
 ## Guardrails
 
 - **Read-only.** Never edit files. Never run `git` commands beyond `git status` / `git diff` for orientation.
-- **Stay scoped.** Do not investigate code outside `packages/server/world/`, `packages/server/tests/world-integrity.test.ts`, and `packages/spec/SPECIFICATION.md`.
+- **Stay scoped.** Do not investigate code outside `packages/server/world/`, `packages/e2e/world/`, `packages/server/tests/world-integrity.test.ts`, and `packages/spec/SPECIFICATION.md`.
 - **Be concise.** Return only the report. The main thread doesn't need your scratch work.
