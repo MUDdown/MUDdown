@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), "../dist/cli.js");
@@ -153,6 +154,33 @@ describe("muddown-harness CLI", () => {
     expect(play.stderr).toContain('Connection closed (code 4001) before "quit" was acknowledged');
     child.kill("SIGTERM");
     await served;
+  });
+
+  it("play exits 1 when quit is answered by an abnormal close", async () => {
+    const wss = new WebSocketServer({ port: 0 });
+    await new Promise((r) => wss.once("listening", r));
+    const addr = wss.address();
+    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+    wss.on("connection", (ws) => {
+      ws.send(
+        JSON.stringify({
+          v: 1,
+          id: "r",
+          type: "system",
+          timestamp: new Date().toISOString(),
+          muddown: "",
+          meta: { ready: true },
+        }),
+      );
+      ws.on("message", () => ws.close(1001));
+    });
+    try {
+      const play = await run(["play", "--url", `ws://localhost:${port}`, "quit"]).done;
+      expect(play.code).toBe(1);
+      expect(play.stderr).toContain('Connection closed (code 1001) before "quit" was acknowledged');
+    } finally {
+      await new Promise((r) => wss.close(r));
+    }
   });
 
   it("play exits 1 when the url is unreachable", async () => {

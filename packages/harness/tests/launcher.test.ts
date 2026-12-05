@@ -149,6 +149,34 @@ describe("launchServer", () => {
       }
     }));
 
+  it("resolves a relative dataDir against the caller's cwd", () =>
+    withDir(async (dir) => {
+      const s = await launchServer(relative(process.cwd(), dir));
+      try {
+        expect(s.dbPath).toBe(join(dir, "game.sqlite"));
+        expect(existsSync(join(dir, "game.sqlite"))).toBe(true);
+      } finally {
+        await s.stop();
+      }
+    }));
+
+  it("launches from a relative MUDDOWN_HARNESS_SERVER_ENTRY", () =>
+    withDir(async (dir) => {
+      const entry = resolveServerEntry();
+      vi.stubEnv("MUDDOWN_HARNESS_SERVER_ENTRY", relative(process.cwd(), entry));
+      try {
+        expect(resolveServerEntry()).toBe(entry);
+        const s = await launchServer(dir);
+        try {
+          expect((await fetch(s.httpUrl + "/health")).status).toBe(200);
+        } finally {
+          await s.stop();
+        }
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }));
+
   it("rejects options.env keys the harness sets", () =>
     withDir(async (dir) => {
       for (const [options, key] of [

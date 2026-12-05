@@ -5,7 +5,7 @@ import { WebSocketServer } from "ws";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { launchServer } from "../src/launcher.js";
 import type { ServerProcess } from "../src/launcher.js";
-import { connectSession } from "../src/session.js";
+import { connectSession, withTicket } from "../src/session.js";
 import type { Session } from "../src/session.js";
 
 let dir: string;
@@ -223,5 +223,48 @@ describe("Session", () => {
     } finally {
       await new Promise((r) => wss.close(r));
     }
+  });
+
+  it("close() terminates a socket whose peer never answers the close handshake", async () => {
+    const wss = new WebSocketServer({ port: 0 });
+    await new Promise((r) => wss.once("listening", r));
+    const addr = wss.address();
+    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+    wss.on("connection", (ws) => {
+      ws.on("error", () => undefined);
+      ws.send(
+        JSON.stringify({
+          v: 1,
+          id: "r",
+          type: "system",
+          timestamp: new Date().toISOString(),
+          muddown: "",
+          meta: { ready: true },
+        }),
+      );
+      // Stop reading, so the client's close frame is never answered.
+      ws.pause();
+    });
+    try {
+      const s = await connectSession(`ws://localhost:${port}`);
+      const started = Date.now();
+      await s.close();
+      expect(Date.now() - started).toBeLessThan(5000);
+    } finally {
+      for (const c of wss.clients) c.terminate();
+      await new Promise((r) => wss.close(r));
+    }
+  });
+});
+
+describe("withTicket", () => {
+  it("adds the ticket to a bare url", () => {
+    expect(withTicket("ws://localhost:3300", "abc")).toBe("ws://localhost:3300/?ticket=abc");
+  });
+
+  it("keeps an existing query and encodes the ticket", () => {
+    const url = new URL(withTicket("ws://localhost:3300/play?room=1", "a b&c"));
+    expect(url.searchParams.get("room")).toBe("1");
+    expect(url.searchParams.get("ticket")).toBe("a b&c");
   });
 });
