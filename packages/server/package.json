@@ -17,7 +17,7 @@
     "@muddown/parser": "*",
     "@muddown/shared": "*",
     "ai": "^7.0.187",
-    "better-sqlite3": "^12.8.0",
+    "better-sqlite3": "^13.2.0",
     "ws": "^8.17.0",
     "zod": "^4.3.6"
   },
