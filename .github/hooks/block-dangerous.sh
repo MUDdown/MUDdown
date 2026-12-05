@@ -9,6 +9,9 @@
 #          prompt the human (see ask_human below).
 
 set -uo pipefail
+# A closed stdout must surface as a failed write (handled where the ask
+# decision is printed), not as a SIGPIPE exit that Claude Code ignores.
+trap '' PIPE
 
 payload="$(cat || true)"
 # Prefer jq for robust JSON parsing of the Claude Code hook envelope.
@@ -43,17 +46,19 @@ block() {
   exit 2
 }
 
-# ask_human() records a command that may run only after the human approves
-# it in Claude Code's permission prompt. The decision is emitted at the end
-# of the script, after every block() check has run, so a chained command
-# (`git branch -D x && npm publish`) is still blocked outright. Claude Code
-# documents a hook "ask" as prompting in the default and auto modes only, so
-# every other mode (or a payload without permission_mode) blocks instead.
+# ask_human() records a command that may run only after it is approved in
+# Claude Code's permission prompt (the human, in an interactive session).
+# The decision is emitted at the end of the script, after every block()
+# check has run, so a chained command (`git branch -D x && npm publish`) is
+# still blocked outright. Claude Code documents a hook "ask" as prompting in
+# the default and auto modes only, so every other mode (or a payload without
+# permission_mode) blocks instead. Reasons are printed into JSON unescaped:
+# keep them fixed strings with no `"`, `\` or `%`.
 ask_reason=""
 ask_human() {
   case "$mode" in
     default|auto) ask_reason="$1" ;;
-    *) block "$1" ;;
+    *) block "$1 (permission_mode=${mode:-unset} cannot prompt)" ;;
   esac
 }
 
@@ -118,7 +123,10 @@ if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])git[[:space:]]+branch([[:space:
   if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])-[a-zA-Z]*D[a-zA-Z]*([[:space:]]|$)'; then
     ask_human "git branch -D (force-delete branch) needs the human's approval."
   fi
-  if printf '%s' "$cmd" | grep -qE -- '--delete[[:space:]]+--force|--force[[:space:]]+--delete'; then
+  # A delete flag plus a force flag in any form: -df, -fd, -d -f, --delete -f,
+  # --delete --force, and so on.
+  if printf '%s' "$cmd" | grep -qE -- '(^|[[:space:]])(-[a-zA-Z]*d[a-zA-Z]*|--delete)([[:space:]]|$)' &&
+     printf '%s' "$cmd" | grep -qE -- '(^|[[:space:]])(-[a-zA-Z]*f[a-zA-Z]*|--force)([[:space:]]|$)'; then
     ask_human "git branch --delete --force needs the human's approval."
   fi
 fi
@@ -158,7 +166,7 @@ if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])rm[[:space:]]'; then
   if [ "$has_r" = true ] && [ "$has_f" = true ]; then
     for tok in $paths; do
       case "$tok" in
-        /|/*|"~"|"~/"*|"$HOME"*)
+        /|/*|"~"|"~/"*|"${HOME:-/}"*)
           block "rm -rf with absolute path: $tok" ;;
         *..*)
           block "rm -rf with parent traversal: $tok" ;;
@@ -173,6 +181,7 @@ if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])rm[[:space:]]'; then
 fi
 
 if [ -n "$ask_reason" ]; then
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[block-dangerous] %s"}}\n' "$ask_reason"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[block-dangerous] %s"}}\n' "$ask_reason" ||
+    block "$ask_reason (could not write the ask decision)"
 fi
 exit 0
