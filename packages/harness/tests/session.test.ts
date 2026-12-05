@@ -72,6 +72,19 @@ describe("Session", () => {
     }
   });
 
+  it("excludes only its own ack from replies when commands overlap", async () => {
+    const s = await connect();
+    const [r1, r2] = await Promise.all([s.command("look"), s.command("inventory")]);
+    for (const r of [r1, r2]) {
+      const ack = r.envelopes.at(-1);
+      expect(ack?.meta).toMatchObject({ commandDone: true });
+      expect(r.replies).not.toContain(ack);
+      expect(r.replies.length).toBeGreaterThan(0);
+    }
+    const id1 = r1.envelopes.at(-1)?.meta?.commandId;
+    expect(r2.envelopes.concat(r1.envelopes).some((m) => m.meta?.commandId !== id1 && m.meta?.commandDone)).toBe(true);
+  });
+
   it("waitFor sees an envelope that arrived before it was called", async () => {
     const a = await connect();
     const b = await connect();
@@ -98,7 +111,10 @@ describe("Session", () => {
     const ownDir = await mkdtemp(join(tmpdir(), "muddown-session-die-"));
     const own = await launchServer(ownDir);
     try {
-      const s = await connectSession(own.wsUrl, { serverExited: own.exited });
+      const s = await connectSession(own.wsUrl, {
+        serverExited: own.exited,
+        serverTail: () => own.stderr.tail(10),
+      });
       const started = Date.now();
       const outcome = (p: Promise<unknown>) =>
         p.then(
@@ -106,10 +122,12 @@ describe("Session", () => {
           (e: unknown) => String(e),
         );
       const inFlight = outcome(s.command("look"));
+      const waiting = outcome(s.waitFor(() => false));
       process.kill(own.pid, "SIGKILL");
       const afterKill = outcome(s.command("look"));
-      expect(await inFlight).toMatch(/Server exited/);
-      expect(await afterKill).toMatch(/Server exited/);
+      expect(await inFlight).toMatch(/Server exited with code/);
+      expect(await afterKill).toMatch(/Server exited with code/);
+      expect(await waiting).toMatch(/Server exited with code/);
       expect(Date.now() - started).toBeLessThan(2000);
     } finally {
       await own.exited;
