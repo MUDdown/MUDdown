@@ -13,6 +13,19 @@ updates:
           - "minor"
           - "patch"
 
+  # Rust crates for the Tauri desktop app
+  - package-ecosystem: "cargo"
+    directory: "/apps/desktop/src-tauri"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
   # GitHub Actions versions
   - package-ecosystem: "github-actions"
     directory: "/"
