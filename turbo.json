@@ -10,6 +10,9 @@
       "persistent": true
     },
     "lint": {},
+    "test:e2e": {
+      "dependsOn": ["^build"]
+    },
     "test": {
       "dependsOn": ["build"]
     },

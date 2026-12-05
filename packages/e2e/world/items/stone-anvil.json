@@ -1,0 +1,10 @@
+{
+  "id": "stone-anvil",
+  "name": "Stone Anvil",
+  "description": "A heavy anvil carved from stone.",
+  "weight": 1,
+  "rarity": "common",
+  "fixed": true,
+  "equippable": false,
+  "usable": false
+}

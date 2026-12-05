@@ -1,0 +1,10 @@
+{
+  "id": "flint-shard",
+  "name": "Flint Shard",
+  "description": "A sharp flint shard.",
+  "weight": 1,
+  "rarity": "common",
+  "fixed": false,
+  "equippable": false,
+  "usable": false
+}
