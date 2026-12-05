@@ -280,7 +280,6 @@ The GitHub Actions workflow lives at `.github/workflows/desktop-build.yml`.
 | Platform | Target | Artifact |
 |----------|--------|----------|
 | `macos-latest` | `aarch64-apple-darwin` | `.dmg` |
-| `macos-latest` | `x86_64-apple-darwin` | `.dmg` |
 | `ubuntu-22.04` | `x86_64-unknown-linux-gnu` | `.AppImage`, `.deb` |
 | `windows-latest` | `x86_64-pc-windows-msvc` | `.msi` |
 
