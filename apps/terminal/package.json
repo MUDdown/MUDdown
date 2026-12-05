@@ -22,7 +22,7 @@
     "@types/ws": "^8.18.1"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "license": "MIT"
 }
