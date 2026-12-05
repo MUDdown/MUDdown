@@ -119,17 +119,23 @@ case "$cmd" in
   *"git checkout ."*|*"git checkout -- "*)
     block "git checkout . / -- (working-tree discard) is not allowed via the agent." ;;
 esac
-if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])git[[:space:]]+branch([[:space:]]|$)'; then
-  if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])-[a-zA-Z]*D[a-zA-Z]*([[:space:]]|$)'; then
+# Branch force-delete. Flags are checked within each `git branch` call (up to
+# the next ; & or |), so `git branch --show-current && test -f x` is not
+# mistaken for one. The loop reads a here-string, not a pipe, so block()
+# inside ask_human still exits the hook itself.
+branch_calls="$(printf '%s\n' "$cmd" | grep -oE '(^|[[:space:]])git[[:space:]]+branch([[:space:]][^;&|]*)?' || true)"
+while IFS= read -r call; do
+  [ -n "$call" ] || continue
+  if printf '%s' "$call" | grep -qE '[[:space:]]-[a-zA-Z]*D[a-zA-Z]*([[:space:]]|$)'; then
     ask_human "git branch -D (force-delete branch) needs the human's approval."
   fi
   # A delete flag plus a force flag in any form: -df, -fd, -d -f, --delete -f,
   # --delete --force, and so on.
-  if printf '%s' "$cmd" | grep -qE -- '(^|[[:space:]])(-[a-zA-Z]*d[a-zA-Z]*|--delete)([[:space:]]|$)' &&
-     printf '%s' "$cmd" | grep -qE -- '(^|[[:space:]])(-[a-zA-Z]*f[a-zA-Z]*|--force)([[:space:]]|$)'; then
+  if printf '%s' "$call" | grep -qE -- '[[:space:]](-[a-zA-Z]*d[a-zA-Z]*|--delete)([[:space:]]|$)' &&
+     printf '%s' "$call" | grep -qE -- '[[:space:]](-[a-zA-Z]*f[a-zA-Z]*|--force)([[:space:]]|$)'; then
     ask_human "git branch --delete --force needs the human's approval."
   fi
-fi
+done <<< "$branch_calls"
 
 # npm publish (block direct invocation only — not packages whose names happen
 # to contain "publish")
