@@ -19,7 +19,7 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
-    "@types/ws": "^8.18.1"
+    "@types/ws": "^8.18.2"
   },
   "engines": {
     "node": ">=22"
