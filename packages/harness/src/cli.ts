@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { HarnessError } from "./launcher.js";
+import { connectSession } from "./session.js";
+import { startServer } from "./test-server.js";
+
+const USAGE = `Usage:
+  muddown-harness serve [--seed <n>] [--world <dir>] [--auth]
+  muddown-harness play --url <wsUrl> <command>...
+`;
+
+async function serve(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      seed: { type: "string" },
+      world: { type: "string" },
+      auth: { type: "boolean" },
+    },
+    allowPositionals: false,
+  });
+  let seed: number | undefined;
+  if (values.seed !== undefined) {
+    seed = Number(values.seed);
+    if (!Number.isInteger(seed)) throw new HarnessError(`--seed must be an integer, got "${values.seed}"`);
+  }
+  const server = await startServer({ seed, worldDir: values.world, auth: values.auth });
+  console.log(
+    JSON.stringify({
+      httpUrl: server.httpUrl,
+      wsUrl: server.wsUrl,
+      dbPath: server.dbPath,
+      pid: server.pid,
+      mcpEnv: { MUDDOWN_SERVER_URL: server.wsUrl },
+    }),
+  );
+  await new Promise<void>((resolve) => {
+    process.once("SIGINT", resolve);
+    process.once("SIGTERM", resolve);
+  });
+  try {
+    await server.stop();
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    return 1;
+  }
+  return 0;
+}
+
+async function play(args: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    options: { url: { type: "string" } },
+    allowPositionals: true,
+  });
+  if (!values.url || positionals.length === 0) throw new UsageError("play needs --url and at least one command");
+  try {
+    const session = await connectSession(values.url);
+    try {
+      const outputs: string[] = [];
+      for (const text of positionals) outputs.push((await session.command(text)).text);
+      console.log(outputs.join("\n\n"));
+    } finally {
+      await session.close();
+    }
+    return 0;
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    return 1;
+  }
+}
+
+class UsageError extends Error {}
+
+export async function main(argv: string[]): Promise<number> {
+  const [subcommand, ...rest] = argv;
+  try {
+    if (subcommand === "serve") return await serve(rest);
+    if (subcommand === "play") return await play(rest);
+    throw new UsageError(subcommand ? `unknown subcommand "${subcommand}"` : "missing subcommand");
+  } catch (err) {
+    if (err instanceof UsageError || (err instanceof TypeError && "code" in err)) {
+      console.error(`${err.message}\n${USAGE}`);
+      return 2;
+    }
+    if (err instanceof HarnessError) {
+      console.error(err.message);
+      return 2;
+    }
+    throw err;
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (err) => {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    },
+  );
+}

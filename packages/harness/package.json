@@ -38,5 +38,13 @@
   "engines": {
     "node": ">=22.9.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "peerDependencies": {
+    "vitest": "^5.1.2"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  }
 }
