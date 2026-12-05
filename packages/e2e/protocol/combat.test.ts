@@ -1,6 +1,6 @@
 import { startServer } from "@muddown/harness";
 import type { Session } from "@muddown/harness";
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_WORLD } from "./helpers.js";
 
 // Combat is one round per `attack` command. Guest names are seeded, so they are
@@ -44,6 +44,8 @@ it("a seeded fight with the training dummy runs to the dummy's defeat", async ()
         rounds.push(mask(m.muddown));
       }
       if (last.replies.some((m) => m.muddown.includes("You defeated"))) break;
+      if (last.closed) throw new Error("the connection closed before the dummy was defeated");
+      if (rounds.length >= 50) throw new Error("the dummy was not defeated within 50 rounds");
       last = await s.command("attack training-dummy");
     }
 
@@ -93,17 +95,27 @@ it("a defeated NPC can no longer be attacked", async () => {
 });
 
 // Observed: the defeated dummy is removed from the NPC list but `look` still renders
-// the room file's static "Present" section, so it stays listed.
-it.fails("a defeated NPC is gone from the room (#152)", async () => {
-  const server = await startServer({ worldDir: FIXTURE_WORLD, seed: 1 });
-  try {
+// the room file's static "Present" section, so it stays listed. Setup and teardown sit
+// outside `it.fails` so a start, fight or stop failure fails the suite instead of
+// satisfying the expected failure.
+describe("after the dummy's defeat", () => {
+  let server: Awaited<ReturnType<typeof startServer>>;
+  let lookText: string;
+
+  beforeAll(async () => {
+    server = await startServer({ worldDir: FIXTURE_WORLD, seed: 1 });
     const s = await server.connect();
     await fight(s);
-    const look = await s.command("look");
-    expect(look.text).not.toContain("npc:training-dummy");
-  } finally {
+    lookText = (await s.command("look")).text;
+  });
+
+  afterAll(async () => {
     await server.stop();
-  }
+  });
+
+  it.fails("a defeated NPC is gone from the room (#152)", () => {
+    expect(lookText).not.toContain("npc:training-dummy");
+  });
 });
 
 it("attacking something absent is refused", async () => {

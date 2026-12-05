@@ -40,6 +40,8 @@ it("state survives a server restart", async () => {
     items: [BRASS_KEY],
     equipped: { weapon: null, armor: null, accessory: null },
   });
+
+  await after.command("drop brass key");
 });
 
 it("a second connection for the same character displaces the first", async () => {
