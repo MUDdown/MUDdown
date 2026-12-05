@@ -22,6 +22,10 @@ fi
 
 # Read the full stdin JSON.
 payload="$(cat || true)"
+if [ -z "$payload" ]; then
+  echo "[check-dco] ERROR: empty hook payload — blocking." >&2
+  exit 2
+fi
 
 # Extract the bash command. Prefer jq for robust JSON parsing of the Claude
 # Code hook envelope. The sed fallback below is best-effort: it cannot fully

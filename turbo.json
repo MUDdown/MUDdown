@@ -27,7 +27,7 @@
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/e2e/world/**"]
     },
     "//#test:hooks": {
-      "inputs": [".github/hooks/**"]
+      "inputs": [".github/hooks/**", ".claude/hooks/**"]
     },
     "clean": {
       "cache": false

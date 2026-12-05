@@ -107,6 +107,8 @@ for hook in block-dangerous.sh check-dco.sh; do
   check "$hook: not json" block "jq failed to parse"
   run_hook "$hook" '{"tool_input":{}}'
   check "$hook: no command" allow
+  run_hook "$hook" ''
+  check "$hook: empty payload" block "empty hook payload"
 done
 
 section "sed fallback (no jq)"
@@ -121,12 +123,35 @@ run_hook block-dangerous.sh "$(payload auto 'git  reset --hard')"
 check "no jq: git  reset --hard (two spaces), auto" block "git reset --hard"
 HOOK_PATH=""
 
-section "normalisation failure"
+section "self-test: sed broken"
 HOOK_PATH="$(tool_dir badsed cat grep head jq sed=fail)"
 for hook in block-dangerous.sh check-dco.sh; do
   run_hook "$hook" "$(payload auto 'git status')"
   check "$hook: git status with sed broken" block "self-test failed"
 done
+HOOK_PATH=""
+
+section "normalisation failure"
+HOOK_PATH="$(tool_dir blanksed cat grep head jq)"
+REAL_SED="$(command -v sed)"
+cat > "$HOOK_PATH/sed" <<EOF
+#!/bin/sh
+case "\$*" in
+  *'[[:blank:]]'*) exit 1 ;;
+esac
+exec "$REAL_SED" "\$@"
+EOF
+chmod +x "$HOOK_PATH/sed"
+for hook in block-dangerous.sh check-dco.sh; do
+  run_hook "$hook" "$(payload auto 'git status')"
+  check "$hook: git status with the normalising sed failing" block "could not normalise"
+done
+HOOK_PATH=""
+
+section "no tr"
+HOOK_PATH="$(tool_dir notr cat sed grep head jq)"
+run_hook block-dangerous.sh "$(payload auto 'rm -rf src && rm -rf dist')"
+check "rm -rf src && rm -rf dist with tr missing" block "rm -rf outside build directories"
 HOOK_PATH=""
 
 section "self-test: grep broken"

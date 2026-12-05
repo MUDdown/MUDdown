@@ -97,3 +97,11 @@ expect_dangerous block auto $'rm -rf ~/foo \\\n&& rm x' 'rm -rf'
 expect_dangerous block auto $'rm -rf dist\nrm x' 'rm -rf'
 expect_dangerous block auto $'rm -rf dist\necho done' 'rm -rf'
 expect_dangerous allow auto $'rm -rf dist \\\nnode_modules' # was blocked on main: the continuation was read as an rm target
+expect_dangerous block auto 'rm -rf src || rm -rf dist' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf / &' 'rm -rf with absolute path'
+expect_dangerous block auto 'ls | rm -rf src; rm x' 'rm -rf outside build directories'
+expect_dangerous allow auto 'rm -rf dist || rm -rf node_modules'
+
+section "git reset --hard in either order"
+expect_dangerous block auto 'echo --hard | xargs git reset' 'git reset --hard' # was allowed by the per-copy check: --hard came before git reset
+expect_dangerous block auto 'echo --hard; git reset HEAD~1' 'git reset --hard' # blocked on main, which joined the copies

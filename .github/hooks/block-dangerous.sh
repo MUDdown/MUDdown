@@ -22,6 +22,10 @@ if ! grep -q x <<< x || [ "$(printf a | sed -E 's/(a)/b/')" != b ]; then
 fi
 
 payload="$(cat || true)"
+if [ -z "$payload" ]; then
+  echo "[block-dangerous] ERROR: empty hook payload — blocking." >&2
+  exit 2
+fi
 # Prefer jq for robust JSON parsing of the Claude Code hook envelope.
 # The sed fallback below is best-effort: it cannot fully handle escaped
 # quotes, embedded newlines, or other JSON escapes inside .tool_input.command.
@@ -152,7 +156,7 @@ check_rm_args() {
 # subshell or a pipeline.
 check_copy() {
   local cmd="$1"
-  local args pieces piece found rest word
+  local args pieces piece found rest word nl=$'\n'
   # git push --force / --force-with-lease / -f (also when bundled, e.g. -fu/-uf)
   # and force-push refspec ("+ref:ref"). Only inspect when the command actually
   # contains a `git push` invocation.
@@ -173,9 +177,12 @@ check_copy() {
   fi
 
   # git reset --hard
+  # The two words may come in either order (`echo --hard | xargs git reset`).
   case "$cmd" in
-    *"git reset --hard"*|*"git reset"*" --hard"*)
-      block "git reset --hard is not allowed via the agent." ;;
+    *"git reset"*)
+      case "$cmd" in
+        *" --hard"*) block "git reset --hard is not allowed via the agent." ;;
+      esac ;;
   esac
 
   # git commit --no-verify (bypasses pre-commit hooks). Detect both the long
@@ -244,11 +251,12 @@ check_copy() {
     args="$(printf '%s' "$cmd" | sed -E 's/^(.*[[:space:]])?rm[[:space:]]+//')"
     check_rm_args "$args"
   fi
-  # The check above judges only the last `rm` on each line, and a quoted `;`
-  # can hide an earlier one from it. So also split into pieces at every
-  # newline, `;`, `&` and `|`, and judge the words after the first word of
-  # each piece that is exactly `rm`.
-  pieces="$(printf '%s' "$cmd" | tr ';&|' '\n\n\n')"
+  # The check above judges only the last `rm` on each line. So also split into
+  # pieces at every newline, `;`, `&` and `|`, and judge the words after the
+  # first word of each piece that is exactly `rm`. Both checks stay: a quoted
+  # separator over-splits this one and cuts an `rm` off from its flags
+  # (`rm "a;b" -rf src`), which the check above still sees.
+  pieces="${cmd//[;&|]/$nl}"
   while IFS= read -r piece; do
     found=false
     rest=""
