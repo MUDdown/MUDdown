@@ -15,7 +15,8 @@ import {
   sanitizeRoomDescription, buildNarrativeImpression,
   buildTalkFillerMessages, buildStatsPayload,
   getClientIp, canAcceptFeedConnection,
-  findDisplacedSessions, displaceSession,
+  findDisplacedSessions, displaceSession, resolvePort, parseSeed, seedRandom, random,
+  ackableCommandId, buildCommandAck,
 } from "./helpers.js";
 import { SqliteDatabase } from "./db/index.js";
 import type { GameDatabase } from "./db/types.js";
@@ -97,6 +98,15 @@ const RATE_LIMIT_BURST  = envInt("RATE_LIMIT_BURST", 20);
 const RATE_LIMIT_REFILL = envInt("RATE_LIMIT_REFILL", 5);
 console.log(`[rate-limit] burst=${RATE_LIMIT_BURST} refill=${RATE_LIMIT_REFILL}/s`);
 
+const rawSeed = process.env.MUDDOWN_SEED;
+const SEED = parseSeed(rawSeed);
+if (SEED !== undefined) {
+  seedRandom(SEED);
+  console.log(`[seed] deterministic random seed=${SEED}`);
+} else if (rawSeed !== undefined && rawSeed !== "") {
+  console.warn(`[env] invalid MUDDOWN_SEED=${rawSeed} (must be an integer 0..4294967295), running unseeded`);
+}
+
 // Public `/feed` endpoint tunables. The endpoint is unauthenticated by design
 // (only emits `scope="world"` envelopes) so caps prevent trivial socket
 // exhaustion. Set FEED_TRUST_PROXY=1 only when running behind a reverse proxy
@@ -126,9 +136,9 @@ const npcHpMap = new Map<string, number>();
 
 // ─── Server ──────────────────────────────────────────────────────────────────
 
-const PORT = Number(process.env.PORT) || 3300;
+const PORT = resolvePort(process.env.PORT);
 const SERVER_STARTED_AT = Math.floor(Date.now() / 1000);
-const world: WorldMap = loadWorld();
+const world: WorldMap = loadWorld(process.env.MUDDOWN_WORLD_DIR || undefined);
 const sessions = new Map<WebSocket, PlayerSession>();
 
 // ── Lore Vector Store ──────────────────────────────────────────────────────
@@ -389,8 +399,10 @@ server.on("upgrade", (req: IncomingMessage, socket, head) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`MUDdown server listening on http://localhost:${PORT}`);
-  console.log(`WebSocket endpoint: ws://localhost:${PORT}`);
+  const address = server.address();
+  const boundPort = typeof address === "object" && address !== null ? address.port : PORT;
+  console.log(`MUDdown server listening on http://localhost:${boundPort}`);
+  console.log(`WebSocket endpoint: ws://localhost:${boundPort}`);
   console.log(`[feed] capPerIp=${FEED_CAP_PER_IP} capTotal=${FEED_CAP_TOTAL} pingMs=${FEED_PING_MS} trustProxy=${FEED_TRUST_PROXY}`);
 });
 
@@ -512,7 +524,7 @@ wss.on("connection", (ws, req: IncomingMessage) => {
       }
     : {
         id: randomUUID(),
-        name: `Adventurer-${Math.floor(Math.random() * 9000) + 1000}`,
+        name: `Adventurer-${Math.floor(random() * 9000) + 1000}`,
         currentRoom: RESPAWN_ROOM,
         ws,
         inventory: [],
@@ -581,7 +593,7 @@ Type commands or click links to explore. Try: \`look\`, \`go north\`, \`help\`
     console.error(`sendRoom failed [room=${session.currentRoom}]:`, err instanceof Error ? err.message : err);
     send(ws, systemMessage("Failed to load the room. Try `look` to retry."));
   });
-  sendInventoryState(ws, session);
+  sendInventoryState(ws, session, true);
 
   let lastThrottleNoticeAt = 0;
 
@@ -605,12 +617,15 @@ Type commands or click links to explore. Try: \`look\`, \`go north\`, \`help\`
       send(ws, systemMessage("Could not understand that command."));
       return;
     }
+    const ackId = ackableCommandId(msg);
     handleCommand(ws, msg).catch((err) => {
       console.error(
         `Command error [player=${session.name}] [characterId=${session.characterId ?? "guest"}] [command=${"command" in msg ? msg.command : "(ping)"}]:`,
         err,
       );
       send(ws, systemMessage("An internal error occurred."));
+    }).finally(() => {
+      if (ackId !== undefined) send(ws, buildCommandAck(ackId));
     });
   });
 
@@ -1068,7 +1083,7 @@ async function handleHint(ws: WebSocket, session: PlayerSession): Promise<void> 
   }
 
   // Static fallback
-  const hint = STATIC_HINTS[Math.floor(Math.random() * STATIC_HINTS.length)];
+  const hint = STATIC_HINTS[Math.floor(random() * STATIC_HINTS.length)];
   send(ws, {
     v: 1,
     id: randomUUID(),
@@ -1643,7 +1658,7 @@ function handleFlee(ws: WebSocket, session: PlayerSession): void {
       (dir) => exits[dir] && world.rooms.has(exits[dir]),
     );
     if (validDirections.length > 0) {
-      const dir = validDirections[Math.floor(Math.random() * validDirections.length)];
+      const dir = validDirections[Math.floor(random() * validDirections.length)];
       const targetRoom = exits[dir];
       broadcastToRoom(session.currentRoom, session, `*${session.name} flees ${dir}!*`);
       session.currentRoom = targetRoom;
@@ -1782,7 +1797,7 @@ ${equippedLines.join("\n")}
   });
 }
 
-function sendInventoryState(ws: WebSocket, session: PlayerSession): void {
+function sendInventoryState(ws: WebSocket, session: PlayerSession, ready = false): void {
   const state = buildInventoryState(session.inventory, session.equipped, world.itemDefs);
   send(ws, {
     v: 1,
@@ -1790,7 +1805,7 @@ function sendInventoryState(ws: WebSocket, session: PlayerSession): void {
     type: "system",
     timestamp: new Date().toISOString(),
     muddown: "",
-    meta: { inventoryState: state },
+    meta: ready ? { inventoryState: state, ready: true } : { inventoryState: state },
   });
 }
 
