@@ -132,14 +132,13 @@ jobs:
 
       # better-sqlite3 13 ships prebuilt binaries, but npm still runs
       # `node-gyp rebuild` for it when installing from the lockfile
-      # (npm/cli#9837). The node-gyp bundled with Node 22's npm predates
-      # Visual Studio 2026 support (node-gyp 12.1.0), so use a newer one.
-      - name: Use node-gyp 12 (Windows)
+      # (npm/cli#9837). The node-gyp bundled with Node 22's npm 10 predates
+      # Visual Studio 2026 support (node-gyp 12.1.0), and npm 10 ignores
+      # npm_config_node_gyp for lifecycle scripts, so upgrade npm itself to
+      # a release that bundles node-gyp 12.
+      - name: Upgrade npm (Windows)
         if: matrix.platform == 'windows-latest'
-        shell: bash
-        run: |
-          npm install -g node-gyp@12
-          echo "npm_config_node_gyp=$(npm root -g)/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
+        run: npm install -g npm@11.21.3
 
       - run: npm ci
 
