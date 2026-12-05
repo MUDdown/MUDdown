@@ -23,6 +23,8 @@ export interface ConnectOptions {
   onProblem?: (problem: string) => void;
   /** Rejects in-flight waits when it resolves (the server process exiting). */
   serverExited?: Promise<number | null>;
+  /** Last server stderr lines, appended to the server-death error. */
+  serverTail?: () => string[];
 }
 
 export interface Session {
@@ -59,6 +61,7 @@ class WsSession implements Session {
     private readonly defaultTimeout: number,
     onProblem: ((problem: string) => void) | undefined,
     serverExited: Promise<number | null> | undefined,
+    private readonly serverTail: (() => string[]) | undefined,
   ) {
     this.hasExitSignal = serverExited !== undefined;
     ws.on("message", (data) => {
@@ -110,7 +113,10 @@ class WsSession implements Session {
             throw new HarnessError(text);
           }
           if (this.exited) {
-            throw new HarnessError(`Server exited with code ${this.exitCode} while waiting for ${what}`);
+            const code = this.exitCode === null ? "null (killed by a signal)" : String(this.exitCode);
+            const tail = this.serverTail?.() ?? [];
+            const stderr = tail.length > 0 ? `\nLast server stderr:\n${tail.join("\n")}` : "";
+            throw new HarnessError(`Server exited with code ${code} while waiting for ${what}${stderr}`);
           }
           const result = poll();
           if (result.done) finish(() => resolve(result.value));
@@ -148,7 +154,8 @@ class WsSession implements Session {
           return { done: true, value: m };
         }
       }
-      if (this.closed || this.socketError !== undefined) throw this.connectionLost();
+      const dying = this.closeCode === ABNORMAL_CLOSE && this.hasExitSignal;
+      if ((this.closed || this.socketError !== undefined) && !dying) throw this.connectionLost();
       return { done: false };
     });
   }
@@ -161,14 +168,14 @@ class WsSession implements Session {
         const m = this.messages[i];
         if (m?.meta?.commandId === id && m.meta.commandDone === true) {
           this.cursor = i + 1;
-          return { done: true, value: result(this.messages.slice(from, i + 1), false) };
+          return { done: true, value: result(id, this.messages.slice(from, i + 1), false) };
         }
       }
       // An abnormal close usually means the server process died; keep waiting for its exit report.
       const dying = this.closeCode === ABNORMAL_CLOSE && this.hasExitSignal;
       if ((this.closed || this.socketError !== undefined) && !dying) {
         this.cursor = this.messages.length;
-        return { done: true, value: result(this.messages.slice(from), true) };
+        return { done: true, value: result(id, this.messages.slice(from), true) };
       }
       return { done: false };
     });
@@ -188,8 +195,8 @@ class WsSession implements Session {
   }
 }
 
-function result(envelopes: ServerMessage[], closed: boolean): CommandResult {
-  const replies = envelopes.filter((m) => m.meta?.commandDone !== true);
+function result(id: string, envelopes: ServerMessage[], closed: boolean): CommandResult {
+  const replies = envelopes.filter((m) => !(m.meta?.commandId === id && m.meta.commandDone === true));
   return {
     envelopes,
     replies,
@@ -206,7 +213,7 @@ export async function connectSession(wsUrl: string, options: ConnectOptions = {}
   const timeout = options.timeout ?? DEFAULT_TIMEOUT;
   const url = options.ticket === undefined ? wsUrl : `${wsUrl}/?ticket=${encodeURIComponent(options.ticket)}`;
   const ws = new WebSocket(url);
-  const session = new WsSession(ws, timeout, options.onProblem, options.serverExited);
+  const session = new WsSession(ws, timeout, options.onProblem, options.serverExited, options.serverTail);
   try {
     await session.waitFor((m) => m.meta?.ready === true, { timeout });
   } catch (err) {
