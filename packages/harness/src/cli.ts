@@ -26,27 +26,45 @@ async function serve(args: string[]): Promise<number> {
     seed = Number(values.seed);
     if (!Number.isInteger(seed)) throw new HarnessError(`--seed must be an integer, got "${values.seed}"`);
   }
-  const server = await startServer({ seed, worldDir: values.world, auth: values.auth });
-  console.log(
-    JSON.stringify({
-      httpUrl: server.httpUrl,
-      wsUrl: server.wsUrl,
-      dbPath: server.dbPath,
-      pid: server.pid,
-      mcpEnv: { MUDDOWN_SERVER_URL: server.wsUrl },
-    }),
-  );
-  await new Promise<void>((resolve) => {
-    process.once("SIGINT", resolve);
-    process.once("SIGTERM", resolve);
+  let stopping = false;
+  let onSignal: () => void = () => {};
+  const signalled = new Promise<"signal">((resolve) => {
+    onSignal = () => {
+      stopping = true;
+      resolve("signal");
+    };
   });
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
   try {
-    await server.stop();
-  } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
-    return 1;
+    const server = await startServer({ seed, worldDir: values.world, auth: values.auth });
+    console.log(
+      JSON.stringify({
+        httpUrl: server.httpUrl,
+        wsUrl: server.wsUrl,
+        dbPath: server.dbPath,
+        pid: server.pid,
+        mcpEnv: { MUDDOWN_SERVER_URL: server.wsUrl },
+      }),
+    );
+    const first = stopping ? "signal" : await Promise.race([signalled, server.exited]);
+    if (first !== "signal") {
+      console.error(`Server exited unexpectedly with code ${first}`);
+      for (const line of server.stderrTail()) console.error(line);
+      await server.stop().catch(() => {});
+      return 1;
+    }
+    try {
+      await server.stop();
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      return 1;
+    }
+    return 0;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
   }
-  return 0;
 }
 
 async function play(args: string[]): Promise<number> {

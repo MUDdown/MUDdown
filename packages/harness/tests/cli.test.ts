@@ -84,6 +84,28 @@ describe("muddown-harness CLI", () => {
     await waitUntilGone(info.pid);
   });
 
+  it("serve survives a second signal while stopping", async () => {
+    const { child, done, info } = await serve();
+    child.kill("SIGTERM");
+    child.kill("SIGINT");
+    expect((await done).code).toBe(0);
+    await waitUntilGone(info.pid);
+  });
+
+  it("serve exits 1 when the server dies", async () => {
+    const { done, info } = await serve();
+    process.kill(info.pid, "SIGKILL");
+    const result = await done;
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Server exited unexpectedly");
+  });
+
+  it("exits 2 with usage on an unknown flag", async () => {
+    const result = await run(["serve", "--bogus"]).done;
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Usage");
+  });
+
   it("play prints replies and exits 0", async () => {
     const { child, done: served, info } = await serve();
     const play = await run(["play", "--url", info.wsUrl, "look", "inventory"]).done;
