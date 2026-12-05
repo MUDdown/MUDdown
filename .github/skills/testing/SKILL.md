@@ -14,7 +14,8 @@ You are writing or maintaining tests for the MUDdown project. Both the server an
 | `packages/server` | vitest | `cd packages/server && npm test` |
 | `packages/parser` | vitest | `cd packages/parser && npm test` |
 | All unit suites | Turborepo | `npx turbo run test` |
-| Unit, end-to-end and browser suites | Turborepo | `npm run test:all` |
+| Agent hooks (`.github/hooks/`) | bash (`.github/hooks/tests/run.sh`, needs `jq`) | `npm run test:hooks` |
+| Unit, end-to-end, browser and hook suites | Turborepo | `npm run test:all` |
 
 ## Server Test Organization
 

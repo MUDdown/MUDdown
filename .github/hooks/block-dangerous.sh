@@ -12,8 +12,23 @@ set -uo pipefail
 # A closed stdout must surface as a failed write (handled where the ask
 # decision is printed), not as a SIGPIPE exit that Claude Code ignores.
 trap '' PIPE
+# Bytes, not characters: in a UTF-8 locale grep and sed misjudge a line that
+# holds an invalid byte, and the hook would let it through.
+export LC_ALL=C
+# Fail closed: a hook that dies for any reason other than its own allow (0) or
+# block (2) would let the command run, so turn every other status into a block.
+trap 'status=$?; if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then echo "[block-dangerous] ERROR: hook failed unexpectedly (status $status), blocking." >&2; exit 2; fi' EXIT
+# Every check below relies on grep and sed. If either is unusable, block.
+if ! grep -q x <<< x || [ "$(printf a | sed -E 's/(a)/b/')" != b ]; then
+  echo "[block-dangerous] ERROR: self-test failed (grep or sed unusable), blocking." >&2
+  exit 2
+fi
 
 payload="$(cat || true)"
+if [ -z "$payload" ]; then
+  echo "[block-dangerous] ERROR: empty hook payload — blocking." >&2
+  exit 2
+fi
 # Prefer jq for robust JSON parsing of the Claude Code hook envelope.
 # The sed fallback below is best-effort: it cannot fully handle escaped
 # quotes, embedded newlines, or other JSON escapes inside .tool_input.command.
@@ -22,7 +37,7 @@ if command -v jq >/dev/null 2>&1; then
   # Fail-closed: jq parse failure (malformed JSON, truncated input) blocks
   # rather than passing through with an empty cmd that would silently
   # bypass every dangerous-pattern check below.
-  if ! cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // ""' 2>/dev/null)"; then
+  if ! cmd="$(printf '%s' "$payload" | jq -r '(.tool_input.command // "") | if type == "string" then . else "" end' 2>/dev/null)"; then
     echo "[block-dangerous] ERROR: jq failed to parse hook payload — blocking." >&2
     exit 2
   fi
@@ -32,8 +47,33 @@ else
   # Match the first "command":"..." value, stopping at the first unescaped
   # double quote (character class [^"]*). Escaped quotes inside the value
   # WILL truncate the match — accept that and rely on jq for correctness.
-  cmd="$(printf '%s' "$payload" | sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
-  mode="$(printf '%s' "$payload" | sed -n 's/.*"permission_mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+  # LC_ALL=C: in a UTF-8 locale sed fails on an invalid byte and the command
+  # would read as empty.
+  if ! cmd="$(printf '%s' "$payload" | LC_ALL=C sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"; then
+    echo "[block-dangerous] ERROR: could not read the command from the payload — blocking." >&2
+    exit 2
+  fi
+  mode="$(printf '%s' "$payload" | LC_ALL=C sed -n 's/.*"permission_mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+fi
+
+# A backslash-newline becomes $2 (bash deletes it, but `\\` + newline is an
+# escaped backslash and a real line end, so the caller judges both a space and
+# nothing) and each run of spaces and tabs becomes one space, so extra
+# whitespace can't hide a command from a check. Newlines stay: several checks
+# work line by line. Same function in check-dco.sh: keep them in sync.
+normalize_cmd() {
+  local nl=$'\n' s
+  s="${1//\\$nl/$2}"
+  printf '%s' "$s" | LC_ALL=C sed -E 's/[[:blank:]]+/ /g'
+}
+raw_cmd="$cmd"
+if ! cmd="$(normalize_cmd "$raw_cmd" " ")" || ! cmd_glued="$(normalize_cmd "$raw_cmd" "")"; then
+  echo "[block-dangerous] ERROR: could not normalise the command — blocking." >&2
+  exit 2
+fi
+if [ -z "$cmd" ] || [ -z "$cmd_glued" ]; then
+  echo "[block-dangerous] ERROR: no command in the hook payload — blocking." >&2
+  exit 2
 fi
 
 # Drop git's global options (`git -C dir`, `-c key=value`, `--git-dir=x`,
@@ -43,23 +83,40 @@ fi
 # that removed a valued option, so `git -c a=b -C . push` loses `-C .`
 # whole. Same function in check-dco.sh: keep them in sync.
 strip_git_global_opts() {
-  local s="$1" word="$2" prev=""
+  local s="$1" word="$2" prev="" passes=0
   while [ "$s" != "$prev" ]; do
+    [ "$passes" -lt 64 ] || return 1
+    passes=$((passes + 1))
     prev="$s"
-    s="$(printf '%s' "$s" | sed -E \
+    s="$(printf '%s' "$s" | LC_ALL=C sed -E \
       -e "s/(^|[[:space:]])git[[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source)[[:space:]]+$word/\\1git/g" \
       -e t \
-      -e "s/(^|[[:space:]])git[[:space:]]+-($word)?/\\1git/g")"
+      -e "s/(^|[[:space:]])git[[:space:]]+-($word)?/\\1git/g")" || return 1
   done
   printf '%s' "$s"
 }
-# Regexes can't parse shell quoting, so check three copies together: the
-# original, a copy whose words may be quoted (`-C "my dir"`), and a copy that
-# treats quotes as ordinary characters (so a quote closing an earlier string,
-# as in `grep "use git -C" f && git -C . commit`, can't swallow the rest).
-# Stripping can then only add matches, never hide one, and a sed failure
-# falls back to the original.
-cmd="$cmd"$'\n'"$(strip_git_global_opts "$cmd" "((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)")"$'\n'"$(strip_git_global_opts "$cmd" "([^[:space:]]+)")"
+# Regexes can't parse shell quoting, so judge three copies, each on its own:
+# the original, a copy whose words may be quoted (`-C "my dir"`), and a copy
+# that treats quotes as ordinary characters (so a quote closing an earlier
+# string, as in `grep "use git -C" f && git -C . commit`, can't swallow the
+# rest). A flag in one copy never counts for a command found in another.
+# Stripping can then only add matches, never hide one. If the stripping fails
+# (a sed error, or more than 64 passes), the hook blocks.
+if ! cmd_quoted="$(strip_git_global_opts "$cmd" "((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)")" ||
+   ! cmd_plain="$(strip_git_global_opts "$cmd" "([^[:space:]]+)")"; then
+  echo "[block-dangerous] ERROR: could not strip git global options — blocking." >&2
+  exit 2
+fi
+# Bash deletes a backslash-newline, so a path or word can continue across it
+# (`rm -rf build\\` + newline + `out` is `buildout`). Judge that join too, but
+# only when it differs from the space join, so ordinary commands pay nothing.
+if [ "$cmd_glued" != "$cmd" ]; then
+  if ! glued_quoted="$(strip_git_global_opts "$cmd_glued" "((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)")" ||
+     ! glued_plain="$(strip_git_global_opts "$cmd_glued" "([^[:space:]]+)")"; then
+    echo "[block-dangerous] ERROR: could not strip git global options — blocking." >&2
+    exit 2
+  fi
+fi
 
 # block() exits the script with status 2 (Claude Code's "deny" signal).
 # Note: `exit 2` here terminates the entire hook process, not just the
@@ -87,100 +144,12 @@ ask_human() {
   esac
 }
 
-# git push --force / --force-with-lease / -f (also when bundled, e.g. -fu/-uf)
-# and force-push refspec ("+ref:ref"). Only inspect when the command actually
-# contains a `git push` invocation.
-if grep -qE '(^|[[:space:]])git[[:space:]]+push([[:space:]]|$)' <<< "$cmd"; then
-  # Long forms: --force and --force-with-lease (with optional =value).
-  if grep -qE -- '--force(-with-lease)?($|=|[[:space:]])' <<< "$cmd"; then
-    block "git push --force is not allowed via the agent."
-  fi
-  # Short-flag bundle containing 'f' anywhere, e.g. -f, -fu, -uf, -vf.
-  if grep -qE '(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)' <<< "$cmd"; then
-    block "git push -f (force) is not allowed via the agent."
-  fi
-  # Refspec with leading '+' (force-push): a space followed by '+' then a
-  # non-space token. Avoids matching stray pluses elsewhere in the command.
-  if grep -qE '[[:space:]]\+[^[:space:]]' <<< "$cmd"; then
-    block "git push with force refspec (+ref) is not allowed via the agent."
-  fi
-fi
-
-# git reset --hard
-case "$cmd" in
-  *"git reset --hard"*|*"git reset"*" --hard"*)
-    block "git reset --hard is not allowed via the agent." ;;
-esac
-
-# git commit --no-verify (bypasses pre-commit hooks). Detect both the long
-# form and any short-flag bundle containing 'n' (e.g. -n, -nm, -nv, -na).
-if grep -qE '(^|[[:space:]])git[[:space:]]+commit([[:space:]]|$)' <<< "$cmd"; then
-  if grep -qE -- '--no-verify($|=|[[:space:]])' <<< "$cmd"; then
-    block "git commit --no-verify bypasses pre-commit hooks."
-  fi
-  if grep -qE '(^|[[:space:]])-[a-zA-Z]*n[a-zA-Z]*([[:space:]]|$)' <<< "$cmd"; then
-    block "git commit -n (no-verify) bypasses pre-commit hooks."
-  fi
-fi
-
-# git clean with -f (any short-flag bundle containing 'f', e.g. -f, -fd,
-# -fx, -fdx and all permutations) or --force. All variants delete untracked
-# files / directories without confirmation.
-if grep -qE '(^|[[:space:]])git[[:space:]]+clean([[:space:]]|$)' <<< "$cmd"; then
-  if grep -qE '(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)' <<< "$cmd"; then
-    block "git clean -f (deletes untracked files) is not allowed via the agent."
-  fi
-  if grep -qE -- '--force($|=|[[:space:]])' <<< "$cmd"; then
-    block "git clean --force is not allowed via the agent."
-  fi
-fi
-
-# Working-tree discard / branch force-delete. AGENTS.md lists these under
-# the operationalSafety / "Agent Hooks" sections as hard-to-reverse and not
-# to be used as shortcuts.
-case "$cmd" in
-  *"git restore ."*|*"git restore -- "*)
-    block "git restore (working-tree discard) is not allowed via the agent." ;;
-  *"git checkout ."*|*"git checkout -- "*)
-    block "git checkout . / -- (working-tree discard) is not allowed via the agent." ;;
-esac
-# Branch force-delete. Flags are checked within each `git branch` call (up to
-# the next ; & or |), so `git branch --show-current && test -f x` is not
-# mistaken for one. The loop reads a here-string, not a pipe, so block()
-# inside ask_human still exits the hook itself.
-branch_calls="$(printf '%s\n' "$cmd" | grep -oE '(^|[[:space:]])git[[:space:]]+branch([[:space:]][^;&|]*)?' || true)"
-while IFS= read -r call; do
-  [ -n "$call" ] || continue
-  if grep -qE '[[:space:]]-[a-zA-Z]*D[a-zA-Z]*([[:space:]]|$)' <<< "$call"; then
-    ask_human "git branch -D (force-delete branch) needs the human's approval."
-  fi
-  # A delete flag plus a force flag in any form: -df, -fd, -d -f, --delete -f,
-  # --delete --force, and so on.
-  if grep -qE -- '[[:space:]](-[a-zA-Z]*d[a-zA-Z]*|--delete)([[:space:]]|$)' <<< "$call" &&
-     grep -qE -- '[[:space:]](-[a-zA-Z]*f[a-zA-Z]*|--force)([[:space:]]|$)' <<< "$call"; then
-    ask_human "git branch --delete --force needs the human's approval."
-  fi
-done <<< "$branch_calls"
-
-# npm publish (block direct invocation only — not packages whose names happen
-# to contain "publish")
-case "$cmd" in
-  *"npm publish"*)
-    block "npm publish is not allowed via the agent." ;;
-esac
-
-# rm -rf with absolute paths or parent traversal — only allow inside known
-# build/output directories. Handles separated (`rm -r -f`) and long-form
-# (`rm --recursive --force`) flags as well as the contiguous `rm -rf` form.
-if grep -qE '(^|[[:space:]])rm[[:space:]]' <<< "$cmd"; then
-  # Strip everything up to and including the first `rm` token, then iterate
-  # whitespace-separated tokens — skipping any flag-like token (`-*`/`--*`)
-  # so all path arguments are inspected regardless of flag layout.
-  args="$(printf '%s' "$cmd" | sed -E 's/^(.*[[:space:]])?rm[[:space:]]+//')"
-  has_r=false
-  has_f=false
-  paths=""
-  for tok in $args; do
+# The flag and path rules for the words that follow one `rm` ($1). Skips any
+# flag-like token (`-*`/`--*`) so all path arguments are inspected regardless
+# of flag layout. Calls block(), so never run it in a subshell or a pipeline.
+check_rm_args() {
+  local has_r=false has_f=false paths="" tok
+  for tok in $1; do
     case "$tok" in
       "") ;;
       --recursive|--recursive=*|-R|-r) has_r=true ;;
@@ -209,6 +178,137 @@ if grep -qE '(^|[[:space:]])rm[[:space:]]' <<< "$cmd"; then
       esac
     done
   fi
+}
+
+# Every check, run on one copy of the command. block() exits the hook at once
+# and ask_human() only records its reason, so call this directly, never in a
+# subshell or a pipeline.
+check_copy() {
+  local cmd="$1"
+  local args pieces piece found rest word nl=$'\n'
+  # git push --force / --force-with-lease / -f (also when bundled, e.g. -fu/-uf)
+  # and force-push refspec ("+ref:ref"). Only inspect when the command actually
+  # contains a `git push` invocation.
+  if grep -qE '(^|[[:space:]])git[[:space:]]+push([[:space:]]|$)' <<< "$cmd"; then
+    # Long forms: --force and --force-with-lease (with optional =value).
+    if grep -qE -- '--force(-with-lease)?($|=|[[:space:]])' <<< "$cmd"; then
+      block "git push --force is not allowed via the agent."
+    fi
+    # Short-flag bundle containing 'f' anywhere, e.g. -f, -fu, -uf, -vf.
+    if grep -qE '(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)' <<< "$cmd"; then
+      block "git push -f (force) is not allowed via the agent."
+    fi
+    # Refspec with leading '+' (force-push): a space followed by '+' then a
+    # non-space token. Avoids matching stray pluses elsewhere in the command.
+    if grep -qE '[[:space:]]\+[^[:space:]]' <<< "$cmd"; then
+      block "git push with force refspec (+ref) is not allowed via the agent."
+    fi
+  fi
+
+  # git reset --hard
+  # The two words may come in either order (`echo --hard | xargs git reset`).
+  case "$cmd" in
+    *"git reset"*)
+      case "$cmd" in
+        *" --hard"*) block "git reset --hard is not allowed via the agent." ;;
+      esac ;;
+  esac
+
+  # git commit --no-verify (bypasses pre-commit hooks). Detect both the long
+  # form and any short-flag bundle containing 'n' (e.g. -n, -nm, -nv, -na).
+  if grep -qE '(^|[[:space:]])git[[:space:]]+commit([[:space:]]|$)' <<< "$cmd"; then
+    if grep -qE -- '--no-verify($|=|[[:space:]])' <<< "$cmd"; then
+      block "git commit --no-verify bypasses pre-commit hooks."
+    fi
+    if grep -qE '(^|[[:space:]])-[a-zA-Z]*n[a-zA-Z]*([[:space:]]|$)' <<< "$cmd"; then
+      block "git commit -n (no-verify) bypasses pre-commit hooks."
+    fi
+  fi
+
+  # git clean with -f (any short-flag bundle containing 'f', e.g. -f, -fd,
+  # -fx, -fdx and all permutations) or --force. All variants delete untracked
+  # files / directories without confirmation.
+  if grep -qE '(^|[[:space:]])git[[:space:]]+clean([[:space:]]|$)' <<< "$cmd"; then
+    if grep -qE '(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)' <<< "$cmd"; then
+      block "git clean -f (deletes untracked files) is not allowed via the agent."
+    fi
+    if grep -qE -- '--force($|=|[[:space:]])' <<< "$cmd"; then
+      block "git clean --force is not allowed via the agent."
+    fi
+  fi
+
+  # Working-tree discard / branch force-delete. AGENTS.md lists these under
+  # the operationalSafety / "Agent Hooks" sections as hard-to-reverse and not
+  # to be used as shortcuts.
+  case "$cmd" in
+    *"git restore ."*|*"git restore -- "*)
+      block "git restore (working-tree discard) is not allowed via the agent." ;;
+    *"git checkout ."*|*"git checkout -- "*)
+      block "git checkout . / -- (working-tree discard) is not allowed via the agent." ;;
+  esac
+  # Branch force-delete. Flags are checked within each `git branch` call (up to
+  # the next ; & or |), so `git branch --show-current && test -f x` is not
+  # mistaken for one. The loop reads a here-string, not a pipe, so block()
+  # inside ask_human still exits the hook itself.
+  branch_calls="$(printf '%s\n' "$cmd" | grep -oE '(^|[[:space:]])git[[:space:]]+branch([[:space:]][^;&|]*)?' || true)"
+  while IFS= read -r call; do
+    [ -n "$call" ] || continue
+    if grep -qE '[[:space:]]-[a-zA-Z]*D[a-zA-Z]*([[:space:]]|$)' <<< "$call"; then
+      ask_human "git branch -D (force-delete branch) needs the human's approval."
+    fi
+    # A delete flag plus a force flag in any form: -df, -fd, -d -f, --delete -f,
+    # --delete --force, and so on.
+    if grep -qE -- '[[:space:]](-[a-zA-Z]*d[a-zA-Z]*|--delete)([[:space:]]|$)' <<< "$call" &&
+       grep -qE -- '[[:space:]](-[a-zA-Z]*f[a-zA-Z]*|--force)([[:space:]]|$)' <<< "$call"; then
+      ask_human "git branch --delete --force needs the human's approval."
+    fi
+  done <<< "$branch_calls"
+
+  # npm publish (block direct invocation only — not packages whose names happen
+  # to contain "publish")
+  case "$cmd" in
+    *"npm publish"*)
+      block "npm publish is not allowed via the agent." ;;
+  esac
+
+  # rm -rf with absolute paths or parent traversal — only allow inside known
+  # build/output directories. Handles separated (`rm -r -f`) and long-form
+  # (`rm --recursive --force`) flags as well as the contiguous `rm -rf` form.
+  if grep -qE '(^|[[:space:]])rm[[:space:]]' <<< "$cmd"; then
+    # Strip everything up to and including the last `rm` token on each line
+    # (the greedy `.*`), and judge what follows.
+    args="$(printf '%s' "$cmd" | sed -E 's/^(.*[[:space:]])?rm[[:space:]]+//')"
+    check_rm_args "$args"
+  fi
+  # The check above judges only the last `rm` on each line. So also split into
+  # pieces at every newline, `;`, `&` and `|`, and judge the words after the
+  # first word of each piece that is exactly `rm`. Both checks stay: a quoted
+  # separator over-splits this one and cuts an `rm` off from its flags
+  # (`rm "a;b" -rf src`), which the check above still sees.
+  pieces="${cmd//[;&|]/$nl}"
+  while IFS= read -r piece; do
+    found=false
+    rest=""
+    for word in $piece; do
+      if [ "$found" = true ]; then
+        rest="$rest $word"
+      elif [ "$word" = rm ]; then
+        found=true
+      fi
+    done
+    if [ "$found" = true ]; then
+      check_rm_args "$rest"
+    fi
+  done <<< "$pieces"
+}
+
+check_copy "$cmd"
+check_copy "$cmd_quoted"
+check_copy "$cmd_plain"
+if [ "$cmd_glued" != "$cmd" ]; then
+  check_copy "$cmd_glued"
+  check_copy "$glued_quoted"
+  check_copy "$glued_plain"
 fi
 
 if [ -n "$ask_reason" ]; then
