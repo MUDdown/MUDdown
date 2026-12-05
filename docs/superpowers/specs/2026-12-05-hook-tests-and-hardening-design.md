@@ -36,10 +36,11 @@ reviews of #166 left open, plus one hole found while designing it.
 ## Anti-goals
 
 - Any input that `main` blocks, or routes to an ask, and that this work lets
-  through. One class is the only exception, and it is defined under "Per-copy
-  evaluation" as an intended fix.
+  through. Two classes are the only exceptions, each defined as an intended
+  fix: one under "Per-copy evaluation", one under "Whitespace" (line
+  continuations).
 - Any commit that `main`'s DCO hook allows and this work blocks, other than
-  the class defined in the same section.
+  the classes defined in those two sections.
 - A test that executes a dangerous command. Tests only pipe JSON into a hook
   and read its exit status and output.
 - A change to an existing block or ask message. Agents and docs quote them.
@@ -170,26 +171,31 @@ Stripping only deletes text, so when the original has the commit this gives
 exactly `main`'s answer. A mispaired quote in a stripped copy therefore can't
 block a signed commit such as `git commit -m "see git -C" -s -m "more"`.
 
-The intended change is one class, in both hooks: **text inside a git
-global-option value no longer pairs with a subcommand that only appears once
-that option is stripped.** Examples:
+The intended change is one class, in both hooks: **text that is part of a
+git global option or its value (exactly what the stripping removes) no longer
+pairs with a subcommand that only appears once that text is stripped.**
+Examples:
 
 | Command | `main` | After |
 |---|---|---|
 | `git -c core.pager='less -n -F' commit -s -m ok` | block (no-verify) | allow |
 | `git -c core.pager='less --force -R' push origin main` | block (force) | allow |
 | `git -c x='a +b' push origin main` | block (force refspec) | allow |
+| `git -C . -f push origin main` | block (force) | allow (`-f` is not a push flag there) |
 | `git -c alias.z=--no-edit commit -m x` | allow | block (no sign-off) |
+| `git -c x=y -s commit -m x` | allow | block (no sign-off; `-s` is not a commit flag there) |
 
 So `block-dangerous.sh` only loosens, and only for this class;
 `check-dco.sh` only tightens, and only for this class.
 
 Proof that nothing else changed: a differential run against `main`'s hooks
-over random commands, done once and reported in the PR description. A scratch
-fuzzer from the #166 review exists at
-`/private/tmp/claude-501/s/348940357424/scratchpad/fuzz.sh`. Every difference
-it finds must fall in the class above or be one of the later tasks' listed
-changes. Neither the fuzzer nor a frozen copy of `main`'s hooks is committed.
+over random commands, done once and reported in the PR description. The
+scratch fuzzer is
+`/private/tmp/claude-501/s/348940357424/scratchpad/difffuzz.sh`, with `main`'s
+hooks frozen beside it in `main-hooks/`. For this task it builds an exact
+oracle out of `main`'s own hooks (each copy fed to them on its own, with the
+original made unstrippable) and the new hooks must agree with it on every
+command. Neither the fuzzer nor the frozen hooks are committed.
 
 ### 3. Every `rm` is inspected
 
@@ -200,12 +206,20 @@ inspects only what follows. So these are allowed:
 - `rm -rf ~/foo; rm x`
 - `rm -rf / && echo rm x`
 
-The check instead inspects every `rm` invocation: each line is split at `;`,
-`&` and `|`, and each piece that contains an `rm` word is checked with the
-existing flag and path rules. A separator inside quotes over-splits; that only
-adds pieces to check. The messages don't change.
+`main`'s check stays as it is, and a second check is added beside it that
+inspects every `rm` invocation: each line is split at `;`, `&` and `|`, and in
+each piece the words after the first `rm` word are checked with the same flag
+and path rules. The messages don't change.
 
-New blocks (all allowed on `main`): the three commands above. Still allowed:
+The old check has to stay. A separator inside quotes over-splits, and that
+can cut an `rm` off from its own flags: `rm "a;b" -rf src` is blocked on
+`main`, and the per-invocation check alone would let it through. Keeping both
+means this task can only add blocks. It also means `main`'s false positives in
+multi-line commands stay (`rm -rf dist` on one line and `echo done` on the
+next is still blocked); fixing those is not part of this work.
+
+New blocks (all allowed on `main`): the three commands above, and
+`foo;rm -rf /` (no space before `rm`). Still allowed:
 `rm -rf dist && rm -rf node_modules`, `rm -rf dist; rm x`.
 
 This comes before the whitespace task. Joining a line continuation turns a
@@ -227,10 +241,18 @@ whitespace or needs exactly one space.
 
 Whatever reads the text must read all of it. A reader that exits early can
 make a match look like no match under `pipefail`, which is the bug #166 fixed.
+If the normalising step itself fails, the hook blocks.
+
+A continuation in the middle of a word (`git re\` + newline + `set --hard`)
+is not handled: the shell joins the halves with nothing between them, and
+this step puts a space there. Joining with a space is the choice that can't
+hide a word boundary `main` already saw. It goes on the list of forms still
+missed.
 
 New blocks (all allowed on `main`):
 
-- `git  reset --hard` and `git reset  --hard` (two spaces)
+- `git  reset --hard` (two spaces; `git reset  --hard` is already blocked)
+- `git branch -D old && git  reset --hard` (an ask on `main`)
 - `git -C .  reset --hard`
 - `npm  publish`
 - `git restore  .`
@@ -238,6 +260,22 @@ New blocks (all allowed on `main`):
 - `git \` + newline + `reset --hard`
 - in `check-dco.sh`: `git commit` reached through any of the above with no
   sign-off (already blocked for a double space; the continuation form is new)
+- in `check-dco.sh`: an attribution banner written with extra spaces
+  (`Generated  with Claude Code`)
+
+Line continuations are the second class of intended change in the other
+direction. `main` reads the backslash as a word and the two lines separately,
+so it gets these wrong, and after this step they are allowed:
+
+| Command | `main` | After |
+|---|---|---|
+| `rm -rf dist \` + newline + `node_modules` | block (the `\` is taken for a path) | allow |
+| `git commit -s\` + newline + `  -m x` | block (`-s\` is not seen as a sign-off) | allow |
+
+The class: **a command that `main` blocked only because a line-continuation
+backslash was read as a word, or because the continued line was read on its
+own.** The differential run for this task checks that every verdict that got
+looser has a continuation in the command.
 
 ### 5. Fail closed
 
