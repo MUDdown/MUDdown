@@ -22,6 +22,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "expo-*"
         update-types: ["version-update:semver-major"]
+      # Node type definitions should match the minimum supported Node.js
+      # (engines.node, currently 22), not the latest release.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # Rust crates for the Tauri desktop app
   - package-ecosystem: "cargo"
