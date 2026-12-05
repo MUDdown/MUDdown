@@ -10,6 +10,7 @@ export class StderrWatch {
   private pending: string[] = [];
   private readonly seen: string[] = [];
   private patterns: RegExp[] = [];
+  private readonly listeners = new Set<(line: string) => void>();
 
   /** Feed raw stderr chunks; lines are split on \n, blank lines dropped. */
   push(chunk: string): void {
@@ -18,10 +19,17 @@ export class StderrWatch {
     for (const line of parts) {
       if (line.trim() === "") continue;
       this.seen.push(line);
+      for (const listener of this.listeners) listener(line);
       if (!this.booted) this.bootLines.push(line);
       else if (EXEMPT_BOOT_LINES.has(line)) continue;
       else if (!this.patterns.some((p) => p.test(line))) this.pending.push(line);
     }
+  }
+
+  /** Call listener with every non-blank line pushed from now on. Returns an unsubscribe function. */
+  onLine(listener: (line: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   /** Mark boot as finished. Lines pushed before this are boot lines. */
