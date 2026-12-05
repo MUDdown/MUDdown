@@ -1,4 +1,5 @@
-import type { ItemDefinition, NpcDefinition } from "@muddown/shared";
+import { randomUUID } from "node:crypto";
+import type { ItemDefinition, NpcDefinition, ServerMessage } from "@muddown/shared";
 import type { HintContext } from "./llm.js";
 
 // ─── Direction Aliases ───────────────────────────────────────────────────────
@@ -255,7 +256,7 @@ export function buildPlayerTalkEcho(
 /**
  * Build a `:::dialogue` block describing a brief non-verbal NPC
  * acknowledgement. Selects a pose from `NPC_ACKNOWLEDGEMENT_POSES` using
- * the supplied `rng` function (defaults to `Math.random`). Passing a
+ * the supplied `rng` function (defaults to `random`). Passing a
  * seeded rng in tests gives reproducible output; otherwise the pose is
  * random per call.
  *
@@ -266,7 +267,7 @@ export function buildPlayerTalkEcho(
 export function buildNpcAcknowledgement(
   npcId: string,
   npcName: string,
-  rng: () => number = Math.random,
+  rng: () => number = random,
 ): string {
   const poses = NPC_ACKNOWLEDGEMENT_POSES;
 
@@ -308,7 +309,7 @@ export function buildTalkFillerMessages(
   npcId: string,
   npcName: string,
   playerMessage: string | null,
-  rng: () => number = Math.random,
+  rng: () => number = random,
 ): string[] {
   if (playerMessage === null) return [];
   const messages: string[] = [];
@@ -336,8 +337,38 @@ export function escapeMarkdownLinkDest(dest: string): string {
 
 // ─── Dice Rolling ────────────────────────────────────────────────────────────
 
+const unseeded = (): number => Math.random();
+let source: () => number = unseeded;
+
+export function parseSeed(raw: string | undefined): number | undefined {
+  if (raw === undefined || !/^\d+$/.test(raw)) return undefined;
+  const n = Number(raw);
+  return n <= 0xffffffff ? n : undefined;
+}
+
+/** Install a deterministic mulberry32 generator as the random source. */
+export function seedRandom(seed: number): void {
+  let state = seed >>> 0;
+  source = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function resetRandom(): void {
+  source = unseeded;
+}
+
+/** Current random source; every server random choice goes through this. */
+export function random(): number {
+  return source();
+}
+
 export function rollD20(): number {
-  return Math.floor(Math.random() * 20) + 1;
+  return Math.floor(random() * 20) + 1;
 }
 
 /**
@@ -355,7 +386,7 @@ export function rollDice(expr: string): { rolls: number[]; modifier: number; tot
   const modifier = match[3] ? parseInt(match[3], 10) : 0;
   const rolls: number[] = [];
   for (let i = 0; i < count; i++) {
-    rolls.push(Math.floor(Math.random() * sides) + 1);
+    rolls.push(Math.floor(random() * sides) + 1);
   }
   const total = rolls.reduce((a, b) => a + b, 0) + modifier;
   return { rolls, modifier, total: Math.max(0, total) };
@@ -984,4 +1015,30 @@ export function extractNarrativeDescription(muddown: string): { text: string; st
   if (!text) return null;
 
   return { text, startIdx: afterTitle, endIdx: sectionMatch };
+}
+
+export function resolvePort(raw: string | undefined): number {
+  if (raw === undefined || !/^\d+$/.test(raw)) return 3300;
+  const port = Number(raw);
+  return port <= 65535 ? port : 3300;
+}
+
+// ─── Command Acknowledgement ─────────────────────────────────────────────────
+
+export function ackableCommandId(msg: unknown): string | undefined {
+  if (typeof msg !== "object" || msg === null) return undefined;
+  if (!("type" in msg) || msg.type !== "command") return undefined;
+  if (!("id" in msg) || typeof msg.id !== "string") return undefined;
+  return msg.id.length >= 1 && msg.id.length <= 128 ? msg.id : undefined;
+}
+
+export function buildCommandAck(commandId: string): ServerMessage {
+  return {
+    v: 1,
+    id: randomUUID(),
+    type: "system",
+    timestamp: new Date().toISOString(),
+    muddown: "",
+    meta: { commandId, commandDone: true },
+  };
 }

@@ -418,6 +418,27 @@ eligible for the standard reconnect-with-backoff path.
 Anonymous guest sessions (as defined in §6.3.1) are exempt — guests
 do not displace each other and MUST NOT receive `4002`.
 
+### 6.4 Command Completion and Connection Readiness
+
+A server SHOULD tell a client when it has finished handling a command.
+
+**Command acknowledgement.** When the handler for a `command` message returns, the server sends the originating client one `system` envelope with an empty `muddown` and:
+
+| `meta` key | Type | Meaning |
+|------------|------|---------|
+| `commandId` | string | The `id` of the client message being acknowledged |
+| `commandDone` | `true` | Every envelope the handler sent for that command precedes this one |
+
+- Output the handler awaits is sent before the acknowledgement. Output produced later (deferred narrative, timers, other players' actions) MAY arrive after it.
+- A command whose `id` is missing, empty, not a string, or longer than 128 UTF-16 code units is handled but not acknowledged.
+- Messages dropped by rate limiting (§6.3.2) are not acknowledged.
+- A command that closes the connection is not acknowledged; the close is the completion signal.
+- `input` and `ping` messages are not acknowledged.
+
+**Connection readiness.** The last envelope of the connect burst, the envelopes the server sends synchronously when a connection opens (welcome, room, inventory state), carries `meta.ready: true`. Output produced later (deferred narrative, error notices from deferred work, other players' actions) MAY arrive after it. A client MAY wait for it before sending its first command.
+
+Clients MUST ignore `meta` keys they do not recognise, and MUST NOT render an envelope whose `muddown` is empty.
+
 ## 7. AI Integration Hooks
 
 ### 7.1 Tool-Calling Schema

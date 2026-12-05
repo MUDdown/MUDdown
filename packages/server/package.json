@@ -4,6 +4,10 @@
   "description": "MUDdown game server with WebSocket transport",
   "type": "module",
   "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./db": { "types": "./dist/db/index.d.ts", "import": "./dist/db/index.js" }
+  },
   "scripts": {
     "build": "tsc",
     "dev": "node --watch --env-file-if-exists=.env dist/index.js",

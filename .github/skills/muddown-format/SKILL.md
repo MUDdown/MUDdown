@@ -107,6 +107,9 @@ All server→client messages are JSON envelopes:
 | `type` | string | Message type: `room`, `system`, `narrative`, `combat`, `dialogue` |
 | `timestamp` | string | ISO 8601 timestamp |
 | `muddown` | string | MUDdown markup content |
+| `meta` | object | Optional metadata (e.g. `room_id`, `region`, `commandId`, `commandDone`, `ready`); clients ignore keys they don't recognise |
+
+See `packages/spec/SPECIFICATION.md` §6.4: after a command's handler returns, the server sends a `system` ack with empty `muddown` and `meta.commandId` + `meta.commandDone: true`; the last envelope of the connect burst carries `meta.ready: true`; clients MUST NOT render an envelope whose `muddown` is empty.
 
 Client→server messages:
 
