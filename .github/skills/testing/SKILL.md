@@ -170,7 +170,7 @@ Tests that need a running server and the WebSocket protocol belong in the end-to
 3. **Use `toBeDefined()` before `!` assertions** — guard against undefined before accessing properties.
 4. **JSON fixtures use pretty-print** — `JSON.stringify(obj, null, 2)` in fixture helpers.
 5. **Import with `.js` extensions** — TypeScript resolves `.ts` → `.js`.
-6. **All tests must pass before committing** — run `npm run test:all` (about 15 seconds from a cold cache; unchanged packages are skipped).
+6. **All tests must pass before committing** — run `npm run test:all` (about 15 seconds from a cold cache; unchanged packages are skipped). The browser suite needs `cd packages/e2e && npx playwright install chromium` once per machine.
 
 ## Adding Tests for New Features
 

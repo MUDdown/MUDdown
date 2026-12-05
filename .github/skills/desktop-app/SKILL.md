@@ -67,6 +67,10 @@ Build workspace deps before the Tauri app:
 npx turbo run build --filter=@muddown/client... --filter=@muddown/shared...
 ```
 
+### Tests
+
+`turbo.json` overrides `@muddown/desktop#test` to depend on `^build`, not the package's own `build`, so the vitest suite never runs `tauri build`. Keep desktop tests free of anything that needs the built app.
+
 ## Rust Backend (`src-tauri/src/lib.rs`)
 
 ### Tauri Commands

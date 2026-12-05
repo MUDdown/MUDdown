@@ -100,7 +100,7 @@ cd apps/mobile && npm start                          # Start Expo dev server (mo
 
 ## Testing
 
-All unit-test suites use **vitest**. New server game-logic helpers belong in `packages/server/src/helpers.ts` (exported, pure) so they can be tested without WebSocket mocking. Run `npm run test:all` before committing: it runs the unit, end-to-end and browser suites, takes about 15 seconds from a cold cache, and skips whatever hasn't changed. See the `testing` skill for test file organization, fixture patterns, and world-integrity testing. End-to-end tests against a private server are covered by the `e2e-harness` skill.
+All unit-test suites use **vitest**. New server game-logic helpers belong in `packages/server/src/helpers.ts` (exported, pure) so they can be tested without WebSocket mocking. Run `npm run test:all` before committing: it runs the unit, end-to-end and browser suites, takes about 15 seconds from a cold cache, and skips whatever hasn't changed. The browser suite needs `cd packages/e2e && npx playwright install chromium` once per machine. See the `testing` skill for test file organization, fixture patterns, and world-integrity testing. End-to-end tests against a private server are covered by the `e2e-harness` skill.
 
 ## Accessibility
 
