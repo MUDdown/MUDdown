@@ -163,7 +163,7 @@ A test declares output it expects with `server.expectError(pattern)`. Boot outpu
 - `serve` starts a private server, prints one JSON line (`httpUrl`, `wsUrl`, `dbPath`, `pid`, and the environment needed to point `@muddown/mcp` at it), and runs until interrupted.
 - `play --url <wsUrl> <command>...` connects as a guest, runs the commands in one session, prints each command's reply envelopes as MUDdown, and exits.
 
-Exit codes for the binary and the suites: `0` pass, `1` a test or command failed, `2` the harness itself failed (server would not start, build missing). Only `0` is a pass.
+Exit codes for the `muddown-harness` binary: `0` pass, `1` a test or command failed, `2` the harness itself failed (server would not start, build missing). The suites exit `0` when they pass and non-zero on any failure, a harness error included. Only `0` is a pass.
 
 **Self-tests.** The harness has its own vitest suite proving the launcher, the ack-based `command`, the error watch (a deliberately provoked stderr line fails; a declared one passes) and envelope checking.
 

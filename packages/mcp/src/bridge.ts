@@ -169,12 +169,12 @@ export class GameBridge {
     if (msg.meta?.commandDone === true) return;
 
     // Resolve pending command if any.
-    // NOTE: The server protocol is fire-and-forget (no correlation IDs), so
-    // we resolve on the first message received after sending a command.
-    // Ambient broadcasts (e.g. narrative from other players) could race with
-    // the actual response, but in practice MCP commands are sequential and
-    // the server replies before processing the next player's input.
-    // TODO: add correlation via meta.command_id once the server supports it.
+    // NOTE: The ack envelope above is ignored, so we resolve on the first
+    // content message received after sending a command. Ambient broadcasts
+    // (e.g. narrative from other players) could race with the actual
+    // response, but in practice MCP commands are sequential and the server
+    // replies before processing the next player's input. Correlating replies
+    // by meta.commandId is a possible follow-up.
     if (this.pendingCommand) {
       const { resolve, timer } = this.pendingCommand;
       this.pendingCommand = null;
