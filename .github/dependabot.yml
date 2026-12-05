@@ -22,6 +22,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "expo-*"
         update-types: ["version-update:semver-major"]
+      # Node type definitions should match the minimum supported Node.js
+      # (engines.node, currently 22), not the latest release.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # Rust crates for the Tauri desktop app
   - package-ecosystem: "cargo"
@@ -35,6 +39,12 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # 1.x connects only to the first existing discord-ipc-N socket, so a
+      # stale socket breaks Rich Presence on macOS/Linux (see #134). Stay on
+      # 0.2.x until upstream scans past failed connections again.
+      - dependency-name: "discord-rich-presence"
+        update-types: ["version-update:semver-major"]
 
   # GitHub Actions versions
   - package-ecosystem: "github-actions"
