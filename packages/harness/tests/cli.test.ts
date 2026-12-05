@@ -35,6 +35,26 @@ interface Served {
   mcpEnv: { MUDDOWN_SERVER_URL: string };
 }
 
+function isServed(v: unknown): v is Served {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    "httpUrl" in v &&
+    typeof v.httpUrl === "string" &&
+    "wsUrl" in v &&
+    typeof v.wsUrl === "string" &&
+    "dbPath" in v &&
+    typeof v.dbPath === "string" &&
+    "pid" in v &&
+    typeof v.pid === "number" &&
+    "mcpEnv" in v &&
+    typeof v.mcpEnv === "object" &&
+    v.mcpEnv !== null &&
+    "MUDDOWN_SERVER_URL" in v.mcpEnv &&
+    typeof v.mcpEnv.MUDDOWN_SERVER_URL === "string"
+  );
+}
+
 const running: ChildProcess[] = [];
 afterEach(() => {
   for (const c of running.splice(0)) c.kill("SIGKILL");
@@ -55,7 +75,8 @@ function firstLine(child: ChildProcess): Promise<string> {
 async function serve(): Promise<{ child: ChildProcess; done: Promise<Done>; info: Served }> {
   const { child, done } = run(["serve"]);
   running.push(child);
-  const info = JSON.parse(await firstLine(child)) as Served;
+  const info: unknown = JSON.parse(await firstLine(child));
+  if (!isServed(info)) throw new Error(`serve printed an unexpected line: ${JSON.stringify(info)}`);
   return { child, done, info };
 }
 

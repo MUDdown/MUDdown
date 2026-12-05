@@ -8,7 +8,11 @@ async function playersWithin(deadline: number): Promise<number> {
   const end = Date.now() + deadline;
   do {
     const res = await fetch(`${ctx.server.httpUrl}/health`);
-    players = ((await res.json()) as { players: number }).players;
+    const body: unknown = await res.json();
+    if (typeof body !== "object" || body === null || !("players" in body) || typeof body.players !== "number") {
+      throw new Error(`/health returned an unexpected body: ${JSON.stringify(body)}`);
+    }
+    players = body.players;
     if (players === 0) return 0;
     await new Promise((r) => setImmediate(r));
   } while (Date.now() < end);

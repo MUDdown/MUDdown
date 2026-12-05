@@ -89,6 +89,19 @@ describe("launchServer", () => {
       expect(await s.exited).toBe(0);
     }));
 
+  it("stop() rejects when the server already exited on its own, even with code 0", () =>
+    withDir(async (dir) => {
+      const s = await launchServer(dir);
+      process.kill(s.pid, "SIGTERM");
+      expect(await s.exited).toBe(0);
+      const err = await s.stop().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(HarnessError);
+      expect(err instanceof Error ? err.message : String(err)).toMatch(/exited on its own with code 0/);
+    }));
+
   it("rejects with HarnessError when boot writes unexpected stderr", () =>
     withDir(async (dir) => {
       const err = await launchServer(dir, { env: { MUDDOWN_SEED: "abc" } }).then(
@@ -96,7 +109,7 @@ describe("launchServer", () => {
         (e: unknown) => e,
       );
       expect(err).toBeInstanceOf(HarnessError);
-      expect((err as Error).message).toContain("MUDDOWN_SEED");
+      expect(err instanceof Error ? err.message : String(err)).toContain("MUDDOWN_SEED");
     }));
 
   it("rejects with the build command when the entry point is missing", () => {
@@ -138,7 +151,7 @@ describe("launchServer", () => {
           try {
             process.kill(pid, 0);
           } catch (e) {
-            if ((e as NodeJS.ErrnoException).code === "ESRCH") return resolve();
+            if (e instanceof Error && "code" in e && e.code === "ESRCH") return resolve();
           }
           if (Date.now() > deadline) reject(new Error(`server ${pid} still running`));
           else setTimeout(poll, 20);
@@ -172,7 +185,7 @@ describe("launchServer", () => {
           process.kill(pid, 0);
           return true;
         } catch (e) {
-          return (e as NodeJS.ErrnoException).code !== "ESRCH";
+          return !(e instanceof Error && "code" in e && e.code === "ESRCH");
         }
       };
       await new Promise<void>((resolve, reject) => {
