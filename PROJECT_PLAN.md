@@ -661,6 +661,23 @@ Lower priority but aligns with the project's positioning as an open MUDdown spec
 
 ---
 
+## Software Factory
+
+Design: [docs/superpowers/specs/2026-12-05-test-harness-design.md](docs/superpowers/specs/2026-12-05-test-harness-design.md).
+
+### Phase 1 — Test harness
+
+- [x] Server seams (ack, ready marker, seed, world dir, ephemeral port)
+- [x] Harness (`packages/harness`)
+- [x] Protocol suite (`packages/e2e`)
+- [ ] Browser suite
+
+### Phase 2 — Agent harness (planner / generator / evaluator)
+
+- [ ] Agent harness — see [Non-goals](docs/superpowers/specs/2026-12-05-test-harness-design.md#non-goals) in the design
+
+---
+
 ## Backlog: Bridge Startup Menu Review (2026-04-26)
 
 Items surfaced during the `feat/bridge-startup-menu` review that were not
