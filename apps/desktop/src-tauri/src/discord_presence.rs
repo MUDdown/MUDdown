@@ -82,13 +82,7 @@ fn ensure_connected(state: &mut PresenceState) {
             return;
         }
     }
-    let mut client = match DiscordIpcClient::new(APPLICATION_ID) {
-        Ok(c) => c,
-        Err(_) => {
-            state.last_connect_failure = Some(now);
-            return;
-        }
-    };
+    let mut client = DiscordIpcClient::new(APPLICATION_ID);
     if client.connect().is_err() {
         // Discord not running, or socket not yet available. Cool down before
         // the next attempt; the next update post-cooldown will retry.
