@@ -16,7 +16,7 @@ async function send(page: Page, command: string): Promise<void> {
   await input.press("Enter");
 }
 
-// Spec §8 and AGENTS.md list different roles; see #TBD.
+// Spec §8 and AGENTS.md list different roles; see #151.
 test.describe("ARIA roles on /play (pins current behaviour)", () => {
   test("the output pane is a polite log", async ({ page }) => {
     await playAsGuest(page);
