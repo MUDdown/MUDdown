@@ -26,6 +26,10 @@ updates:
       # (engines.node, currently 22), not the latest release.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # Mobile stays on the TypeScript major its Expo SDK expects, and
+      # Dependabot can't exclude one workspace, so do major bumps by hand.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   # Rust crates for the Tauri desktop app
   - package-ecosystem: "cargo"
