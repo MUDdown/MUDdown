@@ -50,7 +50,8 @@ import Base from "../layouts/Base.astro";
   </section>
 
   <script>
-    const API_BASE = import.meta.env.PUBLIC_API_BASE || (location.port ? `${location.protocol}//${location.hostname}:3300` : location.origin);
+    import { getApiBase } from "../lib/api-base";
+    const API_BASE = getApiBase();
 
     const providerButtons: Record<string, HTMLElement | null> = {
       discord: document.getElementById("discord-login"),
