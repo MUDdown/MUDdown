@@ -90,18 +90,18 @@ ask_human() {
 # git push --force / --force-with-lease / -f (also when bundled, e.g. -fu/-uf)
 # and force-push refspec ("+ref:ref"). Only inspect when the command actually
 # contains a `git push` invocation.
-if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])git[[:space:]]+push([[:space:]]|$)'; then
+if grep -qE '(^|[[:space:]])git[[:space:]]+push([[:space:]]|$)' <<< "$cmd"; then
   # Long forms: --force and --force-with-lease (with optional =value).
-  if printf '%s' "$cmd" | grep -qE -- '--force(-with-lease)?($|=|[[:space:]])'; then
+  if grep -qE -- '--force(-with-lease)?($|=|[[:space:]])' <<< "$cmd"; then
     block "git push --force is not allowed via the agent."
   fi
   # Short-flag bundle containing 'f' anywhere, e.g. -f, -fu, -uf, -vf.
-  if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)'; then
+  if grep -qE '(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)' <<< "$cmd"; then
     block "git push -f (force) is not allowed via the agent."
   fi
   # Refspec with leading '+' (force-push): a space followed by '+' then a
   # non-space token. Avoids matching stray pluses elsewhere in the command.
-  if printf '%s' "$cmd" | grep -qE '[[:space:]]\+[^[:space:]]'; then
+  if grep -qE '[[:space:]]\+[^[:space:]]' <<< "$cmd"; then
     block "git push with force refspec (+ref) is not allowed via the agent."
   fi
 fi
@@ -114,11 +114,11 @@ esac
 
 # git commit --no-verify (bypasses pre-commit hooks). Detect both the long
 # form and any short-flag bundle containing 'n' (e.g. -n, -nm, -nv, -na).
-if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])git[[:space:]]+commit([[:space:]]|$)'; then
-  if printf '%s' "$cmd" | grep -qE -- '--no-verify($|=|[[:space:]])'; then
+if grep -qE '(^|[[:space:]])git[[:space:]]+commit([[:space:]]|$)' <<< "$cmd"; then
+  if grep -qE -- '--no-verify($|=|[[:space:]])' <<< "$cmd"; then
     block "git commit --no-verify bypasses pre-commit hooks."
   fi
-  if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])-[a-zA-Z]*n[a-zA-Z]*([[:space:]]|$)'; then
+  if grep -qE '(^|[[:space:]])-[a-zA-Z]*n[a-zA-Z]*([[:space:]]|$)' <<< "$cmd"; then
     block "git commit -n (no-verify) bypasses pre-commit hooks."
   fi
 fi
@@ -126,11 +126,11 @@ fi
 # git clean with -f (any short-flag bundle containing 'f', e.g. -f, -fd,
 # -fx, -fdx and all permutations) or --force. All variants delete untracked
 # files / directories without confirmation.
-if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])git[[:space:]]+clean([[:space:]]|$)'; then
-  if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)'; then
+if grep -qE '(^|[[:space:]])git[[:space:]]+clean([[:space:]]|$)' <<< "$cmd"; then
+  if grep -qE '(^|[[:space:]])-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)' <<< "$cmd"; then
     block "git clean -f (deletes untracked files) is not allowed via the agent."
   fi
-  if printf '%s' "$cmd" | grep -qE -- '--force($|=|[[:space:]])'; then
+  if grep -qE -- '--force($|=|[[:space:]])' <<< "$cmd"; then
     block "git clean --force is not allowed via the agent."
   fi
 fi
@@ -151,13 +151,13 @@ esac
 branch_calls="$(printf '%s\n' "$cmd" | grep -oE '(^|[[:space:]])git[[:space:]]+branch([[:space:]][^;&|]*)?' || true)"
 while IFS= read -r call; do
   [ -n "$call" ] || continue
-  if printf '%s' "$call" | grep -qE '[[:space:]]-[a-zA-Z]*D[a-zA-Z]*([[:space:]]|$)'; then
+  if grep -qE '[[:space:]]-[a-zA-Z]*D[a-zA-Z]*([[:space:]]|$)' <<< "$call"; then
     ask_human "git branch -D (force-delete branch) needs the human's approval."
   fi
   # A delete flag plus a force flag in any form: -df, -fd, -d -f, --delete -f,
   # --delete --force, and so on.
-  if printf '%s' "$call" | grep -qE -- '[[:space:]](-[a-zA-Z]*d[a-zA-Z]*|--delete)([[:space:]]|$)' &&
-     printf '%s' "$call" | grep -qE -- '[[:space:]](-[a-zA-Z]*f[a-zA-Z]*|--force)([[:space:]]|$)'; then
+  if grep -qE -- '[[:space:]](-[a-zA-Z]*d[a-zA-Z]*|--delete)([[:space:]]|$)' <<< "$call" &&
+     grep -qE -- '[[:space:]](-[a-zA-Z]*f[a-zA-Z]*|--force)([[:space:]]|$)' <<< "$call"; then
     ask_human "git branch --delete --force needs the human's approval."
   fi
 done <<< "$branch_calls"
@@ -172,7 +172,7 @@ esac
 # rm -rf with absolute paths or parent traversal — only allow inside known
 # build/output directories. Handles separated (`rm -r -f`) and long-form
 # (`rm --recursive --force`) flags as well as the contiguous `rm -rf` form.
-if printf '%s' "$cmd" | grep -qE '(^|[[:space:]])rm[[:space:]]'; then
+if grep -qE '(^|[[:space:]])rm[[:space:]]' <<< "$cmd"; then
   # Strip everything up to and including the first `rm` token, then iterate
   # whitespace-separated tokens — skipping any flag-like token (`-*`/`--*`)
   # so all path arguments are inspected regardless of flag layout.
