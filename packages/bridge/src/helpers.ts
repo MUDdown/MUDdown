@@ -35,6 +35,16 @@ export interface MsspConfig {
   minimumAge: string;
 }
 
+/**
+ * TLS key exchange groups for the TELNETS listener, in preference order.
+ * X25519MLKEM768 is the hybrid post-quantum group (ML-KEM-768 + X25519);
+ * the classical groups remain for clients that don't support it yet.
+ * "/" separates preference tuples (OpenSSL 3.5+), so a client that supports
+ * X25519MLKEM768 gets it even if its first key share was classical.
+ * Keep in sync with deploy/nginx/tls-key-exchange.conf.
+ */
+export const TLS_KEY_EXCHANGE_GROUPS = "X25519MLKEM768/X25519:P-256:P-384";
+
 export interface BridgeConfig {
   /** TLS listen port (default 2323). */
   port: number;

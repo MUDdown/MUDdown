@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MUDdown Server Setup Script
-# Target: Debian 12+ (Bookworm / Trixie) on Linode
+# Target: Debian 13+ (Trixie) on Linode
 #
 # What this script does:
 #   Steps 1–3:   System updates, core packages, Node.js 22
@@ -36,6 +36,15 @@ SERVICE_USER="muddown"
 
 if [[ $EUID -ne 0 ]]; then
   echo "Error: This script must be run as root." >&2
+  exit 1
+fi
+
+# Debian 13+ is required: nginx needs OpenSSL 3.5+ (Debian 12 ships 3.0) to
+# offer the hybrid post-quantum key exchange in deploy/nginx/tls-key-exchange.conf.
+OS_ID=$(. /etc/os-release && echo "${ID:-}")
+OS_VERSION=$(. /etc/os-release && echo "${VERSION_ID:-0}")
+if [[ "$OS_ID" != "debian" || "${OS_VERSION%%.*}" -lt 13 ]]; then
+  echo "Error: Debian 13 (Trixie) or newer is required; found ${OS_ID:-unknown} ${OS_VERSION}." >&2
   exit 1
 fi
 
@@ -410,6 +419,11 @@ fi
 # Always safe to copy snippets (certbot doesn't modify these)
 cp "${NGINX_SRC}/security-headers.conf" /etc/nginx/snippets/muddown-security-headers.conf
 [[ -f "${NGINX_SRC}/muddown-proxy.conf" ]] && cp "${NGINX_SRC}/muddown-proxy.conf" /etc/nginx/snippets/muddown-proxy.conf
+# http-wide TLS key exchange groups (hybrid post-quantum first); conf.d so it
+# also covers the HTTPS server block certbot adds later.
+TLS_CONF=/etc/nginx/conf.d/muddown-tls-key-exchange.conf
+[[ -f "$TLS_CONF" ]] && cp "$TLS_CONF" "${TLS_CONF}.bak"
+cp "${NGINX_SRC}/tls-key-exchange.conf" "$TLS_CONF"
 
 # Only copy the main site config on first install — certbot modifies it in
 # place to add the HTTPS server block, so overwriting it after TLS setup
@@ -425,12 +439,17 @@ ln -sf /etc/nginx/sites-available/muddown.conf /etc/nginx/sites-enabled/
 rm -f /etc/nginx/sites-enabled/default
 
 if ! nginx -t; then
+  # The TLS file applies to every server block; don't leave a bad copy behind
+  # to break later reloads (e.g. certbot renewal).
+  if [[ -f "${TLS_CONF}.bak" ]]; then mv "${TLS_CONF}.bak" "$TLS_CONF"; else rm -f "$TLS_CONF"; fi
   echo "ERROR: nginx config test failed!" >&2
   echo "       Check: /etc/nginx/sites-available/muddown.conf" >&2
   echo "       Check: /etc/nginx/snippets/muddown-security-headers.conf" >&2
+  echo "       Rolled back $TLS_CONF" >&2
   echo "       Fix the config and run: nginx -t && systemctl reload nginx" >&2
   exit 1
 fi
+rm -f "${TLS_CONF}.bak"
 systemctl enable nginx
 systemctl reload nginx
 
