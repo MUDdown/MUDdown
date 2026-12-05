@@ -72,6 +72,13 @@ PR titles, descriptions, and commit messages must read as if authored by the hum
 
 The DCO `Signed-off-by:` line is the only required trailer and must reflect the human contributor. Legitimate prose references to AI tooling as a *subject* (e.g. documenting the agent-skills system, naming the `.claude/` symlink directory) are fine — the rule targets authorship attribution, not topical mentions.
 
+### Review before the first push
+
+Every new PR gets two review passes, each layer of a stack included:
+
+1. **Before the branch is first pushed:** run `/pr-review-toolkit:review-pr` on the local branch and address what it finds.
+2. **Right after the PR is opened:** run `/code-review:code-review <PR>`. It reads the PR from GitHub and skips drafts, so open the PR as ready for review, or mark it ready before running it. Pass `--comment` only when the PR author asks for findings to be posted.
+
 ## Build & Test Commands
 
 ```bash
@@ -160,6 +167,7 @@ Detailed how-to guides live in `.github/skills/<name>/SKILL.md` (canonical) with
 | `desktop-app` | Build and maintain the Tauri v2 desktop app (scaffolding, Turborepo wiring, CI matrix, auto-updater signature verification, native integrations) |
 | `osc8-bridge` | Add or modify OSC 8 hyperlink capabilities in the telnet bridge — NEW-ENVIRON negotiation, Mudlet `send:`/`prompt:` URIs, tooltip/menu `?config=` metadata, word-wrap envelope invariant |
 | `discord-bridge` | Work on the Discord-as-client bridge — renderer invariants, button `custom_id` encoding, no-auto-message rule, multi-character picker flow, public `/feed` subscriber |
+| `stacked-prs` | Split large work into a GitHub PR stack with `gh stack` — layer ordering, stack branches on `origin` (the fork exception), DCO-safe commits, rebase/force-push confirmation, bottom-up squash merges |
 
 ### Maintaining Skills
 
