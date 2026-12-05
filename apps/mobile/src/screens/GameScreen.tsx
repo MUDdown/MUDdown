@@ -7,6 +7,7 @@ import {
   Platform,
   Text,
 } from "react-native";
+import type { ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   MUDdownConnection,
@@ -37,7 +38,7 @@ export function GameScreen({ route }: GameScreenProps) {
 
   const connRef = useRef<MUDdownConnection | null>(null);
   const historyRef = useRef(new CommandHistory());
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   useEffect(() => {
     setMessages([]);

@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Platform,
 } from "react-native";
+import type { TextInputInstance } from "react-native";
 import type { CommandHistory } from "@muddown/client";
 import { colors } from "../theme.js";
 
@@ -18,7 +19,7 @@ interface CommandInputProps {
 export function CommandInput({ onSend, history }: CommandInputProps) {
   const [text, setText] = useState("");
   // TODO: use inputRef for programmatic focus (e.g. after send, reconnect)
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
 
   function submit() {
     const trimmed = text.trim();
