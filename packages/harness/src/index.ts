@@ -6,3 +6,4 @@ export { connectSession } from "./session.js";
 export type { CommandResult, ConnectOptions, Session } from "./session.js";
 export { startServer } from "./test-server.js";
 export type { TestServer, SeedCharacterInput, SeededCharacter } from "./test-server.js";
+export { startStaticSite } from "./static-site.js";
