@@ -97,7 +97,7 @@ Apple notarization is required for distributing macOS apps outside the App Store
 3. Export the certificate as a `.p12` file from **Keychain Access** (search for "Developer ID Application", right-click → Export). Name it something like `MUDdown.p12`.
 4. Re-encrypt it with 3DES and a SHA-1 MAC. Keychain Access exports RC2-40, which the CI runner's OpenSSL rejects, and macOS `security import` rejects OpenSSL's newer AES default, so 3DES/SHA-1 is the format both accept. macOS's built-in `/usr/bin/openssl` (LibreSSL) reads the RC2 export directly, and the unencrypted key only passes through pipes:
    ```bash
-   read -rs P12_PASSWORD && export P12_PASSWORD   # the export password
+   IFS= read -rs P12_PASSWORD && export P12_PASSWORD   # the export password
    /usr/bin/openssl pkcs12 -export -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 \
      -passout env:P12_PASSWORD -out MUDdown-ci.p12 \
      -inkey <(/usr/bin/openssl pkcs12 -in MUDdown.p12 -passin env:P12_PASSWORD -nocerts -nodes) \
