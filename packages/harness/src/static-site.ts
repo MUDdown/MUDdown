@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import type { Server } from "node:http";
+import type { Stats } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 
@@ -15,12 +16,12 @@ const CONTENT_TYPES: Record<string, string> = {
   ".webmanifest": "application/manifest+json",
 };
 
-async function isFile(path: string): Promise<boolean> {
+async function statOrUndefined(path: string): Promise<Stats | undefined> {
   try {
-    return (await stat(path)).isFile();
+    return await stat(path);
   } catch (err) {
     const code = err instanceof Error && "code" in err ? err.code : undefined;
-    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
     throw err;
   }
 }
@@ -36,9 +37,11 @@ async function locate(root: string, urlPath: string): Promise<string | undefined
   if (decoded.includes("\0")) return undefined;
   const target = resolve(root, "." + decoded);
   if (target !== root && !target.startsWith(root + sep)) return undefined;
-  const candidates = extname(target) === "" ? [resolve(target, "index.html")] : [target];
-  for (const candidate of candidates) {
-    if (await isFile(candidate)) return candidate;
+  const info = await statOrUndefined(target);
+  if (info?.isFile()) return target;
+  if (info?.isDirectory()) {
+    const index = resolve(target, "index.html");
+    if ((await statOrUndefined(index))?.isFile()) return index;
   }
   return undefined;
 }

@@ -7,6 +7,8 @@ import { startStaticSite } from "../src/static-site.js";
 
 let root: string;
 let outer: string;
+let dottedOuter: string;
+let dotted: Awaited<ReturnType<typeof startStaticSite>>;
 let site: Awaited<ReturnType<typeof startStaticSite>>;
 
 beforeAll(async () => {
@@ -17,11 +19,19 @@ beforeAll(async () => {
   await writeFile(join(root, "play", "index.html"), "<h1>play</h1>");
   await writeFile(join(root, "app.js"), "export {};");
   await writeFile(join(outer, "package.json"), '{"secret":true}');
+  await writeFile(join(root, "LICENSE"), "MIT");
   site = await startStaticSite(root);
+  dottedOuter = await mkdtemp(join(tmpdir(), "static-site-dotted-"));
+  const dottedRoot = join(dottedOuter, "site.v1");
+  await mkdir(dottedRoot);
+  await writeFile(join(dottedRoot, "index.html"), "<h1>dotted</h1>");
+  dotted = await startStaticSite(dottedRoot);
 });
 
 afterAll(async () => {
   await site.stop();
+  await dotted.stop();
+  await rm(dottedOuter, { recursive: true, force: true });
   await rm(outer, { recursive: true, force: true });
 });
 
@@ -45,6 +55,19 @@ describe("startStaticSite", () => {
       expect(res.headers.get("content-type")).toContain("text/html");
     }
     expect(await (await fetch(site.origin + "/play")).text()).toBe("<h1>play</h1>");
+  });
+
+  it("serves index.html when the root directory name has an extension", async () => {
+    const res = await fetch(dotted.origin + "/");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("<h1>dotted</h1>");
+  });
+
+  it("serves an extensionless file", async () => {
+    const res = await fetch(site.origin + "/LICENSE");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/octet-stream");
+    expect(await res.text()).toBe("MIT");
   });
 
   it("serves a file with its content type", async () => {
