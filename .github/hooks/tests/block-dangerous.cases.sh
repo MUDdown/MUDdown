@@ -114,6 +114,13 @@ expect_dangerous block auto $'rm -rf ~/foo \\\n&& rm x' 'rm -rf with absolute pa
 expect_dangerous block auto $'rm -rf dist\nrm x' 'rm -rf outside build directories'
 expect_dangerous block auto $'rm -rf dist\necho done' 'rm -rf outside build directories'
 expect_dangerous allow auto $'rm -rf dist \\\nnode_modules' # was blocked on main: the continuation was read as an rm target
+expect_dangerous block auto $'rm -rf build\\\nout' 'rm -rf outside build directories' # was allowed on main: the continuation was read as a space, so the path split into two build directories
+expect_dangerous block auto $'rm -rf dist\\\ndist' 'rm -rf outside build directories' # was allowed on main: the continuation was read as a space, so the path split into two build directories
+expect_dangerous block auto $'git re\\\nset --hard' 'git reset --hard' # was allowed on main: a continuation inside a word hid the command
+expect_dangerous block auto $'rm -r\\\nf /' 'rm -rf with absolute path' # was allowed on main: a continuation inside a flag hid it
+expect_dangerous block auto $'npm pub\\\nlish' 'npm publish' # was allowed on main: a continuation inside a word hid the command
+expect_dangerous block auto $'echo a\\\\\ngit push --force x' 'git push --force'
+expect_dangerous allow auto $'git status \\\n--short'
 expect_dangerous block auto 'rm -rf src || rm -rf dist' 'rm -rf outside build directories'
 expect_dangerous block auto 'rm -rf / &' 'rm -rf with absolute path'
 expect_dangerous block auto 'ls | rm -rf src; rm x' 'rm -rf outside build directories'

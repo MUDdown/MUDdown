@@ -50,6 +50,9 @@ expect_dco block 'git -C -s commit -m x' 'without DCO sign-off' # was allowed on
 section "line continuations"
 expect_dco block $'git \\\ncommit -m x' 'without DCO sign-off' # was allowed on main: a line continuation hid the commit
 expect_dco allow $'git commit -s\\\n  -m x' # was blocked on main: the continuation hid the flag
+expect_dco block $'git com\\\nmit -m x' 'without DCO sign-off' # was allowed on main: a continuation inside a word hid the commit
+expect_dco block $'git commit -m x\\\n-s' 'without DCO sign-off' # was allowed on main: the continuation was read as a space, so -s looked like a flag
+expect_dco block $'echo a\\\\\ngit commit -m x' 'without DCO sign-off'
 
 section "multi-line messages and trailers"
 expect_dco allow $'git commit -s -m "$(cat <<\'EOF\'\nfeat: x; y \\| z\n\nSigned-off-by: A B <a@b.c>\nEOF\n)"'

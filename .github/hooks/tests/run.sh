@@ -98,9 +98,9 @@ tool_dir() {
 }
 
 # shellcheck source=/dev/null
-. "$TESTS_DIR/block-dangerous.cases.sh"
+. "$TESTS_DIR/block-dangerous.cases.sh" || { echo "run.sh: could not load block-dangerous.cases.sh" >&2; exit 1; }
 # shellcheck source=/dev/null
-. "$TESTS_DIR/check-dco.cases.sh"
+. "$TESTS_DIR/check-dco.cases.sh" || { echo "run.sh: could not load check-dco.cases.sh" >&2; exit 1; }
 
 section "raw payloads"
 for hook in block-dangerous.sh check-dco.sh; do

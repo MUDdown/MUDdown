@@ -56,20 +56,22 @@ else
   fi
 fi
 
-# A backslash-newline becomes a space and each run of spaces and tabs becomes
-# one space, so extra whitespace can't hide a command from a check. Newlines
-# stay: several checks work line by line. Same function in block-dangerous.sh:
-# keep them in sync.
+# A backslash-newline becomes $2 (bash deletes it, but `\\` + newline is an
+# escaped backslash and a real line end, so the caller judges both a space and
+# nothing) and each run of spaces and tabs becomes one space, so extra
+# whitespace can't hide a command from a check. Newlines stay: several checks
+# work line by line. Same function in block-dangerous.sh: keep them in sync.
 normalize_cmd() {
   local nl=$'\n' s
-  s="${1//\\$nl/ }"
+  s="${1//\\$nl/$2}"
   printf '%s' "$s" | LC_ALL=C sed -E 's/[[:blank:]]+/ /g'
 }
-if ! cmd="$(normalize_cmd "$cmd")"; then
+raw_cmd="$cmd"
+if ! cmd="$(normalize_cmd "$raw_cmd" " ")" || ! cmd_glued="$(normalize_cmd "$raw_cmd" "")"; then
   echo "[check-dco] ERROR: could not normalise the command — blocking." >&2
   exit 2
 fi
-if [ -z "$cmd" ]; then
+if [ -z "$cmd" ] || [ -z "$cmd_glued" ]; then
   echo "[check-dco] ERROR: no command in the hook payload — blocking." >&2
   exit 2
 fi
@@ -104,6 +106,16 @@ if ! cmd_quoted="$(strip_git_global_opts "$cmd" "((\"[^\"]*\"|'[^']*'|[^[:space:
    ! cmd_plain="$(strip_git_global_opts "$cmd" "([^[:space:]]+)")"; then
   echo "[check-dco] ERROR: could not strip git global options — blocking." >&2
   exit 2
+fi
+# Bash deletes a backslash-newline, so a path or word can continue across it
+# (`rm -rf build\\` + newline + `out` is `buildout`). Judge that join too, but
+# only when it differs from the space join, so ordinary commands pay nothing.
+if [ "$cmd_glued" != "$cmd" ]; then
+  if ! glued_quoted="$(strip_git_global_opts "$cmd_glued" "((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)")" ||
+     ! glued_plain="$(strip_git_global_opts "$cmd_glued" "([^[:space:]]+)")"; then
+    echo "[check-dco] ERROR: could not strip git global options — blocking." >&2
+    exit 2
+  fi
 fi
 
 # Token-boundary match so other subcommands like `git commit-tree` /
@@ -161,16 +173,23 @@ check_copy() {
 # Pass through anything that isn't a `git commit` invocation. When the
 # original has the commit, it alone decides; otherwise a commit that only
 # appears once git's global options are stripped is judged on the stripped
-# copy that shows it.
-if has_commit "$cmd"; then
-  check_copy "$cmd"
-else
-  if has_commit "$cmd_quoted"; then
-    check_copy "$cmd_quoted"
+# copy that shows it. Run on each join of a line continuation.
+judge() {
+  if has_commit "$1"; then
+    check_copy "$1"
+  else
+    if has_commit "$2"; then
+      check_copy "$2"
+    fi
+    if has_commit "$3"; then
+      check_copy "$3"
+    fi
   fi
-  if has_commit "$cmd_plain"; then
-    check_copy "$cmd_plain"
-  fi
+}
+
+judge "$cmd" "$cmd_quoted" "$cmd_plain"
+if [ "$cmd_glued" != "$cmd" ]; then
+  judge "$cmd_glued" "$glued_quoted" "$glued_plain"
 fi
 
 exit 0

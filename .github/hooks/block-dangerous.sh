@@ -56,20 +56,22 @@ else
   mode="$(printf '%s' "$payload" | LC_ALL=C sed -n 's/.*"permission_mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 fi
 
-# A backslash-newline becomes a space and each run of spaces and tabs becomes
-# one space, so extra whitespace can't hide a command from a check. Newlines
-# stay: several checks work line by line. Same function in check-dco.sh:
-# keep them in sync.
+# A backslash-newline becomes $2 (bash deletes it, but `\\` + newline is an
+# escaped backslash and a real line end, so the caller judges both a space and
+# nothing) and each run of spaces and tabs becomes one space, so extra
+# whitespace can't hide a command from a check. Newlines stay: several checks
+# work line by line. Same function in check-dco.sh: keep them in sync.
 normalize_cmd() {
   local nl=$'\n' s
-  s="${1//\\$nl/ }"
+  s="${1//\\$nl/$2}"
   printf '%s' "$s" | LC_ALL=C sed -E 's/[[:blank:]]+/ /g'
 }
-if ! cmd="$(normalize_cmd "$cmd")"; then
+raw_cmd="$cmd"
+if ! cmd="$(normalize_cmd "$raw_cmd" " ")" || ! cmd_glued="$(normalize_cmd "$raw_cmd" "")"; then
   echo "[block-dangerous] ERROR: could not normalise the command — blocking." >&2
   exit 2
 fi
-if [ -z "$cmd" ]; then
+if [ -z "$cmd" ] || [ -z "$cmd_glued" ]; then
   echo "[block-dangerous] ERROR: no command in the hook payload — blocking." >&2
   exit 2
 fi
@@ -104,6 +106,16 @@ if ! cmd_quoted="$(strip_git_global_opts "$cmd" "((\"[^\"]*\"|'[^']*'|[^[:space:
    ! cmd_plain="$(strip_git_global_opts "$cmd" "([^[:space:]]+)")"; then
   echo "[block-dangerous] ERROR: could not strip git global options — blocking." >&2
   exit 2
+fi
+# Bash deletes a backslash-newline, so a path or word can continue across it
+# (`rm -rf build\\` + newline + `out` is `buildout`). Judge that join too, but
+# only when it differs from the space join, so ordinary commands pay nothing.
+if [ "$cmd_glued" != "$cmd" ]; then
+  if ! glued_quoted="$(strip_git_global_opts "$cmd_glued" "((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)")" ||
+     ! glued_plain="$(strip_git_global_opts "$cmd_glued" "([^[:space:]]+)")"; then
+    echo "[block-dangerous] ERROR: could not strip git global options — blocking." >&2
+    exit 2
+  fi
 fi
 
 # block() exits the script with status 2 (Claude Code's "deny" signal).
@@ -293,6 +305,11 @@ check_copy() {
 check_copy "$cmd"
 check_copy "$cmd_quoted"
 check_copy "$cmd_plain"
+if [ "$cmd_glued" != "$cmd" ]; then
+  check_copy "$cmd_glued"
+  check_copy "$glued_quoted"
+  check_copy "$glued_plain"
+fi
 
 if [ -n "$ask_reason" ]; then
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[block-dangerous] %s"}}\n' "$ask_reason" ||
