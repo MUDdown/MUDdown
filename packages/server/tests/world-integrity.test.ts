@@ -6,23 +6,26 @@ import { loadWorld } from "../src/world.js";
 function describeWorldInvariants(label: string, load: () => WorldMap): void {
   describe(`world invariants — ${label}`, () => {
     let world: WorldMap;
-    let warn: ReturnType<typeof vi.spyOn>;
-    let error: ReturnType<typeof vi.spyOn>;
+    let warnCalls: unknown[][] = [];
+    let errorCalls: unknown[][] = [];
 
     beforeAll(() => {
-      warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
         world = load();
       } finally {
+        // mockRestore() clears mock.calls, so copy them first.
+        warnCalls = [...warn.mock.calls];
+        errorCalls = [...error.mock.calls];
         warn.mockRestore();
         error.mockRestore();
       }
     });
 
     it("loads without warnings", () => {
-      expect(warn.mock.calls).toEqual([]);
-      expect(error.mock.calls).toEqual([]);
+      expect(warnCalls).toEqual([]);
+      expect(errorCalls).toEqual([]);
     });
 
     const opposites: Record<string, string> = {
