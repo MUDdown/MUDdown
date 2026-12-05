@@ -50,7 +50,7 @@ import Base from "../layouts/Base.astro";
   </section>
 
   <script>
-    import { getApiBase } from "../lib/api-base";
+    import { getApiBase } from "../lib/api-base.ts";
     const API_BASE = getApiBase();
 
     const providerButtons: Record<string, HTMLElement | null> = {

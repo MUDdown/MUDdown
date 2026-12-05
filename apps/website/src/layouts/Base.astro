@@ -111,7 +111,7 @@ const { title } = Astro.props;
     </footer>
 
     <script>
-      import { getApiBase } from "../lib/api-base";
+      import { getApiBase } from "../lib/api-base.ts";
       const API_BASE = getApiBase();
 
       async function checkAuth() {

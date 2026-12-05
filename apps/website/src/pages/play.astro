@@ -127,7 +127,7 @@ import Base from "../layouts/Base.astro";
     import { escapeHtml, renderMuddown, CommandHistory, resolveGameLink, MUDdownConnection, buildWsUrl, makeTicketRefresh } from "@muddown/client";
     import type { InvState } from "@muddown/client";
 
-    import { getApiBase } from "../lib/api-base";
+    import { getApiBase } from "../lib/api-base.ts";
     const API_BASE = getApiBase();
     const output = document.getElementById("game-output")!;
     const input = document.getElementById("game-input")! as HTMLInputElement;
