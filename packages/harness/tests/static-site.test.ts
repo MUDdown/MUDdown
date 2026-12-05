@@ -25,10 +25,10 @@ afterAll(async () => {
   await rm(outer, { recursive: true, force: true });
 });
 
-function rawStatus(origin: string, path: string): Promise<number> {
+function rawStatus(origin: string, path: string, method = "GET"): Promise<number> {
   return new Promise((resolve, reject) => {
     const { port } = new URL(origin);
-    const req = request({ host: "localhost", port, path, method: "GET" }, (res) => {
+    const req = request({ host: "localhost", port, path, method }, (res) => {
       res.resume();
       resolve(res.statusCode ?? 0);
     });
@@ -63,6 +63,30 @@ describe("startStaticSite", () => {
     for (const path of ["/../package.json", "/%2e%2e/package.json", "/%2e%2e%2fpackage.json", "/play/../../package.json"]) {
       expect(await rawStatus(site.origin, path), path).toBe(404);
     }
+  });
+
+  it("returns 404 for malformed percent-encoding", async () => {
+    expect(await rawStatus(site.origin, "/%E0%A4%A")).toBe(404);
+  });
+
+  it("answers HEAD with headers and an empty body", async () => {
+    const res = await fetch(site.origin + "/app.js", { method: "HEAD" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/javascript");
+    expect(res.headers.get("content-length")).toBe(String("export {};".length));
+    expect(await res.text()).toBe("");
+  });
+
+  it("rejects POST with 405", async () => {
+    const res = await fetch(site.origin + "/app.js", { method: "POST" });
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("GET, HEAD");
+  });
+
+  it("ignores the query string", async () => {
+    const res = await fetch(site.origin + "/app.js?v=1");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("export {};");
   });
 
   it("listens on a free port", async () => {
