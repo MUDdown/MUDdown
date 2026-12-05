@@ -435,7 +435,7 @@ A server SHOULD tell a client when it has finished handling a command.
 - A command that closes the connection is not acknowledged; the close is the completion signal.
 - `input` and `ping` messages are not acknowledged.
 
-**Connection readiness.** The last envelope a server sends unprompted after a connection opens carries `meta.ready: true`. A client MAY wait for it before sending its first command.
+**Connection readiness.** The last envelope of the connect burst, the envelopes the server sends synchronously when a connection opens (welcome, room, inventory state), carries `meta.ready: true`. Output produced later (deferred narrative, error notices from deferred work, other players' actions) MAY arrive after it. A client MAY wait for it before sending its first command.
 
 Clients MUST ignore `meta` keys they do not recognise, and MUST NOT render an envelope whose `muddown` is empty.
 
