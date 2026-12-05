@@ -24,7 +24,7 @@ export interface ServerProcess {
   readonly stderr: StderrWatch;
   /** Resolves with the exit code when the process exits for any reason. */
   readonly exited: Promise<number | null>;
-  /** SIGTERM, wait for exit. Rejects with HarnessError on a non-zero exit code. */
+  /** SIGTERM, wait for exit. Rejects with HarnessError on a non-zero exit code, or if the process had already exited on its own. */
   stop(): Promise<void>;
 }
 
@@ -146,6 +146,7 @@ export async function launchServer(
     void exited.then((code) => fail(`Server exited during boot with code ${code}`));
   });
 
+  let stopRequested = false;
   return {
     httpUrl: `http://localhost:${port}`,
     wsUrl: `ws://localhost:${port}`,
@@ -154,8 +155,16 @@ export async function launchServer(
     stderr,
     exited,
     async stop() {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+      const running = child.exitCode === null && child.signalCode === null;
+      const exitedOnItsOwn = !stopRequested && !running;
+      stopRequested = true;
+      if (running) child.kill("SIGTERM");
       const code = await exited;
+      if (exitedOnItsOwn) {
+        throw new HarnessError(
+          `Server exited on its own with code ${code}\n${stderr.tail(20).join("\n")}`,
+        );
+      }
       if (code !== 0) {
         throw new HarnessError(
           `Server exited with code ${code}\n${stderr.tail(20).join("\n")}`,
