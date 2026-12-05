@@ -39,19 +39,27 @@ fi
 # Drop git's global options (`git -C dir`, `-c key=value`, `--git-dir=x`,
 # `--no-pager`, …) so `git -C . push --force` is checked like
 # `git push --force`. Options that take a separate value consume the next
-# word, quoted or not. Same function in check-dco.sh: keep them in sync.
+# word ($2 says what a word is); `-e t` skips the generic strip on a pass
+# that removed a valued option, so `git -c a=b -C . push` loses `-C .`
+# whole. Same function in check-dco.sh: keep them in sync.
 strip_git_global_opts() {
-  local s="$1" prev="" word
-  word="((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)"
+  local s="$1" word="$2" prev=""
   while [ "$s" != "$prev" ]; do
     prev="$s"
     s="$(printf '%s' "$s" | sed -E \
-      -e "s/(^|[[:space:]])git[[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace|--config-env)[[:space:]]+$word/\\1git/g" \
-      -e "s/(^|[[:space:]])git[[:space:]]+-((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*)/\\1git/g")"
+      -e "s/(^|[[:space:]])git[[:space:]]+(-C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source)[[:space:]]+$word/\\1git/g" \
+      -e t \
+      -e "s/(^|[[:space:]])git[[:space:]]+-($word)?/\\1git/g")"
   done
   printf '%s' "$s"
 }
-cmd="$(strip_git_global_opts "$cmd")"
+# Regexes can't parse shell quoting, so check three copies together: the
+# original, a copy whose words may be quoted (`-C "my dir"`), and a copy that
+# treats quotes as ordinary characters (so a quote closing an earlier string,
+# as in `grep "use git -C" f && git -C . commit`, can't swallow the rest).
+# Stripping can then only add matches, never hide one, and a sed failure
+# falls back to the original.
+cmd="$cmd"$'\n'"$(strip_git_global_opts "$cmd" "((\"[^\"]*\"|'[^']*'|[^[:space:]\"'])+)")"$'\n'"$(strip_git_global_opts "$cmd" "([^[:space:]]+)")"
 
 # block() exits the script with status 2 (Claude Code's "deny" signal).
 # Note: `exit 2` here terminates the entire hook process, not just the
