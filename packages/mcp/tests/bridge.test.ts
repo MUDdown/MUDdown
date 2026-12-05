@@ -346,3 +346,15 @@ describe("parseExitsFromRoom", () => {
     expect(parseExitsFromRoom("- [Go North](go:north) — The gate")).toEqual(["north"]);
   });
 });
+
+describe("GameBridge command acknowledgement", () => {
+  it("does not resolve a pending command on a commandDone ack", async () => {
+    const bridge = new GameBridge("ws://localhost:9999");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (bridge as any).ws = { readyState: 1, send: (_data: string, cb?: (err?: Error) => void) => cb?.() };
+    const pending = bridge.sendCommand("look");
+    feedMessage(bridge, makeMsg({ type: "system", muddown: "", meta: { commandId: "old", commandDone: true } }));
+    feedMessage(bridge, makeMsg({ type: "room", muddown: ':::room{id="x"}\n# X\n:::' }));
+    await expect(pending).resolves.toBe(':::room{id="x"}\n# X\n:::');
+  });
+});

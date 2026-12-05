@@ -16,6 +16,7 @@ import {
   buildTalkFillerMessages, buildStatsPayload,
   getClientIp, canAcceptFeedConnection,
   findDisplacedSessions, displaceSession, resolvePort, parseSeed, seedRandom, random,
+  ackableCommandId, buildCommandAck,
 } from "./helpers.js";
 import { SqliteDatabase } from "./db/index.js";
 import type { GameDatabase } from "./db/types.js";
@@ -592,7 +593,7 @@ Type commands or click links to explore. Try: \`look\`, \`go north\`, \`help\`
     console.error(`sendRoom failed [room=${session.currentRoom}]:`, err instanceof Error ? err.message : err);
     send(ws, systemMessage("Failed to load the room. Try `look` to retry."));
   });
-  sendInventoryState(ws, session);
+  sendInventoryState(ws, session, true);
 
   let lastThrottleNoticeAt = 0;
 
@@ -616,12 +617,15 @@ Type commands or click links to explore. Try: \`look\`, \`go north\`, \`help\`
       send(ws, systemMessage("Could not understand that command."));
       return;
     }
+    const ackId = ackableCommandId(msg);
     handleCommand(ws, msg).catch((err) => {
       console.error(
         `Command error [player=${session.name}] [characterId=${session.characterId ?? "guest"}] [command=${"command" in msg ? msg.command : "(ping)"}]:`,
         err,
       );
       send(ws, systemMessage("An internal error occurred."));
+    }).finally(() => {
+      if (ackId !== undefined) send(ws, buildCommandAck(ackId));
     });
   });
 
@@ -1793,7 +1797,7 @@ ${equippedLines.join("\n")}
   });
 }
 
-function sendInventoryState(ws: WebSocket, session: PlayerSession): void {
+function sendInventoryState(ws: WebSocket, session: PlayerSession, ready = false): void {
   const state = buildInventoryState(session.inventory, session.equipped, world.itemDefs);
   send(ws, {
     v: 1,
@@ -1801,7 +1805,7 @@ function sendInventoryState(ws: WebSocket, session: PlayerSession): void {
     type: "system",
     timestamp: new Date().toISOString(),
     muddown: "",
-    meta: { inventoryState: state },
+    meta: ready ? { inventoryState: state, ready: true } : { inventoryState: state },
   });
 }
 

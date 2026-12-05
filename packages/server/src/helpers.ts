@@ -1,4 +1,5 @@
-import type { ItemDefinition, NpcDefinition } from "@muddown/shared";
+import { randomUUID } from "node:crypto";
+import type { ItemDefinition, NpcDefinition, ServerMessage } from "@muddown/shared";
 import type { HintContext } from "./llm.js";
 
 // ─── Direction Aliases ───────────────────────────────────────────────────────
@@ -1020,4 +1021,24 @@ export function resolvePort(raw: string | undefined): number {
   if (raw === undefined || !/^\d+$/.test(raw)) return 3300;
   const port = Number(raw);
   return port <= 65535 ? port : 3300;
+}
+
+// ─── Command Acknowledgement ─────────────────────────────────────────────────
+
+export function ackableCommandId(msg: unknown): string | undefined {
+  if (typeof msg !== "object" || msg === null) return undefined;
+  if (!("type" in msg) || msg.type !== "command") return undefined;
+  if (!("id" in msg) || typeof msg.id !== "string") return undefined;
+  return msg.id.length >= 1 && msg.id.length <= 128 ? msg.id : undefined;
+}
+
+export function buildCommandAck(commandId: string): ServerMessage {
+  return {
+    v: 1,
+    id: randomUUID(),
+    type: "system",
+    timestamp: new Date().toISOString(),
+    muddown: "",
+    meta: { commandId, commandDone: true },
+  };
 }

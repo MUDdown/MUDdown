@@ -113,7 +113,7 @@ export interface ServerMessage {
   type: "room" | "combat" | "dialogue" | "system" | "narrative";
   timestamp: string;
   muddown: string;
-  meta?: { inventoryState?: WireInventoryState; [key: string]: unknown };
+  meta?: { inventoryState?: WireInventoryState; commandId?: string; commandDone?: true; ready?: true; [key: string]: unknown };
 }
 
 type CommandMessage = { v: 1; id: string; type: "command"; timestamp: string; command: string; args?: string[] };

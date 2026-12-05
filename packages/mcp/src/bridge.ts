@@ -165,6 +165,9 @@ export class GameBridge {
         break;
     }
 
+    // A command acknowledgement carries no content; it must not be taken for the reply.
+    if (msg.meta?.commandDone === true) return;
+
     // Resolve pending command if any.
     // NOTE: The server protocol is fire-and-forget (no correlation IDs), so
     // we resolve on the first message received after sending a command.
