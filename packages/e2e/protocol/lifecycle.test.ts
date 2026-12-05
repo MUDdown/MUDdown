@@ -43,7 +43,15 @@ it.each(BAD_IDS)("a command with no usable id is handled but not acknowledged (%
 it("invalid JSON gets a notification and no ack", async () => {
   ctx.server.expectError(/Invalid JSON/);
   // The server logs the parse error object, so the warning continues with stack-frame lines.
-  ctx.server.expectError(/^\s+at /);
+  // Only the frames of that trace are declared: JSON.parse, the server's handler, ws and node internals.
+  ctx.server.expectError(/^ {4}at JSON\.parse \(<anonymous>\)$/);
+  ctx.server.expectError(/^ {4}at WebSocket\.<anonymous> \(file:\/\/\S*\/packages\/server\/dist\/index\.js:\d+:\d+\)$/);
+  ctx.server.expectError(/^ {4}at WebSocket\.emit \(node:events:\d+:\d+\)$/);
+  ctx.server.expectError(/^ {4}at Receiver\.emit \(node:events:\d+:\d+\)$/);
+  ctx.server.expectError(
+    /^ {4}at Receiver\.(?:receiverOnMessage|dataMessage|getData|startLoop|_write) \(\S*\/node_modules\/ws\/lib\/(?:websocket|receiver)\.js:\d+:\d+\)$/,
+  );
+  ctx.server.expectError(/^ {4}at writeOrBuffer \(node:internal\/streams\/writable:\d+:\d+\)$/);
   const raw = openRaw(ctx.server.wsUrl);
   try {
     await raw.next(isReady);
