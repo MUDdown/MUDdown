@@ -1,0 +1,27 @@
+{
+  "id": "training-dummy",
+  "name": "Training Dummy",
+  "description": "A straw-stuffed dummy on a post.",
+  "location": "arena",
+  "combat": {
+    "hp": 6,
+    "maxHp": 6,
+    "ac": 8,
+    "attackBonus": 0,
+    "damage": "1d1",
+    "xp": 1
+  },
+  "dialogue": {
+    "start": {
+      "text": "...",
+      "mood": "inanimate",
+      "narrative": "The dummy sways slightly.",
+      "responses": [
+        {
+          "text": "Never mind.",
+          "next": null
+        }
+      ]
+    }
+  }
+}

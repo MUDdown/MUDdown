@@ -1,0 +1,8 @@
+[
+  {
+    "item1": "oak-stick",
+    "item2": "flint-shard",
+    "result": "flint-axe",
+    "description": "You bind the flint shard to the oak stick, making a **flint axe**."
+  }
+]

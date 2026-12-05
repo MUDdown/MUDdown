@@ -17,12 +17,14 @@ Turborepo monorepo with npm workspaces:
 | `packages/client` | Framework-agnostic client library (renderer, connection, history, links, hints, inventory) |
 | `packages/bridge` | Telnet bridge — TLS proxy to WebSocket game server (port 2323) |
 | `packages/discord-bridge` | Discord bridge — bot proxy that lets Discord users play via DMs/embeds/buttons (no ANSI/OSC 8) |
+| `packages/harness` | End-to-end test harness — private server launcher, ack-driven session, stderr watch, `muddown-harness` CLI |
+| `packages/e2e` | End-to-end suites — protocol tests (fixture world, plus a live-world smoke test) |
 | `apps/website` | Astro site: landing page, spec docs, playable web client |
 | `apps/mobile` | Expo React Native app for iOS/Android |
 | `apps/desktop` | Tauri v2 desktop app (macOS, Windows, Linux) |
 | `apps/terminal` | Terminal/CLI client (Node.js, ink) |
 
-Dependency graph: `server` → `shared`; `parser` → `shared`; `client` → `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `website` → `spec` (reads Markdown at build time).
+Dependency graph: `server` → `shared`; `parser` → `shared`; `client` → `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `harness` → `server`, `parser`, `shared`; `e2e` → `harness`, `server`, `parser`, `shared`; `website` → `spec` (reads Markdown at build time).
 
 ## TypeScript Conventions
 
@@ -79,6 +81,7 @@ npm install                                          # Install all dependencies
 npx turbo run build                                  # Build everything
 npx turbo run build --filter=@muddown/server...      # Build server + deps only
 npx turbo run test                                   # Run all tests
+npx turbo run test:e2e                               # Run end-to-end suites (private servers)
 cd packages/server && npm start                      # Start game server (port 3300, loads .env)
 cd apps/website && npm run dev                       # Start Astro dev server (port 4321)
 cd apps/mobile && npm start                          # Start Expo dev server (mobile app)
@@ -86,7 +89,7 @@ cd apps/mobile && npm start                          # Start Expo dev server (mo
 
 ## Testing
 
-All unit-test suites use **vitest**. New server game-logic helpers belong in `packages/server/src/helpers.ts` (exported, pure) so they can be tested without WebSocket mocking. Run `npx turbo run test` before committing. See the `testing` skill for test file organization, fixture patterns, and world-integrity testing.
+All unit-test suites use **vitest**. New server game-logic helpers belong in `packages/server/src/helpers.ts` (exported, pure) so they can be tested without WebSocket mocking. Run `npx turbo run test` before committing. See the `testing` skill for test file organization, fixture patterns, and world-integrity testing. End-to-end tests against a private server are covered by the `e2e-harness` skill.
 
 ## Accessibility
 
@@ -104,7 +107,7 @@ Tool-use hooks under [`.github/hooks/`](.github/hooks/) (with symlinks at `.clau
 
 - `check-dco.sh` (PreToolUse / Bash) — blocks `git commit` without `Signed-off-by:` and rejects forbidden AI-attribution trailers
 - `block-dangerous.sh` (PreToolUse / Bash) — blocks `git push --force`, `git reset --hard`, `git commit --no-verify`, `git clean -f` (any `-f` bundle: `-f`, `-fd`, `-fx`, `-fdx`, …), `git restore .` / `git checkout .` / `git checkout -- …`, `git branch -D`, `npm publish`, and unsafe `rm -rf`
-- `validate-world.sh` (PostToolUse / Write|Edit) — runs `vitest world-integrity.test.ts` after any edit under `packages/server/world/**`
+- `validate-world.sh` (PostToolUse / Write|Edit) — runs `vitest world-integrity.test.ts` after any edit under `packages/server/world/**` or `packages/e2e/world/**`
 
 Wired up via [`.claude/settings.json`](.claude/settings.json). See [`.github/hooks/README.md`](.github/hooks/README.md) for adding hooks. These are *agent* hooks; the *game-engine* hooks in [`packages/server/src/hooks.ts`](packages/server/src/hooks.ts) are unrelated.
 
@@ -160,6 +163,7 @@ Detailed how-to guides live in `.github/skills/<name>/SKILL.md` (canonical) with
 | `desktop-app` | Build and maintain the Tauri v2 desktop app (scaffolding, Turborepo wiring, CI matrix, auto-updater signature verification, native integrations) |
 | `osc8-bridge` | Add or modify OSC 8 hyperlink capabilities in the telnet bridge — NEW-ENVIRON negotiation, Mudlet `send:`/`prompt:` URIs, tooltip/menu `?config=` metadata, word-wrap envelope invariant |
 | `discord-bridge` | Work on the Discord-as-client bridge — renderer invariants, button `custom_id` encoding, no-auto-message rule, multi-character picker flow, public `/feed` subscriber |
+| `e2e-harness` | Write and run end-to-end tests against a private server (fixture world, ack-driven sessions, stderr watch, `muddown-harness` CLI, test rules) |
 
 ### Maintaining Skills
 

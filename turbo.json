@@ -10,8 +10,15 @@
       "persistent": true
     },
     "lint": {},
+    "test:e2e": {
+      "dependsOn": ["^build"]
+    },
     "test": {
       "dependsOn": ["build"]
+    },
+    "@muddown/server#test": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/e2e/world/**"]
     },
     "clean": {
       "cache": false
