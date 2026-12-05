@@ -105,6 +105,51 @@ describe("launchServer", () => {
     );
   });
 
+  it("rejects with HarnessError when the data directory does not exist", async () => {
+    const err = await launchServer(join(tmpdir(), "muddown-no-such-dir", "x")).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(HarnessError);
+    // Give a stray async spawn 'error' event the chance to surface as an unhandled error.
+    await new Promise((r) => setTimeout(r, 50));
+  });
+
+  it("leaves no server behind when the parent is killed with SIGKILL", async () => {
+    const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "orphan.mjs");
+    const child = spawn(process.execPath, [fixture, "hang"], { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    const m = await new Promise<RegExpExecArray>((resolve, reject) => {
+      child.on("close", () => reject(new Error(`fixture ended early: ${stdout}`)));
+      child.stdout.on("data", (c: Buffer) => {
+        stdout += c;
+        const r = /PID (\d+) DIR (\S+)/.exec(stdout);
+        if (r) resolve(r);
+      });
+    });
+    const pid = Number(m[1]);
+    const closed = new Promise<void>((r) => child.once("close", () => r()));
+    child.kill("SIGKILL");
+    await closed;
+    try {
+      const deadline = Date.now() + 5000;
+      await new Promise<void>((resolve, reject) => {
+        const poll = (): void => {
+          try {
+            process.kill(pid, 0);
+          } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === "ESRCH") return resolve();
+          }
+          if (Date.now() > deadline) reject(new Error(`server ${pid} still running`));
+          else setTimeout(poll, 20);
+        };
+        poll();
+      });
+    } finally {
+      await rm(m[2], { recursive: true, force: true });
+    }
+  });
+
   it("leaves no server behind when the parent exits without stop()", async () => {
     const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "orphan.mjs");
     const out = await new Promise<string>((resolve, reject) => {
@@ -113,7 +158,7 @@ describe("launchServer", () => {
       let stderr = "";
       child.stdout.on("data", (c: Buffer) => (stdout += c));
       child.stderr.on("data", (c: Buffer) => (stderr += c));
-      child.on("exit", (code) =>
+      child.on("close", (code) =>
         code === 0 ? resolve(stdout) : reject(new Error(`fixture exited ${code}: ${stderr}`)),
       );
     });
