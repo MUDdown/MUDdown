@@ -1,0 +1,217 @@
+import { randomUUID } from "node:crypto";
+import type { ServerMessage } from "@muddown/shared";
+import WebSocket from "ws";
+import { validateEnvelope } from "./envelope.js";
+import { HarnessError } from "./launcher.js";
+
+export interface CommandResult {
+  /** Everything received from send to ack, ack included. */
+  envelopes: ServerMessage[];
+  /** Envelopes without the ack. */
+  replies: ServerMessage[];
+  /** Replies' non-empty muddown joined with a blank line. */
+  text: string;
+  /** True when the connection closed before an ack. */
+  closed: boolean;
+}
+
+export interface ConnectOptions {
+  ticket?: string;
+  /** Milliseconds, for connect, command and waitFor. Default 5000. */
+  timeout?: number;
+  /** Called for each envelope violation. */
+  onProblem?: (problem: string) => void;
+  /** Rejects in-flight waits when it resolves (the server process exiting). */
+  serverExited?: Promise<number | null>;
+}
+
+export interface Session {
+  /** Every envelope, in arrival order. */
+  readonly messages: readonly ServerMessage[];
+  readonly closeCode: number | undefined;
+  command(text: string, options?: { timeout?: number }): Promise<CommandResult>;
+  waitFor(
+    predicate: (m: ServerMessage) => boolean,
+    options?: { timeout?: number },
+  ): Promise<ServerMessage>;
+  close(): Promise<void>;
+}
+
+const DEFAULT_TIMEOUT = 5000;
+const ABNORMAL_CLOSE = 1006;
+
+type Poll<T> = { done: true; value: T } | { done: false };
+
+class WsSession implements Session {
+  readonly messages: ServerMessage[] = [];
+  closeCode: number | undefined;
+  private cursor = 0;
+  private closed = false;
+  private socketError: Error | undefined;
+  private problem: string | undefined;
+  private exitCode: number | null | undefined;
+  private exited = false;
+  private readonly listeners = new Set<() => void>();
+  private readonly hasExitSignal: boolean;
+
+  constructor(
+    private readonly ws: WebSocket,
+    private readonly defaultTimeout: number,
+    onProblem: ((problem: string) => void) | undefined,
+    serverExited: Promise<number | null> | undefined,
+  ) {
+    this.hasExitSignal = serverExited !== undefined;
+    ws.on("message", (data) => {
+      const raw = data.toString();
+      try {
+        this.messages.push(validateEnvelope(raw));
+      } catch (err) {
+        const text = err instanceof Error ? err.message : String(err);
+        this.problem = text;
+        onProblem?.(text);
+      }
+      this.notify();
+    });
+    ws.on("close", (code) => {
+      this.closed = true;
+      this.closeCode = code;
+      this.notify();
+    });
+    ws.on("error", (err) => {
+      this.socketError = err;
+      this.notify();
+    });
+    serverExited?.then((code) => {
+      this.exited = true;
+      this.exitCode = code;
+      this.notify();
+    });
+  }
+
+  private notify(): void {
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  /** Re-runs `poll` on every state change until it is done, throws, or the timeout fires. */
+  private wait<T>(what: string, timeout: number, poll: () => Poll<T>): Promise<T> {
+    const startCount = this.messages.length;
+    return new Promise<T>((resolve, reject) => {
+      let timer: NodeJS.Timeout | undefined;
+      const finish = (fn: () => void): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        this.listeners.delete(check);
+        fn();
+      };
+      const check = (): void => {
+        try {
+          if (this.problem !== undefined) {
+            const text = this.problem;
+            this.problem = undefined;
+            throw new HarnessError(text);
+          }
+          if (this.exited) {
+            throw new HarnessError(`Server exited with code ${this.exitCode} while waiting for ${what}`);
+          }
+          const result = poll();
+          if (result.done) finish(() => resolve(result.value));
+        } catch (err) {
+          finish(() => reject(err));
+        }
+      };
+      timer = setTimeout(() => {
+        finish(() =>
+          reject(
+            new HarnessError(
+              `Timed out after ${timeout} ms waiting for ${what} (${this.messages.length - startCount} envelopes received meanwhile)`,
+            ),
+          ),
+        );
+      }, timeout);
+      this.listeners.add(check);
+      check();
+    });
+  }
+
+  private connectionLost(): Error {
+    return this.socketError ?? new HarnessError(`Connection closed with code ${this.closeCode}`);
+  }
+
+  waitFor(
+    predicate: (m: ServerMessage) => boolean,
+    options: { timeout?: number } = {},
+  ): Promise<ServerMessage> {
+    return this.wait<ServerMessage>("waitFor", options.timeout ?? this.defaultTimeout, () => {
+      for (let i = this.cursor; i < this.messages.length; i++) {
+        const m = this.messages[i];
+        if (m !== undefined && predicate(m)) {
+          this.cursor = i + 1;
+          return { done: true, value: m };
+        }
+      }
+      if (this.closed || this.socketError !== undefined) throw this.connectionLost();
+      return { done: false };
+    });
+  }
+
+  command(text: string, options: { timeout?: number } = {}): Promise<CommandResult> {
+    const id = randomUUID();
+    const from = this.messages.length;
+    const promise = this.wait<CommandResult>(`command "${text}"`, options.timeout ?? this.defaultTimeout, () => {
+      for (let i = from; i < this.messages.length; i++) {
+        const m = this.messages[i];
+        if (m?.meta?.commandId === id && m.meta.commandDone === true) {
+          this.cursor = i + 1;
+          return { done: true, value: result(this.messages.slice(from, i + 1), false) };
+        }
+      }
+      // An abnormal close usually means the server process died; keep waiting for its exit report.
+      const dying = this.closeCode === ABNORMAL_CLOSE && this.hasExitSignal;
+      if ((this.closed || this.socketError !== undefined) && !dying) {
+        this.cursor = this.messages.length;
+        return { done: true, value: result(this.messages.slice(from), true) };
+      }
+      return { done: false };
+    });
+    this.ws.send(
+      JSON.stringify({ v: 1, id, type: "command", timestamp: new Date().toISOString(), command: text }),
+      () => undefined,
+    );
+    return promise;
+  }
+
+  close(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.ws.once("close", () => resolve());
+      this.ws.close();
+    });
+  }
+}
+
+function result(envelopes: ServerMessage[], closed: boolean): CommandResult {
+  const replies = envelopes.filter((m) => m.meta?.commandDone !== true);
+  return {
+    envelopes,
+    replies,
+    text: replies
+      .map((m) => m.muddown)
+      .filter((t) => t !== "")
+      .join("\n\n"),
+    closed,
+  };
+}
+
+/** Resolves once the envelope with meta.ready === true has arrived. */
+export async function connectSession(wsUrl: string, options: ConnectOptions = {}): Promise<Session> {
+  const timeout = options.timeout ?? DEFAULT_TIMEOUT;
+  const url = options.ticket === undefined ? wsUrl : `${wsUrl}/?ticket=${encodeURIComponent(options.ticket)}`;
+  const ws = new WebSocket(url);
+  const session = new WsSession(ws, timeout, options.onProblem, options.serverExited);
+  try {
+    await session.waitFor((m) => m.meta?.ready === true, { timeout });
+  } catch (err) {
+    ws.terminate();
+    throw err;
+  }
+  return session;
+}
