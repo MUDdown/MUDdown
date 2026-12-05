@@ -36,6 +36,20 @@ else
   mode="$(printf '%s' "$payload" | sed -n 's/.*"permission_mode"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 fi
 
+# A backslash-newline becomes a space and each run of spaces and tabs becomes
+# one space, so extra whitespace can't hide a command from a check. Newlines
+# stay: several checks work line by line. Same function in check-dco.sh:
+# keep them in sync.
+normalize_cmd() {
+  local nl=$'\n' s
+  s="${1//\\$nl/ }"
+  printf '%s' "$s" | LC_ALL=C sed -E 's/[[:blank:]]+/ /g'
+}
+if ! cmd="$(normalize_cmd "$cmd")"; then
+  echo "[block-dangerous] ERROR: could not normalise the command — blocking." >&2
+  exit 2
+fi
+
 # Drop git's global options (`git -C dir`, `-c key=value`, `--git-dir=x`,
 # `--no-pager`, …) so `git -C . push --force` is checked like
 # `git push --force`. Options that take a separate value consume the next

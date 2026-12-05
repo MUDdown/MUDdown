@@ -73,15 +73,15 @@ expect_dangerous allow auto 'git -C . -f push origin main' # was blocked on main
 expect_dangerous ask auto 'git branch -D a && git -C . branch -D b'
 
 section "spacing, tabs and line continuations"
-expect_dangerous allow auto 'git  reset --hard' # main: allow; task 4 makes it block
+expect_dangerous block auto 'git  reset --hard' 'git reset --hard' # was allowed on main: extra spaces hid the command
 expect_dangerous block auto 'git reset  --hard' 'git reset --hard'
-expect_dangerous allow auto 'git -C .  reset --hard' # main: allow; task 4 makes it block
-expect_dangerous allow auto $'git\treset --hard' # main: allow; task 4 makes it block
-expect_dangerous allow auto $'git \\\nreset --hard' # main: allow; task 4 makes it block
-expect_dangerous allow auto 'npm  publish' # main: allow; task 4 makes it block
-expect_dangerous allow auto 'git restore  .' # main: allow; task 4 makes it block
-expect_dangerous allow auto 'git checkout  .' # main: allow; task 4 makes it block
-expect_dangerous ask auto 'git branch -D old && git  reset --hard' # main: ask; task 4 makes it block
+expect_dangerous block auto 'git -C .  reset --hard' 'git reset --hard' # was allowed on main: extra spaces hid the command
+expect_dangerous block auto $'git\treset --hard' 'git reset --hard' # was allowed on main: a tab hid the command
+expect_dangerous block auto $'git \\\nreset --hard' 'git reset --hard' # was allowed on main: a line continuation hid the command
+expect_dangerous block auto 'npm  publish' 'npm publish' # was allowed on main: extra spaces hid the command
+expect_dangerous block auto 'git restore  .' 'git restore' # was allowed on main: extra spaces hid the command
+expect_dangerous block auto 'git checkout  .' 'git checkout' # was allowed on main: extra spaces hid the command
+expect_dangerous block auto 'git branch -D old && git  reset --hard' 'git reset --hard' # was an ask on main: extra spaces hid the reset
 
 section "rm -rf"
 expect_dangerous allow auto 'rm -rf dist && rm -rf node_modules'
@@ -96,4 +96,4 @@ expect_dangerous block auto $'rm \\\n-rf src' 'rm -rf'
 expect_dangerous block auto $'rm -rf ~/foo \\\n&& rm x' 'rm -rf'
 expect_dangerous block auto $'rm -rf dist\nrm x' 'rm -rf'
 expect_dangerous block auto $'rm -rf dist\necho done' 'rm -rf'
-expect_dangerous block auto $'rm -rf dist \\\nnode_modules' 'rm -rf' # main: block; task 4 makes it allow
+expect_dangerous allow auto $'rm -rf dist \\\nnode_modules' # was blocked on main: the continuation was read as an rm target

@@ -35,8 +35,8 @@ expect_dco block 'git -c x=y -s commit -m x' 'without DCO sign-off' # was allowe
 expect_dco block 'git -C -s commit -m x' 'without DCO sign-off' # was allowed on main: a flag from a stripped copy counted for the original
 
 section "line continuations"
-expect_dco allow $'git \\\ncommit -m x' # main: allow; task 4 makes it block
-expect_dco block $'git commit -s\\\n  -m x' 'without DCO sign-off' # main: block; task 4 makes it allow
+expect_dco block $'git \\\ncommit -m x' 'without DCO sign-off' # was allowed on main: a line continuation hid the commit
+expect_dco allow $'git commit -s\\\n  -m x' # was blocked on main: the continuation hid the flag
 
 section "multi-line messages and trailers"
 expect_dco allow $'git commit -s -m "$(cat <<\'EOF\'\nfeat: x; y \\| z\n\nSigned-off-by: A B <a@b.c>\nEOF\n)"'
@@ -45,4 +45,4 @@ expect_dco allow $'git commit -m "$(cat <<\'EOF\'\nfeat: x; y \\| z\n\nSigned-of
 section "AI attribution"
 expect_dco block $'git -C . commit -s -m "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>"' 'AI-attribution'
 expect_dco block $'git commit -s -m "x\n\nGenerated with Claude Code"' 'AI-attribution'
-expect_dco allow $'git commit -s -m "x\n\nGenerated  with Claude Code"' # main: allow; task 4 makes it block
+expect_dco block $'git commit -s -m "x\n\nGenerated  with Claude Code"' 'AI-attribution' # was allowed on main: a double space hid the banner

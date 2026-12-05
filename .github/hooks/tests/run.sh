@@ -117,6 +117,16 @@ run_hook block-dangerous.sh "$(payload bypassPermissions 'git branch -D foo')"
 check "no jq: git branch -D foo, bypassPermissions" block
 run_hook check-dco.sh "$(payload - 'git commit -m x')"
 check "no jq: unsigned git commit" block
+run_hook block-dangerous.sh "$(payload auto 'git  reset --hard')"
+check "no jq: git  reset --hard (two spaces), auto" block
+HOOK_PATH=""
+
+section "normalisation failure"
+HOOK_PATH="$(tool_dir badsed cat grep head jq sed=fail)"
+for hook in block-dangerous.sh check-dco.sh; do
+  run_hook "$hook" "$(payload auto 'git status')"
+  check "$hook: git status with sed broken" block
+done
 HOOK_PATH=""
 
 section "closed stdout"
@@ -146,7 +156,7 @@ expect_dco block "git commit -s -m \"x
 Co-Authored-By: Claude <noreply@anthropic.com>\" # $PAD4" AI-attribution
 
 section "shared functions"
-for fn in strip_git_global_opts; do
+for fn in strip_git_global_opts normalize_cmd; do
   a="$(sed -n "/^$fn() {\$/,/^}\$/p" "$HOOK_DIR/block-dangerous.sh")"
   b="$(sed -n "/^$fn() {\$/,/^}\$/p" "$HOOK_DIR/check-dco.sh")"
   if [ -n "$a" ] && [ "$a" = "$b" ]; then
