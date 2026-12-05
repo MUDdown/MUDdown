@@ -13,7 +13,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.66",
+    "@ai-sdk/anthropic": "^4.0.115",
     "@muddown/parser": "*",
     "@muddown/shared": "*",
     "ai": "^7.0.187",
