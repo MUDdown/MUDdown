@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StderrWatch } from "./stderr-watch.js";
 
@@ -10,11 +10,19 @@ export interface StartServerOptions {
   websiteOrigin?: string;
   auth?: boolean;
   rateLimit?: { burst: number; refill: number };
+  /**
+   * Extra environment variables for the server. A key the harness sets itself for this launch (PORT,
+   * MUDDOWN_DB, MUDDOWN_SEED, RATE_LIMIT_BURST, RATE_LIMIT_REFILL, and MUDDOWN_WORLD_DIR, WEBSITE_ORIGIN
+   * or the GITHUB_* auth keys when the matching option is given) throws HarnessError: use the option.
+   * PATH may be overridden.
+   */
   env?: Record<string, string>;
   bootTimeout?: number;
 }
 
-export class HarnessError extends Error {}
+export class HarnessError extends Error {
+  override name = "HarnessError";
+}
 
 export interface ServerProcess {
   readonly httpUrl: string;
@@ -24,7 +32,10 @@ export interface ServerProcess {
   readonly stderr: StderrWatch;
   /** Resolves with the exit code when the process exits for any reason. */
   readonly exited: Promise<number | null>;
-  /** SIGTERM, wait for exit. Rejects with HarnessError on a non-zero exit code, or if the process had already exited on its own. */
+  /**
+   * SIGTERM, wait for exit; SIGKILL if it has not exited after 5 s. Rejects with HarnessError on a
+   * non-zero exit code, on the SIGKILL escalation, or if the process had already exited on its own.
+   */
   stop(): Promise<void>;
 }
 
@@ -39,6 +50,7 @@ const LIFELINE_URL =
   );
 
 const LISTENING = /listening on http:\/\/localhost:(\d+)/;
+const STOP_TIMEOUT_MS = 5000;
 
 export function resolveServerEntry(override?: string): string {
   const entry =
@@ -63,12 +75,17 @@ function buildEnv(dbPath: string, options: StartServerOptions): Record<string, s
     RATE_LIMIT_REFILL: String(rate.refill),
   };
   if (process.env.PATH !== undefined) env.PATH = process.env.PATH;
-  if (options.worldDir !== undefined) env.MUDDOWN_WORLD_DIR = options.worldDir;
+  if (options.worldDir !== undefined) env.MUDDOWN_WORLD_DIR = resolve(options.worldDir);
   if (options.websiteOrigin !== undefined) env.WEBSITE_ORIGIN = options.websiteOrigin;
   if (options.auth) {
     env.GITHUB_CLIENT_ID = "harness";
     env.GITHUB_CLIENT_SECRET = "harness";
     env.GITHUB_CALLBACK_URL = "http://localhost/auth/callback";
+  }
+  for (const key of Object.keys(options.env ?? {})) {
+    if (key in env && key !== "PATH") {
+      throw new HarnessError(`options.env must not set ${key}: the harness sets it for this launch`);
+    }
   }
   return { ...env, ...options.env };
 }
@@ -85,26 +102,32 @@ export async function launchServer(
     env: buildEnv(dbPath, options),
     stdio: ["pipe", "pipe", "pipe"],
   });
-  // Spawn failures arrive as an async 'error' event; handle it before anything can throw.
-  child.once("error", () => {});
-  const pid = child.pid;
-  if (pid === undefined) {
-    throw new HarnessError(`Failed to spawn server process from ${entry} in ${dataDir}`);
-  }
 
   const stderr = new StderrWatch();
-  child.stderr.setEncoding("utf8");
-  child.stdout.setEncoding("utf8");
-  child.stderr.on("data", (chunk: string) => stderr.push(chunk));
-
+  // Spawn failures arrive as an async 'error' event; this listener is attached before anything can throw.
+  let spawnError: Error | undefined;
   const exited = new Promise<number | null>((resolve) => {
-    child.once("error", () => resolve(null));
+    child.once("error", (err) => {
+      spawnError = err;
+      resolve(null);
+    });
     // "close" fires after stdio ends, so all stderr has been pushed.
     child.once("close", (code) => {
       stderr.push("\n");
       resolve(code);
     });
   });
+  const spawnDetail = (): string => (spawnError === undefined ? "" : ` (${spawnError.message})`);
+
+  const pid = child.pid;
+  if (pid === undefined) {
+    await exited;
+    throw new HarnessError(`Failed to spawn server process from ${entry} in ${dataDir}${spawnDetail()}`);
+  }
+
+  child.stderr.setEncoding("utf8");
+  child.stdout.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => stderr.push(chunk));
 
   const killIfRunning = (): void => {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
@@ -143,7 +166,7 @@ export async function launchServer(
       clearTimeout(timer);
       resolve(Number(m[1]));
     });
-    void exited.then((code) => fail(`Server exited during boot with code ${code}`));
+    void exited.then((code) => fail(`Server exited during boot with code ${code}${spawnDetail()}`));
   });
 
   let stopRequested = false;
@@ -158,8 +181,22 @@ export async function launchServer(
       const running = child.exitCode === null && child.signalCode === null;
       const exitedOnItsOwn = !stopRequested && !running;
       stopRequested = true;
-      if (running) child.kill("SIGTERM");
+      let escalated = false;
+      let timer: NodeJS.Timeout | undefined;
+      if (running) {
+        child.kill("SIGTERM");
+        timer = setTimeout(() => {
+          escalated = true;
+          child.kill("SIGKILL");
+        }, STOP_TIMEOUT_MS);
+      }
       const code = await exited;
+      clearTimeout(timer);
+      if (escalated) {
+        throw new HarnessError(
+          `Server did not exit within ${STOP_TIMEOUT_MS} ms of SIGTERM and was killed with SIGKILL\n${stderr.tail(20).join("\n")}`,
+        );
+      }
       if (exitedOnItsOwn) {
         throw new HarnessError(
           `Server exited on its own with code ${code}\n${stderr.tail(20).join("\n")}`,

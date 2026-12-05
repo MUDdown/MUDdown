@@ -1,11 +1,14 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HarnessError, launchServer, resolveServerEntry } from "../src/launcher.js";
+import { connectSession } from "../src/session.js";
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 
 async function withDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "muddown-launcher-"));
@@ -104,7 +107,7 @@ describe("launchServer", () => {
 
   it("rejects with HarnessError when boot writes unexpected stderr", () =>
     withDir(async (dir) => {
-      const err = await launchServer(dir, { env: { MUDDOWN_SEED: "abc" } }).then(
+      const err = await launchServer(dir, { seed: 1.5 }).then(
         () => null,
         (e: unknown) => e,
       );
@@ -124,9 +127,68 @@ describe("launchServer", () => {
       (e: unknown) => e,
     );
     expect(err).toBeInstanceOf(HarnessError);
+    expect(err instanceof Error ? err.message : String(err)).toMatch(/Failed to spawn .*\(.*ENOENT.*\)/);
     // Give a stray async spawn 'error' event the chance to surface as an unhandled error.
     await new Promise((r) => setTimeout(r, 50));
   });
+
+  it("resolves a relative worldDir against the caller's cwd", () =>
+    withDir(async (dir) => {
+      const world = join(dir, "world");
+      const serverWorld = join(dirname(fileURLToPath(import.meta.url)), "../../server/world");
+      await cp(serverWorld, world, { recursive: true });
+      const square = join(world, "northkeep", "town-square.md");
+      await writeFile(square, (await readFile(square, "utf8")).replace("# Town Square", "# Relative Square"));
+      const s = await launchServer(dir, { worldDir: relative(process.cwd(), world) });
+      try {
+        const session = await connectSession(s.wsUrl);
+        expect(session.messages.find((m) => m.type === "room")?.muddown).toContain("# Relative Square");
+        await session.close();
+      } finally {
+        await s.stop();
+      }
+    }));
+
+  it("rejects options.env keys the harness sets", () =>
+    withDir(async (dir) => {
+      for (const [options, key] of [
+        [{ env: { MUDDOWN_SEED: "abc" } }, "MUDDOWN_SEED"],
+        [{ env: { PORT: "3300" } }, "PORT"],
+        [{ worldDir: dir, env: { MUDDOWN_WORLD_DIR: "/elsewhere" } }, "MUDDOWN_WORLD_DIR"],
+      ] as const) {
+        const err = await launchServer(dir, options).then(
+          () => null,
+          (e: unknown) => e,
+        );
+        expect(err).toBeInstanceOf(HarnessError);
+        expect(err instanceof Error ? err.message : String(err)).toContain(key);
+      }
+    }));
+
+  it("names HarnessError instances", () => {
+    expect(new HarnessError("x").name).toBe("HarnessError");
+  });
+
+  it("stop() escalates to SIGKILL and rejects when SIGTERM is ignored", () =>
+    withDir(async (dir) => {
+      vi.stubEnv("MUDDOWN_HARNESS_SERVER_ENTRY", join(fixtures, "ignore-sigterm.mjs"));
+      try {
+        const s = await launchServer(dir);
+        const started = Date.now();
+        const err = await s.stop().then(
+          () => null,
+          (e: unknown) => e,
+        );
+        expect(Date.now() - started).toBeGreaterThanOrEqual(4900);
+        expect(err).toBeInstanceOf(HarnessError);
+        const message = err instanceof Error ? err.message : String(err);
+        expect(message).toMatch(/killed with SIGKILL/);
+        expect(message).toContain("ignoring SIGTERM");
+        expect(await s.exited).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }));
 
   it("leaves no server behind when the parent is killed with SIGKILL", async () => {
     const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "orphan.mjs");
