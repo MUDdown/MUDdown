@@ -51,7 +51,8 @@ it("invalid JSON gets a notification and no ack", async () => {
   ctx.server.expectError(
     /^ {4}at Receiver\.(?:receiverOnMessage|dataMessage|getData|startLoop|_write) \(\S*\/node_modules\/ws\/lib\/(?:websocket|receiver)\.js:\d+:\d+\)$/,
   );
-  ctx.server.expectError(/^ {4}at writeOrBuffer \(node:internal\/streams\/writable:\d+:\d+\)$/);
+  // writeOrBuffer is the trace's last frame, so its arrival means the whole trace has arrived.
+  const traceDone = ctx.server.expectError(/^ {4}at writeOrBuffer \(node:internal\/streams\/writable:\d+:\d+\)$/);
   const raw = openRaw(ctx.server.wsUrl);
   try {
     await raw.next(isReady);
@@ -65,6 +66,7 @@ it("invalid JSON gets a notification and no ack", async () => {
     raw.ws.send(frame({ id: probeId, command: "who" }));
     await raw.next((m) => m.meta?.commandId === probeId && m.meta.commandDone === true);
     expect(raw.frames.filter(isAck)).toHaveLength(1);
+    await traceDone;
   } finally {
     raw.ws.close();
   }

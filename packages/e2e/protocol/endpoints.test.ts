@@ -44,7 +44,7 @@ it("an unknown path is a 404", async () => {
 });
 
 it("a /feed connection is closed with 1003 when it sends a frame", async () => {
-  ctx.server.expectError(/\[feed\] read-only violation/);
+  const logged = ctx.server.expectError(/\[feed\] read-only violation/);
   const ws = new WebSocket(`${ctx.server.wsUrl}/feed`);
   try {
     const closed = new Promise<number>((resolve, reject) => {
@@ -57,6 +57,7 @@ it("a /feed connection is closed with 1003 when it sends a frame", async () => {
     });
     ws.send("hello");
     expect(await closed).toBe(1003);
+    await logged;
   } finally {
     ws.terminate();
   }
