@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { HarnessError, launchServer } from "./launcher.js";
 import type { ServerProcess, StartServerOptions } from "./launcher.js";
 import { seedCharacter as seedCharacterRow } from "./seed.js";
+import { statelessPattern } from "./stderr-watch.js";
 import type { SeedCharacterInput, SeededCharacter } from "./seed.js";
 import { connectSession } from "./session.js";
 import type { Session } from "./session.js";
@@ -21,18 +22,28 @@ export interface TestServer {
   /** Last lines of the current process's stderr. */
   stderrTail(lines?: number): string[];
   connect(options?: { as?: SeededCharacter; timeout?: number }): Promise<Session>;
+  /** Throws HarnessError if a character with that name already exists. */
   seedCharacter(input: SeedCharacterInput): SeededCharacter;
   /**
    * Declare pattern as expected until the next takeProblems(). Resolves on the first matching line that
    * arrives after this call; rejects with HarnessError if the process exits first. Await it before the
    * test ends: stderr and WebSocket frames are not ordered. Ignoring it never causes an unhandled rejection.
+   * A pattern that matches no line before the next takeProblems() is reported there as a problem.
+   * The g and y flags are ignored.
    */
   expectError(pattern: RegExp): Promise<void>;
-  /** Undeclared stderr lines and envelope violations so far; drains them and clears expectations. */
+  /**
+   * Undeclared stderr lines, envelope violations and expectError() patterns that never matched so far;
+   * drains them and clears expectations.
+   */
   takeProblems(): string[];
   /** Close every session opened through connect(). */
   closeSessions(): Promise<void>;
-  /** Stop the process and start a new one on the same database. Sessions are closed first. */
+  /**
+   * Stop the process and start a new one on the same database. Sessions are closed first. An
+   * expectError() promise still pending from before the restart rejects with the old process's exit;
+   * its pattern carries over to the new process, where a matching line still counts as seen.
+   */
   restart(): Promise<void>;
   /** Close sessions, stop, remove the temp dir. Rejects with HarnessError listing any remaining problems. */
   stop(): Promise<void>;
@@ -41,14 +52,15 @@ export interface TestServer {
 class Harness implements TestServer {
   private sessions: Session[] = [];
   private problems: string[] = [];
-  private patterns: RegExp[] = [];
+  /** expectError() patterns since the last takeProblems(), and whether a line has matched each. */
+  private expectations: { pattern: RegExp; seen: boolean }[] = [];
 
   constructor(
     private readonly dir: string,
     private readonly options: StartServerOptions,
     private proc: ServerProcess,
   ) {
-    this.applyPatterns();
+    this.watchProcess();
   }
 
   get httpUrl(): string {
@@ -70,8 +82,11 @@ class Harness implements TestServer {
     return this.proc.stderr.tail(lines);
   }
 
-  private applyPatterns(): void {
-    for (const p of this.patterns) this.proc.stderr.expect(p);
+  private watchProcess(): void {
+    for (const e of this.expectations) this.proc.stderr.expect(e.pattern);
+    this.proc.stderr.onLine((line) => {
+      for (const e of this.expectations) if (!e.seen && e.pattern.test(line)) e.seen = true;
+    });
   }
 
   async connect(options: { as?: SeededCharacter; timeout?: number } = {}): Promise<Session> {
@@ -119,8 +134,9 @@ class Harness implements TestServer {
     return seedCharacterRow(this.proc.dbPath, input);
   }
 
-  expectError(pattern: RegExp): Promise<void> {
-    this.patterns.push(pattern);
+  expectError(declared: RegExp): Promise<void> {
+    const pattern = statelessPattern(declared);
+    this.expectations.push({ pattern, seen: false });
     const proc = this.proc;
     proc.stderr.expect(pattern);
     const arrived = new Promise<void>((resolve, reject) => {
@@ -145,9 +161,12 @@ class Harness implements TestServer {
   }
 
   takeProblems(): string[] {
-    const out = [...this.problems, ...this.proc.stderr.takeUnexpected()];
+    const unseen = this.expectations
+      .filter((e) => !e.seen)
+      .map((e) => `expected stderr matching ${e.pattern} was never seen`);
+    const out = [...this.problems, ...this.proc.stderr.takeUnexpected(), ...unseen];
     this.problems = [];
-    this.patterns = [];
+    this.expectations = [];
     this.proc.stderr.clearExpectations();
     return out;
   }
@@ -164,7 +183,7 @@ class Harness implements TestServer {
     // Keep what the old process wrote; the new process gets a fresh watch.
     this.problems.push(...this.proc.stderr.takeUnexpected());
     this.proc = await launchServer(this.dir, this.options);
-    this.applyPatterns();
+    this.watchProcess();
   }
 
   async stop(): Promise<void> {

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HarnessError } from "../src/launcher.js";
 import { startServer } from "../src/test-server.js";
 import type { TestServer } from "../src/test-server.js";
@@ -30,6 +30,14 @@ describe("TestServer", () => {
       const hero = srv.seedCharacter({ name: "Testhero", characterClass: "rogue" });
       const s = await srv.connect({ as: hero });
       expect(s.messages[0]?.muddown).toContain("Testhero");
+    });
+  });
+
+  it("refuses to seed a name twice", async () => {
+    await withServer({ auth: true }, async (srv) => {
+      srv.seedCharacter({ name: "Twin" });
+      expect(() => srv.seedCharacter({ name: "Twin" })).toThrow(HarnessError);
+      expect(() => srv.seedCharacter({ name: "twin" })).toThrow("character name twin already seeded");
     });
   });
 
@@ -78,6 +86,36 @@ describe("TestServer", () => {
     });
   });
 
+  it("takeProblems reports an expectError pattern that never matched", async () => {
+    await withServer({}, async (srv) => {
+      void srv.expectError(/never written/g);
+      expect(srv.takeProblems()).toEqual(["expected stderr matching /never written/ was never seen"]);
+      expect(srv.takeProblems()).toEqual([]);
+    });
+  });
+
+  it("expectError matches every line with a g-flagged pattern", async () => {
+    await withServer({ rateLimit: { burst: 1, refill: 1 } }, async (srv) => {
+      const arrived = srv.expectError(/\[rate-limit\]/g);
+      await throttle(srv);
+      await throttle(srv);
+      await arrived;
+      await vi.waitUntil(() => srv.stderrTail(50).filter((l) => l.includes("[rate-limit]")).length >= 2);
+      expect(srv.takeProblems()).toEqual([]);
+    });
+  });
+
+  it("an expectError pattern carries over restart()", async () => {
+    await withServer({ rateLimit: { burst: 1, refill: 1 } }, async (srv) => {
+      const before = srv.expectError(/\[rate-limit\]/);
+      await srv.restart();
+      await expect(before).rejects.toThrow(/exited with code 0 before stderr matched/);
+      await throttle(srv);
+      await vi.waitUntil(() => srv.stderrTail().some((l) => l.includes("[rate-limit]")));
+      expect(srv.takeProblems()).toEqual([]);
+    });
+  });
+
   it("expectError rejects when the server exits before a match", async () => {
     const srv = await startServer();
     const arrived = srv.expectError(/never written/);
@@ -97,7 +135,7 @@ describe("TestServer", () => {
     try {
       const srv = await startServer();
       srv.expectError(/never written/);
-      await srv.stop();
+      await expect(srv.stop()).rejects.toThrow(/never written\/ was never seen/);
       // Node reports unhandled rejections after the microtask queue drains; give it one macrotask turn.
       await new Promise((resolve) => setImmediate(resolve));
       expect(unhandled).toEqual([]);
