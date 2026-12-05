@@ -480,7 +480,7 @@ jobs:
           releaseBody: ${{ github.ref == 'refs/heads/main' && 'See the assets below to download the desktop app for your platform.' || '' }}
           releaseDraft: false
           prerelease: false
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
 
       - name: Install minisign (signature verification test)
         if: matrix.platform != 'windows-latest'
