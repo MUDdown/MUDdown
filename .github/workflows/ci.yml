@@ -26,3 +26,18 @@ jobs:
       - run: npx turbo run build --filter='!@muddown/desktop'
 
       - run: npx turbo run test --filter='!@muddown/desktop'
+
+  e2e:
+    name: E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx turbo run test:e2e

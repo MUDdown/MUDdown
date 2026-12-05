@@ -1,0 +1,10 @@
+{
+  "id": "oak-stick",
+  "name": "Oak Stick",
+  "description": "A straight oak stick.",
+  "weight": 1,
+  "rarity": "common",
+  "fixed": false,
+  "equippable": false,
+  "usable": false
+}

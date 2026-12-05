@@ -1,0 +1,13 @@
+{
+  "id": "iron-sword",
+  "name": "Iron Sword",
+  "description": "A plain iron sword.",
+  "weight": 1,
+  "rarity": "common",
+  "fixed": false,
+  "equippable": true,
+  "slot": "weapon",
+  "attackBonus": 2,
+  "damage": "1d6",
+  "usable": false
+}

@@ -12,7 +12,7 @@ Canonical location: `.github/hooks/`. Per-agent symlinks (e.g. `.claude/hooks/`)
 |--------|-------|---------|----------|
 | `check-dco.sh` | `PreToolUse` | `Bash` | Blocks `git commit` without `Signed-off-by:` and rejects AI-attribution trailers (`Co-Authored-By: Claude\|Copilot\|ChatGPT`, "Generated with Claude Code", etc.) |
 | `block-dangerous.sh` | `PreToolUse` | `Bash` | Blocks `git push --force`, `git reset --hard`, `git commit --no-verify`, `git clean -f` (any `-f` bundle: `-f`, `-fd`, `-fx`, `-fdx`, …) / `--force`, `git restore .` / `git restore -- …`, `git checkout .` / `git checkout -- …`, `git branch -D` / `--delete --force`, `npm publish`, and `rm -rf` outside build directories |
-| `validate-world.sh` | `PostToolUse` | `Write\|Edit` | When a file under `packages/server/world/**` is touched, runs `vitest world-integrity.test.ts` and surfaces failures |
+| `validate-world.sh` | `PostToolUse` | `Write\|Edit` | When a file under `packages/server/world/**` or `packages/e2e/world/**` is touched, runs `vitest world-integrity.test.ts` and surfaces failures |
 
 Wired up for Claude Code via [`.claude/settings.json`](../../.claude/settings.json), which references the canonical `.github/hooks/*.sh` paths.
 

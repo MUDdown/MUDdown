@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse / Write|Edit hook: when a file under packages/server/world/**
-# is modified, run the world-integrity vitest suite so invariants from
+# or the e2e fixture world packages/e2e/world/** is modified, run the
+# world-integrity vitest suite (which checks both worlds) so invariants from
 # AGENTS.md (bidirectional exits, frontmatter ↔ container ID, item/npc
 # references) are enforced deterministically.
 #
@@ -38,8 +39,9 @@ fi
 repo_root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 
 # Anchor the path match to the resolved repo root so unrelated repos that
-# happen to contain a `packages/server/world/` substring don't trigger.
-if [[ "$file" != "$repo_root"/packages/server/world/* ]]; then
+# happen to contain a `packages/server/world/` or `packages/e2e/world/`
+# substring don't trigger.
+if [[ "$file" != "$repo_root"/packages/server/world/* && "$file" != "$repo_root"/packages/e2e/world/* ]]; then
   exit 0
 fi
 

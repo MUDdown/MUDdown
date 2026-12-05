@@ -1,0 +1,10 @@
+{
+  "id": "flint-axe",
+  "name": "Flint Axe",
+  "description": "A crude axe with a flint head.",
+  "weight": 1,
+  "rarity": "common",
+  "fixed": false,
+  "equippable": false,
+  "usable": false
+}
