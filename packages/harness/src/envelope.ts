@@ -34,7 +34,16 @@ export function validateEnvelope(raw: string): ServerMessage {
     throw new EnvelopeError("timestamp must be a parseable date string", raw);
   }
   if (typeof muddown !== "string") throw new EnvelopeError("muddown must be a string", raw);
-  if (meta !== undefined && !isRecord(meta)) throw new EnvelopeError("meta must be a plain object when present", raw);
+  if (meta !== undefined) {
+    if (!isRecord(meta)) throw new EnvelopeError("meta must be a plain object when present", raw);
+    if ("commandId" in meta && (typeof meta.commandId !== "string" || meta.commandId === "")) {
+      throw new EnvelopeError("meta.commandId must be a non-empty string when present", raw);
+    }
+    if ("commandDone" in meta && meta.commandDone !== true) {
+      throw new EnvelopeError("meta.commandDone must be true when present", raw);
+    }
+    if ("ready" in meta && meta.ready !== true) throw new EnvelopeError("meta.ready must be true when present", raw);
+  }
 
   if (muddown !== "") {
     let blockCount: number;
