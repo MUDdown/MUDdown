@@ -16,6 +16,10 @@ export interface TestServer {
   readonly wsUrl: string;
   readonly dbPath: string;
   readonly pid: number;
+  /** Current process's exit; after restart() the new process's. */
+  readonly exited: Promise<number | null>;
+  /** Last lines of the current process's stderr. */
+  stderrTail(lines?: number): string[];
   connect(options?: { as?: SeededCharacter; timeout?: number }): Promise<Session>;
   seedCharacter(input: SeedCharacterInput): SeededCharacter;
   expectError(pattern: RegExp): void;
@@ -53,6 +57,12 @@ class Harness implements TestServer {
   }
   get pid(): number {
     return this.proc.pid;
+  }
+  get exited(): Promise<number | null> {
+    return this.proc.exited;
+  }
+  stderrTail(lines = 10): string[] {
+    return this.proc.stderr.tail(lines);
   }
 
   private applyPatterns(): void {
