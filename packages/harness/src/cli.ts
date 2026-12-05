@@ -78,7 +78,16 @@ async function play(args: string[]): Promise<number> {
     const session = await connectSession(values.url);
     try {
       const outputs: string[] = [];
-      for (const text of positionals) outputs.push((await session.command(text)).text);
+      for (const [i, text] of positionals.entries()) {
+        const r = await session.command(text);
+        outputs.push(r.text);
+        const quitLast = i === positionals.length - 1 && /^(quit|exit)$/i.test(text.trim());
+        if (r.closed && !quitLast) {
+          console.log(outputs.join("\n\n"));
+          console.error(`Connection closed (code ${session.closeCode}) before "${text}" was acknowledged`);
+          return 1;
+        }
+      }
       console.log(outputs.join("\n\n"));
     } finally {
       await session.close();
@@ -92,6 +101,12 @@ async function play(args: string[]): Promise<number> {
 
 class UsageError extends Error {}
 
+function isParseArgsError(err: unknown): err is Error {
+  return (
+    err instanceof Error && "code" in err && typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS")
+  );
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [subcommand, ...rest] = argv;
   try {
@@ -99,7 +114,7 @@ export async function main(argv: string[]): Promise<number> {
     if (subcommand === "play") return await play(rest);
     throw new UsageError(subcommand ? `unknown subcommand "${subcommand}"` : "missing subcommand");
   } catch (err) {
-    if (err instanceof UsageError || (err instanceof TypeError && "code" in err)) {
+    if (err instanceof UsageError || isParseArgsError(err)) {
       console.error(`${err.message}\n${USAGE}`);
       return 2;
     }
@@ -115,7 +130,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (err) => {
-      console.error(err instanceof Error ? err.message : String(err));
+      console.error(err instanceof Error ? (err.stack ?? err.message) : String(err));
       process.exit(1);
     },
   );
