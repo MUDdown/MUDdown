@@ -27,10 +27,10 @@ The server must be built first; `turbo` does this through `dependsOn: ["^build"]
 | Helper | Use |
 |--------|-----|
 | `useFixtureServer()` | Top of the file. One server per file, sessions closed and stderr checked after each test. |
-| `ctx.server.connect({ as? })` | Open a session; a guest by default, or as a seeded character. Resolves after the `ready` envelope. |
+| `ctx.server.connect({ as? })` | Open a session; a guest by default, or as a seeded character (`as` needs `useFixtureServer({ auth: true })`). Resolves after the `ready` envelope. |
 | `session.command(text)` | Send and wait for the ack. Returns `{ envelopes, replies, text, closed }`. |
 | `session.waitFor(predicate)` | Wait for an envelope you did not ask for (another player's broadcast). |
-| `ctx.server.seedCharacter({ name, ... })` | Write a character straight into the database: name, class, room, inventory, equipped, hp, xp. |
+| `ctx.server.seedCharacter({ name, ... })` | Write a character straight into the database: name, class, room, inventory, equipped, hp, xp. Throws unless the server was started with `useFixtureServer({ auth: true })`. |
 | `ctx.server.expectError(/pattern/)` | Declare a stderr line the test is meant to provoke. Any undeclared stderr line fails the test. |
 
 Example, copied from `packages/e2e/protocol/items.test.ts`:
@@ -59,7 +59,7 @@ npx muddown-harness serve [--seed <n>] [--world <dir>] [--auth]
 npx muddown-harness play --url <wsUrl> "look" "go north"
 ```
 
-`serve` prints one JSON line (`httpUrl`, `wsUrl`, `dbPath`, `pid`, `mcpEnv`) and runs until SIGINT or SIGTERM. `play` sends each command in order and prints the replies. To let an agent play through `@muddown/mcp`, start the MCP server with the printed `mcpEnv` (`MUDDOWN_SERVER_URL`) in its environment. Both exit 2 on a harness error such as a missing server build; the message names the build command.
+`serve` prints one JSON line (`httpUrl`, `wsUrl`, `dbPath`, `pid`, `mcpEnv`) and runs until SIGINT or SIGTERM. `play` sends each command in order and prints the replies. To let an agent play through `@muddown/mcp`, start the MCP server with the printed `mcpEnv` (`MUDDOWN_SERVER_URL`) in its environment. Seeded or ticketed play needs `serve --auth`. Exit codes: `serve` returns 0 after a clean SIGINT/SIGTERM stop, 1 if the server exits unexpectedly or fails to stop, and 2 on a usage error or harness error such as a missing server build (the message names the build command). `play` returns 0 on success, 1 on a connect or command failure, and 2 only on a usage error (missing `--url` or commands).
 
 ## Rules
 
@@ -90,7 +90,7 @@ If a suite reveals wrong product behavior, do not fix it in the test change. Pin
 
 `town-square` must exist: the server hard-codes it as the guest start and respawn room.
 
-Extend the fixture world when a new mechanic needs an entity it lacks, following the `room-creation`, `item-creation` and `npc-creation` skills; `packages/server/tests/world-integrity.test.ts` checks it. Use the live world never, except in `live-world.test.ts`, which smoke-tests the shipped content.
+Extend the fixture world when a new mechanic needs an entity it lacks, following the `room-creation`, `item-creation` and `npc-creation` skills; `packages/server/tests/world-integrity.test.ts` checks it. Never use the live world, except in `live-world.test.ts`, which smoke-tests the shipped content.
 
 ## Common mistakes
 
