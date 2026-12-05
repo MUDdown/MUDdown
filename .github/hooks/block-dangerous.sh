@@ -89,12 +89,48 @@ ask_human() {
   esac
 }
 
+# The flag and path rules for the words that follow one `rm` ($1). Skips any
+# flag-like token (`-*`/`--*`) so all path arguments are inspected regardless
+# of flag layout. Calls block(), so never run it in a subshell or a pipeline.
+check_rm_args() {
+  local has_r=false has_f=false paths="" tok
+  for tok in $1; do
+    case "$tok" in
+      "") ;;
+      --recursive|--recursive=*|-R|-r) has_r=true ;;
+      --force|--force=*) has_f=true ;;
+      --*) ;; # other long-form flag, ignore
+      -*)
+        # short-flag bundle — inspect chars
+        case "$tok" in *[rR]*) has_r=true ;; esac
+        case "$tok" in *f*)    has_f=true ;; esac
+        ;;
+      *) paths="$paths $tok" ;;
+    esac
+  done
+  if [ "$has_r" = true ] && [ "$has_f" = true ]; then
+    for tok in $paths; do
+      case "$tok" in
+        /|/*|"~"|"~/"*|"${HOME:-/}"*)
+          block "rm -rf with absolute path: $tok" ;;
+        *..*)
+          block "rm -rf with parent traversal: $tok" ;;
+        node_modules|dist|.turbo|coverage|.astro|.expo|build|out|target|.next|.nuxt|.svelte-kit|tmp|.tmp|.cache|node_modules/*|dist/*|.turbo/*|coverage/*|.astro/*|.expo/*|build/*|out/*|target/*|.next/*|.nuxt/*|.svelte-kit/*|tmp/*|.tmp/*|.cache/*)
+          : ;; # safe build outputs
+        *)
+          # Anything else under the workspace is also blocked — too risky.
+          block "rm -rf outside build directories: $tok" ;;
+      esac
+    done
+  fi
+}
+
 # Every check, run on one copy of the command. block() exits the hook at once
 # and ask_human() only records its reason, so call this directly, never in a
 # subshell or a pipeline.
 check_copy() {
   local cmd="$1"
-  local args has_r has_f paths tok
+  local args pieces piece found rest word
   # git push --force / --force-with-lease / -f (also when bundled, e.g. -fu/-uf)
   # and force-push refspec ("+ref:ref"). Only inspect when the command actually
   # contains a `git push` invocation.
@@ -181,43 +217,30 @@ check_copy() {
   # build/output directories. Handles separated (`rm -r -f`) and long-form
   # (`rm --recursive --force`) flags as well as the contiguous `rm -rf` form.
   if grep -qE '(^|[[:space:]])rm[[:space:]]' <<< "$cmd"; then
-    # Strip everything up to and including the first `rm` token, then iterate
-    # whitespace-separated tokens — skipping any flag-like token (`-*`/`--*`)
-    # so all path arguments are inspected regardless of flag layout.
+    # Strip everything up to and including the last `rm` token on each line
+    # (the greedy `.*`), and judge what follows.
     args="$(printf '%s' "$cmd" | sed -E 's/^(.*[[:space:]])?rm[[:space:]]+//')"
-    has_r=false
-    has_f=false
-    paths=""
-    for tok in $args; do
-      case "$tok" in
-        "") ;;
-        --recursive|--recursive=*|-R|-r) has_r=true ;;
-        --force|--force=*) has_f=true ;;
-        --*) ;; # other long-form flag, ignore
-        -*)
-          # short-flag bundle — inspect chars
-          case "$tok" in *[rR]*) has_r=true ;; esac
-          case "$tok" in *f*)    has_f=true ;; esac
-          ;;
-        *) paths="$paths $tok" ;;
-      esac
-    done
-    if [ "$has_r" = true ] && [ "$has_f" = true ]; then
-      for tok in $paths; do
-        case "$tok" in
-          /|/*|"~"|"~/"*|"${HOME:-/}"*)
-            block "rm -rf with absolute path: $tok" ;;
-          *..*)
-            block "rm -rf with parent traversal: $tok" ;;
-          node_modules|dist|.turbo|coverage|.astro|.expo|build|out|target|.next|.nuxt|.svelte-kit|tmp|.tmp|.cache|node_modules/*|dist/*|.turbo/*|coverage/*|.astro/*|.expo/*|build/*|out/*|target/*|.next/*|.nuxt/*|.svelte-kit/*|tmp/*|.tmp/*|.cache/*)
-            : ;; # safe build outputs
-          *)
-            # Anything else under the workspace is also blocked — too risky.
-            block "rm -rf outside build directories: $tok" ;;
-        esac
-      done
-    fi
+    check_rm_args "$args"
   fi
+  # The check above judges only the last `rm` on each line, and a quoted `;`
+  # can hide an earlier one from it. So also split into pieces at every
+  # newline, `;`, `&` and `|`, and judge the words after the first word of
+  # each piece that is exactly `rm`.
+  pieces="$(printf '%s' "$cmd" | tr ';&|' '\n\n\n')"
+  while IFS= read -r piece; do
+    found=false
+    rest=""
+    for word in $piece; do
+      if [ "$found" = true ]; then
+        rest="$rest $word"
+      elif [ "$word" = rm ]; then
+        found=true
+      fi
+    done
+    if [ "$found" = true ]; then
+      check_rm_args "$rest"
+    fi
+  done <<< "$pieces"
 }
 
 check_copy "$cmd"

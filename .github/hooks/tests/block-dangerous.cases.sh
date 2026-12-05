@@ -87,10 +87,10 @@ section "rm -rf"
 expect_dangerous allow auto 'rm -rf dist && rm -rf node_modules'
 expect_dangerous allow auto 'rm -rf dist; rm x'
 expect_dangerous allow auto 'rm  -rf  dist'
-expect_dangerous allow auto 'rm -rf src && rm -rf dist' # main: allow; task 3 makes it block
-expect_dangerous allow auto 'rm -rf ~/foo; rm x' # main: allow; task 3 makes it block
-expect_dangerous allow auto 'rm -rf / && echo rm x' # main: allow; task 3 makes it block
-expect_dangerous allow auto 'foo;rm -rf /' # main: allow; task 3 makes it block
+expect_dangerous block auto 'rm -rf src && rm -rf dist' 'rm -rf' # was allowed on main: only the last rm on a line was inspected
+expect_dangerous block auto 'rm -rf ~/foo; rm x' 'rm -rf' # was allowed on main: only the last rm on a line was inspected
+expect_dangerous block auto 'rm -rf / && echo rm x' 'rm -rf' # was allowed on main: only the last rm on a line was inspected
+expect_dangerous block auto 'foo;rm -rf /' 'rm -rf with absolute path' # was allowed on main: rm after ; was not seen as a word
 expect_dangerous block auto 'rm "a;b" -rf src' 'rm -rf'
 expect_dangerous block auto $'rm \\\n-rf src' 'rm -rf'
 expect_dangerous block auto $'rm -rf ~/foo \\\n&& rm x' 'rm -rf'
