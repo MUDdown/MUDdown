@@ -671,7 +671,7 @@ Design: [docs/superpowers/specs/2026-12-05-test-harness-design.md](docs/superpow
 - [x] Server seams (ack, ready marker, seed, world dir, ephemeral port)
 - [x] Harness (`packages/harness`)
 - [x] Protocol suite (`packages/e2e`)
-- [ ] Browser suite
+- [x] Browser suite
 
 ### Phase 2 — Agent harness (planner / generator / evaluator)
 

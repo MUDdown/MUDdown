@@ -53,6 +53,21 @@ it("a fixed item cannot be taken", async () => {
 
 Each test connects its own session and leaves shared state as it found it.
 
+## Browser tests
+
+Playwright specs in `packages/e2e/browser/` drive the built website's `/play` page in Chromium against a private server.
+
+```bash
+npx turbo run test:browser                                  # builds the website, then runs the specs
+cd packages/e2e && npx playwright install chromium          # once per machine
+```
+
+- `useBrowserServer({ worldDir, auth? })` at the top of a spec file starts one server per file (`ctx.server.seedCharacter` works with `auth: true`). Import `test` and `expect` from `browser/fixtures.js`, not from `@playwright/test`.
+- The `page` fixture fails the test on any page error, `console.error`, HTTP status >= 400 or failed request. Declare an expected one with `expectPageError(/pattern/)`.
+- The only built-in exemption is the guest-detection `401` on `/auth/me`.
+- A guest must click "Play as Guest" and wait for the room block before typing. A seeded character with a session cookie skips the picker.
+- No `waitForTimeout`, no retries.
+
 ## Playing by hand
 
 ```bash
