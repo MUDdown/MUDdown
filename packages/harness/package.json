@@ -1,0 +1,42 @@
+{
+  "name": "@muddown/harness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "End-to-end test harness for the MUDdown game server",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "muddown-harness": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./vitest": {
+      "types": "./dist/vitest.d.ts",
+      "import": "./dist/vitest.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@muddown/parser": "*",
+    "@muddown/server": "*",
+    "@muddown/shared": "*",
+    "ws": "^8.17.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "license": "MIT"
+}
