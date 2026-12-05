@@ -74,12 +74,14 @@ PR titles, descriptions, and commit messages must read as if authored by the hum
 
 The DCO `Signed-off-by:` line is the only required trailer and must reflect the human contributor. Legitimate prose references to AI tooling as a *subject* (e.g. documenting the agent-skills system, naming the `.claude/` symlink directory) are fine — the rule targets authorship attribution, not topical mentions.
 
-### Review before the first push
+PRs come from the contributor's fork. The exception is a stacked PR: GitHub stacks can't span forks, so stack branches are pushed to `origin` (see the `stacked-prs` skill).
+
+### Review before and after opening a PR
 
 Every new PR gets two review passes, each layer of a stack included:
 
 1. **Before the branch is first pushed:** run `/pr-review-toolkit:review-pr` on the local branch and address what it finds.
-2. **Right after the PR is opened:** run `/code-review:code-review <PR>`. It reads the PR from GitHub and skips drafts, so open the PR as ready for review, or mark it ready before running it. Pass `--comment` only when the PR author asks for findings to be posted.
+2. **Right after the PR is opened:** run `/code-review:code-review <PR>`. It reads the PR from GitHub and skips drafts, so open the PR as ready for review (for a stack, `gh stack submit --auto --open`), or mark it ready before running it. Pass `--comment` only when the PR author asks for findings to be posted.
 
 ## Build & Test Commands
 
@@ -113,7 +115,7 @@ The web client applies these roles in `apps/website/src/pages/play.astro`. Do no
 Tool-use hooks under [`.github/hooks/`](.github/hooks/) (with symlinks at `.claude/hooks/` for Claude Code) enforce several rules from this file deterministically:
 
 - `check-dco.sh` (PreToolUse / Bash) — blocks `git commit` without `Signed-off-by:` and rejects forbidden AI-attribution trailers
-- `block-dangerous.sh` (PreToolUse / Bash) — blocks `git push --force`, `git reset --hard`, `git commit --no-verify`, `git clean -f` (any `-f` bundle: `-f`, `-fd`, `-fx`, `-fdx`, …), `git restore .` / `git checkout .` / `git checkout -- …`, `git branch -D`, `npm publish`, and unsafe `rm -rf`
+- `block-dangerous.sh` (PreToolUse / Bash) — blocks `git push --force`, `git reset --hard`, `git commit --no-verify`, `git clean -f` (any `-f` bundle: `-f`, `-fd`, `-fx`, `-fdx`, …), `git restore .` / `git checkout .` / `git checkout -- …`, `git branch -D`, `npm publish`, and unsafe `rm -rf`. It does not see `gh stack push` / `sync` / `submit`, which force-push after a rebase — ask before running them (see the `stacked-prs` skill)
 - `validate-world.sh` (PostToolUse / Write|Edit) — runs `vitest world-integrity.test.ts` after any edit under `packages/server/world/**` or `packages/e2e/world/**`
 
 Wired up via [`.claude/settings.json`](.claude/settings.json). See [`.github/hooks/README.md`](.github/hooks/README.md) for adding hooks. These are *agent* hooks; the *game-engine* hooks in [`packages/server/src/hooks.ts`](packages/server/src/hooks.ts) are unrelated.
