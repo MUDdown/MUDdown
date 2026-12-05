@@ -639,7 +639,6 @@ Deterministic enforcement of rules currently stated in [AGENTS.md](AGENTS.md).
 - [x] `validate-world.sh` (PostToolUse / Write|Edit) — when a file under `packages/server/world/**` is modified, run the world-integrity vitest suite and surface failures
 - [x] All three hooks fail-closed on malformed JSON (jq parse failure → exit 2 / 1 instead of silent pass-through), with `set -uo pipefail` and a non-greedy sed fallback when jq is unavailable
 - [ ] *(future)* PostToolUse `tsc --noEmit` on the touched workspace
-- [ ] *(future)* Stop hook — remind to update test count on `apps/website/src/pages/features.astro` if vitest counts changed
 
 ### Layer 4 — Specialized Subagents (delegation)
 

@@ -167,7 +167,7 @@ When a milestone feature lands, ask: does it introduce a repeatable pattern (new
 
 ### Maintaining the Features Page
 
-When a user-facing feature ships, add it to `apps/website/src/pages/features.astro`. After adding or removing tests, update the total test count in the "Comprehensive test suite" entry. Internal refactors and test-only changes do not belong on the features page.
+When a user-facing feature ships, add it to `apps/website/src/pages/features.astro`. Internal refactors and test-only changes do not belong on the features page.
 
 ### Maintaining the Licenses Page
 
