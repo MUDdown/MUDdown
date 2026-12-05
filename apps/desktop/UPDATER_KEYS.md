@@ -95,11 +95,21 @@ Apple notarization is required for distributing macOS apps outside the App Store
 1. Open **Xcode → Settings → Accounts** → select your team → **Manage Certificates**.
 2. Click **+** → **Developer ID Application**.
 3. Export the certificate as a `.p12` file from **Keychain Access** (search for "Developer ID Application", right-click → Export). Name it something like `MUDdown.p12`.
-4. Base64-encode it for the GitHub Actions secret (replace the filename with your actual export path):
+4. Re-encrypt it with 3DES and a SHA-1 MAC. Keychain Access exports RC2-40, which the CI runner's OpenSSL rejects, and macOS `security import` rejects OpenSSL's newer AES default, so 3DES/SHA-1 is the format both accept. macOS's built-in `/usr/bin/openssl` (LibreSSL) reads the RC2 export directly, and the unencrypted key only passes through pipes:
    ```bash
-   base64 MUDdown.p12 | pbcopy
+   IFS= read -rs P12_PASSWORD && export P12_PASSWORD   # the export password
+   /usr/bin/openssl pkcs12 -export -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 \
+     -passout env:P12_PASSWORD -out MUDdown-ci.p12 \
+     -inkey <(/usr/bin/openssl pkcs12 -in MUDdown.p12 -passin env:P12_PASSWORD -nocerts -nodes) \
+     -in <(/usr/bin/openssl pkcs12 -in MUDdown.p12 -passin env:P12_PASSWORD -nokeys)
+   unset P12_PASSWORD
    ```
-5. Paste into the `APPLE_CERTIFICATE` secret.
+   `scripts/setup-apple-signing.sh` already writes this format, so skip this step if you used it.
+5. Base64-encode it for the GitHub Actions secret:
+   ```bash
+   base64 -i MUDdown-ci.p12 | pbcopy
+   ```
+6. Paste into the `APPLE_CERTIFICATE` secret, and the export password into `APPLE_CERTIFICATE_PASSWORD`.
 
 ### Creating an App-Specific Password
 

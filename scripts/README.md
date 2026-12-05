@@ -108,7 +108,8 @@ What it automates:
   `.cer` into `$WORK_DIR` (see "Manual portal flow" below) and the
   script skips the API call entirely.
 - Bundles the issued certificate + private key into a password-protected
-  `.p12` (using `openssl pkcs12 -legacy` for Sequoia/Sonoma compatibility)
+  `.p12` (3DES with a SHA-1 MAC, the only format both CI's OpenSSL and
+  macOS `security import` accept)
 - Self-tests the `.p12` by extracting the cert and key moduli and
   confirming they match — catches packaging bugs before secrets are pushed
 - After confirmation, pushes six secrets to `$GH_REPO` via `gh secret set`:
@@ -151,17 +152,16 @@ What still requires the Apple portals (one-time human steps):
 
 ### Prerequisites
 
-- macOS (the script uses `openssl pkcs12 -legacy` and Xcode CLI tooling)
-- **OpenSSL 3.x first on `$PATH`.** macOS ships LibreSSL at
-  `/usr/bin/openssl`, which does *not* support `pkcs12 -legacy` (needed
-  for Sequoia/Sonoma Keychain compatibility). Install OpenSSL 3 via
-  Homebrew and put it ahead of `/usr/bin`:
+- macOS (the script uses Xcode CLI tooling)
+- **OpenSSL 3 or newer first on `$PATH`.** macOS ships LibreSSL at
+  `/usr/bin/openssl`, which the script isn't tested against. Install
+  OpenSSL via Homebrew and put it ahead of `/usr/bin`:
   ```
-  brew install openssl@3
-  export PATH="$(brew --prefix openssl@3)/bin:$PATH"
+  brew install openssl
+  export PATH="$(brew --prefix openssl)/bin:$PATH"
   ```
   The script preflights this and aborts with instructions if the
-  detected `openssl` lacks `-legacy` support.
+  detected `openssl` is older than 3.
 - `curl`, `jq`, `python3`, `gh` on `$PATH`
 - The Python `cryptography` package (`python3 -m pip install --user
   cryptography`) — required for ES256 signing
