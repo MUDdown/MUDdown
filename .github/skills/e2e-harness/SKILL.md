@@ -20,7 +20,7 @@ npx turbo run test:e2e                                      # all suites
 cd packages/e2e && npx vitest run protocol/items.test.ts    # one file
 ```
 
-The server must be built first; `turbo` does this through `dependsOn: ["^build"]`. When running vitest by hand, run `npx turbo run build --filter=@muddown/server...` first.
+The server must be built first; `turbo` does this through `dependsOn: ["^build"]`. When running vitest by hand, run `npx turbo run build --filter=@muddown/harness...` first.
 
 ## Writing a test
 
@@ -32,6 +32,7 @@ The server must be built first; `turbo` does this through `dependsOn: ["^build"]
 | `session.waitFor(predicate)` | Wait for an envelope you did not ask for (another player's broadcast). |
 | `ctx.server.seedCharacter({ name, ... })` | Write a character straight into the database: name, class, room, inventory, equipped, hp, xp. Throws unless the server was started with `useFixtureServer({ auth: true })`. |
 | `ctx.server.expectError(/pattern/)` | Declare a stderr line the test is meant to provoke. Any undeclared stderr line fails the test. |
+| `startServer({ worldDir: FIXTURE_WORLD })` | From `@muddown/harness` (`FIXTURE_WORLD` from `./helpers.js`). A pristine server of the test's own, for a test that changes world state. Stop it in `finally`, as `recipes.test.ts` and `combat.test.ts` do. |
 
 Example, copied from `packages/e2e/protocol/items.test.ts`:
 
@@ -59,7 +60,7 @@ npx muddown-harness serve [--seed <n>] [--world <dir>] [--auth]
 npx muddown-harness play --url <wsUrl> "look" "go north"
 ```
 
-`serve` prints one JSON line (`httpUrl`, `wsUrl`, `dbPath`, `pid`, `mcpEnv`) and runs until SIGINT or SIGTERM. `play` sends each command in order and prints the replies. To let an agent play through `@muddown/mcp`, start the MCP server with the printed `mcpEnv` (`MUDDOWN_SERVER_URL`) in its environment. Seeded or ticketed play needs `serve --auth`. Exit codes: `serve` returns 0 after a clean SIGINT/SIGTERM stop, 1 if the server exits unexpectedly or fails to stop, and 2 on a usage error or harness error such as a missing server build (the message names the build command). `play` returns 0 on success, 1 on a connect or command failure, and 2 only on a usage error (missing `--url` or commands).
+`serve` prints one JSON line (`httpUrl`, `wsUrl`, `dbPath`, `pid`, `mcpEnv`) and runs until SIGINT or SIGTERM. `play` sends each command in order and prints the replies. To let an agent play through `@muddown/mcp`, start the MCP server with the printed `mcpEnv` (`MUDDOWN_SERVER_URL`) in its environment. `--auth` configures a placeholder GitHub OAuth provider so the server serves its `/auth/*` routes (`/auth/ws-ticket` among them) like an auth-enabled deployment; the placeholder cannot complete a real login. The CLI cannot seed a character or print a session token, and `play` always connects as a guest. For seeded or ticketed play, use `startServer({ auth: true })` and `seedCharacter` in code. Exit codes: `serve` returns 0 after a clean SIGINT/SIGTERM stop, 1 if the server exits unexpectedly or fails to stop, and 2 on a usage error or harness error such as a missing server build (the message names the build command). `play` returns 0 on success, 1 on a connect or command failure, and 2 only on a usage error (missing `--url` or commands).
 
 ## Rules
 
@@ -97,7 +98,7 @@ Extend the fixture world when a new mechanic needs an entity it lacks, following
 | Mistake | Fix |
 |---------|-----|
 | Awaiting another player's broadcast with `command` | `command` returns at its own ack. Start `waitFor` before the action that triggers the broadcast, then await it. |
-| Asserting on a guest name | Guest names are random per connection. Seed a character and connect `as` it. |
+| Asserting on a guest name from the shared server | The harness seeds every server (`seed` defaults to 1), so guest names are deterministic but depend on connection order: a test added above yours changes the name. To pin a name, give the test its own server (`startServer({ worldDir: FIXTURE_WORLD, seed: 1 })`, stopped in `finally`), or seed a character and connect `as` it. |
 | More than 5 ticket connects per character per minute | `/auth/ws-ticket` allows 5 per account per 60 s (`TICKET_RATE_LIMIT` in `packages/server/src/auth.ts`); a seeded character is its own account. Reuse a session instead of reconnecting. |
 | Adding a sleep to make a test pass | Wait on a condition: `command` for your own reply, `waitFor` for anything else. |
 | Ignoring an unexpected stderr line | It is a finding. Fix the cause; use `expectError` only when the test provokes the error on purpose. |

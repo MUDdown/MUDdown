@@ -1,5 +1,6 @@
+import { startServer } from "@muddown/harness";
 import { expect, it } from "vitest";
-import { useFixtureServer } from "./helpers.js";
+import { FIXTURE_WORLD, useFixtureServer } from "./helpers.js";
 
 const ctx = useFixtureServer();
 
@@ -27,7 +28,13 @@ it("acknowledges a command with its id", async () => {
   expect(typeof ack?.meta?.commandId).toBe("string");
 });
 
+// Guest names come from the seeded random stream in connection order, so this test gets its own server.
 it("gives a guest a deterministic name under a fixed seed", async () => {
-  const s = await ctx.server.connect();
-  expect(s.messages[0].muddown).toContain("**Welcome to Northkeep**, Adventurer-9829!");
+  const server = await startServer({ worldDir: FIXTURE_WORLD, seed: 1 });
+  try {
+    const s = await server.connect();
+    expect(s.messages[0].muddown).toContain("**Welcome to Northkeep**, Adventurer-6643!");
+  } finally {
+    await server.stop();
+  }
 });
