@@ -19,6 +19,7 @@ export class StderrWatch {
       if (line.trim() === "") continue;
       this.seen.push(line);
       if (!this.booted) this.bootLines.push(line);
+      else if (EXEMPT_BOOT_LINES.has(line)) continue;
       else if (!this.patterns.some((p) => p.test(line))) this.pending.push(line);
     }
   }

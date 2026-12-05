@@ -22,11 +22,11 @@ describe("StderrWatch", () => {
     expect(w.unexpectedBootLines()).toEqual(["Fatal: x"]);
   });
 
-  it("does not exempt the notice after boot", () => {
+  it("ignores the exempt no-OAuth notices when they arrive after boot", () => {
     const w = new StderrWatch();
     w.endBoot();
-    w.push(`${NOTICE_1}\n`);
-    expect(w.takeUnexpected()).toHaveLength(1);
+    w.push(`${NOTICE_1}\n${NOTICE_2}\nboom\n`);
+    expect(w.takeUnexpected()).toEqual(["boom"]);
   });
 
   it("removes lines matching a declared pattern", () => {
