@@ -19,22 +19,17 @@ it("/stats returns the fixture world's counts", async () => {
   expect(res.status).toBe(200);
   const body: Record<string, unknown> = await res.json();
 
-  // players and uptime vary run to run; pin their presence and type, not their values.
+  // players is 0 only because this test runs before any other in the file opens a session.
+  // uptime varies run to run; pin its presence and type, not its value.
   expect(Object.keys(body).sort()).toEqual(
     ["areas", "classes", "helpfiles", "levels", "mobiles", "objects", "players", "rooms", "uptime"],
   );
   expect(typeof body.players).toBe("number");
   expect(typeof body.uptime).toBe("number");
-  const { players: _players, uptime: _uptime, ...stable } = body;
-  expect(stable).toEqual({
-    areas: 1,
-    classes: 4,
-    helpfiles: 19,
-    levels: 0,
-    mobiles: 2,
-    objects: 6,
-    rooms: 4,
-  });
+  expect(body).toMatchObject({ areas: 1, levels: 0, mobiles: 2, objects: 6, rooms: 4 });
+  // helpfiles and classes come from server code, not the fixture world.
+  expect(body.helpfiles).toBeGreaterThan(0);
+  expect(body.classes).toBeGreaterThan(0);
 });
 
 it("an unknown path is a 404", async () => {
