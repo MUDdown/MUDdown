@@ -63,7 +63,7 @@ cd packages/e2e && npx playwright install chromium          # once per machine
 ```
 
 - `useBrowserServer({ worldDir, auth? })` at the top of a spec file starts one server per file (`ctx.server.seedCharacter` works with `auth: true`). Import `test` and `expect` from `browser/fixtures.js`, not from `@playwright/test`.
-- The `page` fixture fails the test on any page error, `console.error`, HTTP status >= 400 or failed request. Declare an expected one with `expectPageError(/pattern/)`.
+- The `page` fixture stubs Google Fonts and fails the test on any page error, `console.error`, HTTP status >= 400 or failed request. After the test it closes the page, then fails on any server problem.
 - The only built-in exemption is the guest-detection `401` on `/auth/me`.
 - A guest must click "Play as Guest" and wait for the room block before typing. A seeded character with a session cookie skips the picker.
 - No `waitForTimeout`, no retries.

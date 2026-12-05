@@ -5,6 +5,7 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   fullyParallel: false,
   retries: 0,
+  forbidOnly: !!process.env.CI,
   use: { trace: "retain-on-failure" },
   globalSetup: "./browser/global-setup.ts",
 });

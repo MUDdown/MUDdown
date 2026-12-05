@@ -19,8 +19,9 @@ test("a guest reaches the starting room", async ({ page }) => {
 test("clicking an exit link moves the player", async ({ page }) => {
   await playAsGuest(page);
   const output = page.getByRole("log");
-  await expect(output.getByRole("link", { name: "North" })).toBeVisible();
-  await output.getByRole("link", { name: "North" }).last().click();
+  const north = output.getByRole("link", { name: "North", exact: true });
+  await expect(north).toBeVisible();
+  await north.click();
   await expect(output.getByRole("heading", { name: "Armory" })).toBeVisible();
 });
 
@@ -60,8 +61,9 @@ test("the inventory panel updates after taking an item", async ({ page }) => {
 test("the page never contacts port 3300", async ({ page }) => {
   const urls: string[] = [];
   page.on("request", (req) => urls.push(req.url()));
+  page.on("websocket", (ws) => urls.push(ws.url()));
   await playAsGuest(page);
   await expect(page.locator("#game-output")).toContainText("Welcome to Northkeep");
   expect(urls.length).toBeGreaterThan(0);
-  expect(urls.filter((u) => u.includes(":3300"))).toEqual([]);
+  expect(urls.filter((u) => new URL(u).port === "3300")).toEqual([]);
 });
