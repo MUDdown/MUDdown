@@ -123,12 +123,15 @@ jobs:
             echo "==> Verifying post-quantum key exchange..."
             # The client offers only X25519MLKEM768, so the handshake fails
             # unless the server supports the hybrid post-quantum group.
+            # stderr is kept so a failure shows openssl's own error, e.g. an
+            # openssl older than 3.5 that doesn't know the group.
             for PORT in 443 2323; do
-              KEX_OUT=$(echo | timeout 10 openssl s_client -connect "127.0.0.1:$PORT" -servername muddown.com -groups X25519MLKEM768 2>/dev/null || true)
+              KEX_OUT=$(echo | timeout 10 openssl s_client -connect "127.0.0.1:$PORT" -servername muddown.com -groups X25519MLKEM768 2>&1 || true)
               if grep -q "Negotiated TLS1.3 group: X25519MLKEM768" <<< "$KEX_OUT"; then
                 echo "✓ port $PORT negotiates X25519MLKEM768"
               else
-                echo "✗ port $PORT did not negotiate X25519MLKEM768"
+                echo "✗ port $PORT did not negotiate X25519MLKEM768 (client: $(openssl version))"
+                tail -n 5 <<< "$KEX_OUT"
                 exit 1
               fi
             done

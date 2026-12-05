@@ -332,10 +332,10 @@ describe("TLS_KEY_EXCHANGE_GROUPS", () => {
   // OpenSSL group names differ between nginx's config and Node's ecdhCurve.
   const NGINX_TO_NODE: Record<string, string> = { prime256v1: "P-256", secp384r1: "P-384" };
 
-  it("prefers the hybrid post-quantum group and keeps a classical fallback", () => {
-    const groups = TLS_KEY_EXCHANGE_GROUPS.split(":");
-    expect(groups[0]).toBe("X25519MLKEM768");
-    expect(groups).toContain("X25519");
+  it("puts the hybrid post-quantum group in its own first tuple, with classical fallbacks", () => {
+    const [hybrid, classical] = TLS_KEY_EXCHANGE_GROUPS.split("/");
+    expect(hybrid).toBe("X25519MLKEM768");
+    expect(classical.split(":")).toContain("X25519");
   });
 
   it("is accepted by this Node's OpenSSL", () => {
@@ -344,7 +344,7 @@ describe("TLS_KEY_EXCHANGE_GROUPS", () => {
 
   it("matches the nginx key exchange config", () => {
     const conf = readFileSync(new URL("../../../deploy/nginx/tls-key-exchange.conf", import.meta.url), "utf8");
-    const nginxGroups = conf.match(/^ssl_ecdh_curve\s+([^;]+);/m)?.[1].split(":") ?? [];
-    expect(nginxGroups.map((g) => NGINX_TO_NODE[g] ?? g).join(":")).toBe(TLS_KEY_EXCHANGE_GROUPS);
+    const nginxGroups = conf.match(/^ssl_ecdh_curve\s+([^;]+);/m)?.[1] ?? "";
+    expect(nginxGroups.replace(/[^:/]+/g, (g) => NGINX_TO_NODE[g] ?? g)).toBe(TLS_KEY_EXCHANGE_GROUPS);
   });
 });
