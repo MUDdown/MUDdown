@@ -18,8 +18,10 @@ const CONTENT_TYPES: Record<string, string> = {
 async function isFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile();
-  } catch {
-    return false;
+  } catch (err) {
+    const code = err instanceof Error && "code" in err ? err.code : undefined;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw err;
   }
 }
 
@@ -62,7 +64,9 @@ export async function startStaticSite(dir: string): Promise<{ origin: string; st
         "Content-Length": body.length,
       });
       res.end(req.method === "HEAD" ? undefined : body);
-    })().catch(() => {
+    })().catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`static-site: ${req.method} ${req.url}: ${message}\n`);
       if (!res.headersSent) res.writeHead(500);
       res.end();
     });
@@ -70,7 +74,10 @@ export async function startStaticSite(dir: string): Promise<{ origin: string; st
 
   await new Promise<void>((ready, fail) => {
     server.once("error", fail);
-    server.listen(0, "localhost", ready);
+    server.listen(0, "localhost", () => {
+      server.off("error", fail);
+      ready();
+    });
   });
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("static site did not bind a TCP port");
