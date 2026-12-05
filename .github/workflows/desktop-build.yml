@@ -385,12 +385,19 @@ jobs:
           # which uses an independent PKCS12 implementation. If openssl
           # accepts the password but `security import` rejects it,
           # we're hitting a security(1) bug rather than bad inputs.
-          if openssl pkcs12 -in "$CERT_PATH" \
+          #
+          # `-info` reports the .p12's MAC and encryption algorithms, and
+          # openssl's errors name the failing algorithm. With -nokeys and
+          # -nocerts, no key or certificate material is printed.
+          echo "openssl:         $(command -v openssl) ($(openssl version))"
+          if P12_INFO="$(openssl pkcs12 -in "$CERT_PATH" \
               -passin "pass:$APPLE_CERTIFICATE_PASSWORD" \
-              -nokeys -noout 2>/dev/null; then
+              -info -nokeys -nocerts -noout 2>&1)"; then
+            echo "$P12_INFO"
             echo "✓ openssl accepts the .p12 password"
           else
-            echo "✗ openssl rejects the .p12 password — secret is corrupted"
+            echo "$P12_INFO"
+            echo "✗ openssl could not read the .p12 (see output above)"
             exit 1
           fi
 
