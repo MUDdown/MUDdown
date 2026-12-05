@@ -11,7 +11,7 @@ Canonical location: `.github/hooks/`. Per-agent symlinks (e.g. `.claude/hooks/`)
 | Script | Event | Matcher | Behavior |
 |--------|-------|---------|----------|
 | `check-dco.sh` | `PreToolUse` | `Bash` | Blocks `git commit` without `Signed-off-by:` and rejects AI-attribution trailers (`Co-Authored-By: Claude\|Copilot\|ChatGPT`, "Generated with Claude Code", etc.) |
-| `block-dangerous.sh` | `PreToolUse` | `Bash` | Blocks `git push --force`, `git reset --hard`, `git commit --no-verify`, `git clean -f` (any `-f` bundle: `-f`, `-fd`, `-fx`, `-fdx`, …) / `--force`, `git restore .` / `git restore -- …`, `git checkout .` / `git checkout -- …`, `git branch -D` / `--delete --force`, `npm publish`, and `rm -rf` outside build directories |
+| `block-dangerous.sh` | `PreToolUse` | `Bash` | Blocks `git push --force`, `git reset --hard`, `git commit --no-verify`, `git clean -f` (any `-f` bundle: `-f`, `-fd`, `-fx`, `-fdx`, …) / `--force`, `git restore .` / `git restore -- …`, `git checkout .` / `git checkout -- …`, `npm publish`, and `rm -rf` outside build directories. Returns `ask` for a branch force-delete (`git branch -D`, `-df`, `-d -f`, `--delete --force`, …), which routes it to Claude Code's permission prompt (the human, in an interactive session); default and auto modes only, any other mode blocks |
 | `validate-world.sh` | `PostToolUse` | `Write\|Edit` | When a file under `packages/server/world/**` or `packages/e2e/world/**` is touched, runs `vitest world-integrity.test.ts` and surfaces failures |
 
 Wired up for Claude Code via [`.claude/settings.json`](../../.claude/settings.json), which references the canonical `.github/hooks/*.sh` paths.
@@ -23,6 +23,7 @@ Wired up for Claude Code via [`.claude/settings.json`](../../.claude/settings.js
 - JSON parsing prefers `jq`. `check-dco.sh` and `block-dangerous.sh` fall back to a best-effort `sed` extractor when `jq` is unavailable. `validate-world.sh` falls back to `python3` first (almost always present on macOS/Linux) and then to `sed` as a last resort.
 - All three hooks **fail closed** on malformed JSON: a `jq` parse error exits `2` (PreToolUse) or `1` (PostToolUse) with an `ERROR` line on stderr rather than passing through with an empty payload.
 - Exit `0` to allow, exit `2` with stderr to **block** the tool call (Claude Code surfaces stderr to the agent).
+- To have the human approve a call instead, exit `0` with `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"..."}}` on stdout. Emit it only after every block check has run, and only when `permission_mode` is `default` or `auto`, the modes where Claude Code documents that `ask` prompts; otherwise block.
 - `exit 1` is "informational failure" — the call already happened (PostToolUse), the agent just sees the message.
 - Scripts must be executable (`chmod +x`).
 
