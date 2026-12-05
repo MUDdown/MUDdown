@@ -15,7 +15,7 @@ import {
   sanitizeRoomDescription, buildNarrativeImpression,
   buildTalkFillerMessages, buildStatsPayload,
   getClientIp, canAcceptFeedConnection,
-  findDisplacedSessions, displaceSession, resolvePort,
+  findDisplacedSessions, displaceSession, resolvePort, parseSeed, seedRandom, random,
 } from "./helpers.js";
 import { SqliteDatabase } from "./db/index.js";
 import type { GameDatabase } from "./db/types.js";
@@ -96,6 +96,15 @@ function envIntNonNeg(key: string, fallback: number): number {
 const RATE_LIMIT_BURST  = envInt("RATE_LIMIT_BURST", 20);
 const RATE_LIMIT_REFILL = envInt("RATE_LIMIT_REFILL", 5);
 console.log(`[rate-limit] burst=${RATE_LIMIT_BURST} refill=${RATE_LIMIT_REFILL}/s`);
+
+const rawSeed = process.env.MUDDOWN_SEED;
+const SEED = parseSeed(rawSeed);
+if (SEED !== undefined) {
+  seedRandom(SEED);
+  console.log(`[seed] deterministic random seed=${SEED}`);
+} else if (rawSeed !== undefined && rawSeed !== "") {
+  console.warn(`[env] invalid MUDDOWN_SEED=${rawSeed} (must be an integer 0..4294967295), running unseeded`);
+}
 
 // Public `/feed` endpoint tunables. The endpoint is unauthenticated by design
 // (only emits `scope="world"` envelopes) so caps prevent trivial socket
@@ -514,7 +523,7 @@ wss.on("connection", (ws, req: IncomingMessage) => {
       }
     : {
         id: randomUUID(),
-        name: `Adventurer-${Math.floor(Math.random() * 9000) + 1000}`,
+        name: `Adventurer-${Math.floor(random() * 9000) + 1000}`,
         currentRoom: RESPAWN_ROOM,
         ws,
         inventory: [],
@@ -1070,7 +1079,7 @@ async function handleHint(ws: WebSocket, session: PlayerSession): Promise<void> 
   }
 
   // Static fallback
-  const hint = STATIC_HINTS[Math.floor(Math.random() * STATIC_HINTS.length)];
+  const hint = STATIC_HINTS[Math.floor(random() * STATIC_HINTS.length)];
   send(ws, {
     v: 1,
     id: randomUUID(),
@@ -1645,7 +1654,7 @@ function handleFlee(ws: WebSocket, session: PlayerSession): void {
       (dir) => exits[dir] && world.rooms.has(exits[dir]),
     );
     if (validDirections.length > 0) {
-      const dir = validDirections[Math.floor(Math.random() * validDirections.length)];
+      const dir = validDirections[Math.floor(random() * validDirections.length)];
       const targetRoom = exits[dir];
       broadcastToRoom(session.currentRoom, session, `*${session.name} flees ${dir}!*`);
       session.currentRoom = targetRoom;
