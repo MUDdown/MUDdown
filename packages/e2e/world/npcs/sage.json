@@ -1,0 +1,45 @@
+{
+  "id": "sage",
+  "name": "Sage",
+  "description": "An old sage in a grey robe.",
+  "location": "parlor",
+  "dialogue": {
+    "start": {
+      "text": "Greetings, traveller. What would you know?",
+      "mood": "calm",
+      "narrative": "The sage looks up from a book.",
+      "responses": [
+        {
+          "text": "Tell me the lore.",
+          "next": "lore"
+        },
+        {
+          "text": "Farewell.",
+          "next": "farewell"
+        }
+      ]
+    },
+    "lore": {
+      "text": "This land exists only to be tested.",
+      "mood": "wry",
+      "narrative": "The sage smiles faintly.",
+      "responses": [
+        {
+          "text": "Thanks.",
+          "next": null
+        }
+      ]
+    },
+    "farewell": {
+      "text": "Go well.",
+      "mood": "calm",
+      "narrative": "The sage nods.",
+      "responses": [
+        {
+          "text": "Goodbye.",
+          "next": null
+        }
+      ]
+    }
+  }
+}
