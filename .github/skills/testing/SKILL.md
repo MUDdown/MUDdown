@@ -13,7 +13,8 @@ You are writing or maintaining tests for the MUDdown project. Both the server an
 |---------|-----------|---------|
 | `packages/server` | vitest | `cd packages/server && npm test` |
 | `packages/parser` | vitest | `cd packages/parser && npm test` |
-| All | Turborepo | `npx turbo run test` |
+| All unit suites | Turborepo | `npx turbo run test` |
+| Unit, end-to-end and browser suites | Turborepo | `npm run test:all` |
 
 ## Server Test Organization
 
@@ -169,7 +170,7 @@ Tests that need a running server and the WebSocket protocol belong in the end-to
 3. **Use `toBeDefined()` before `!` assertions** — guard against undefined before accessing properties.
 4. **JSON fixtures use pretty-print** — `JSON.stringify(obj, null, 2)` in fixture helpers.
 5. **Import with `.js` extensions** — TypeScript resolves `.ts` → `.js`.
-6. **All tests must pass before committing** — run `npx turbo run test`.
+6. **All tests must pass before committing** — run `npm run test:all` (about 15 seconds from a cold cache; unchanged packages are skipped). The browser suite needs `cd packages/e2e && npx playwright install chromium` once per machine (on Linux, add `--with-deps` for the system libraries).
 
 ## Adding Tests for New Features
 
@@ -185,4 +186,4 @@ Tests that need a running server and the WebSocket protocol belong in the end-to
 2. **Not cleaning up temp dirs** — always call `cleanupFixtureDir` in `afterAll`.
 3. **Duplicate `loadWorld()` calls** — use `beforeAll` to load once per describe block.
 4. **Missing assertions** — every `it` block should have at least one `expect`.
-5. **Build vs test** — `npm test` runs vitest against TypeScript sources directly and does not require a prior `tsc` build. `npx turbo run test` may trigger builds first via Turbo task dependencies.
+5. **Build vs test** — `npm test` runs vitest against TypeScript sources directly and does not require a prior `tsc` build. `npx turbo run test` may trigger builds first via Turbo task dependencies. The desktop tests are the exception: `turbo.json` makes them depend only on their dependencies' builds, so they never trigger `tauri build`.

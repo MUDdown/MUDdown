@@ -59,7 +59,7 @@ Playwright specs in `packages/e2e/browser/` drive the built website's `/play` pa
 
 ```bash
 npx turbo run test:browser                                  # builds the website, then runs the specs
-cd packages/e2e && npx playwright install chromium          # once per machine
+cd packages/e2e && npx playwright install chromium          # once per machine; on Linux add --with-deps
 ```
 
 - `useBrowserServer({ worldDir, auth? })` at the top of a spec file starts one server per file (`ctx.server.seedCharacter` works with `auth: true`). Import `test` and `expect` from `browser/fixtures.js`, not from `@playwright/test`.

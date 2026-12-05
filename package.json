@@ -19,6 +19,7 @@
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
     "test:browser": "turbo run test:browser",
+    "test:all": "turbo run test test:e2e test:browser",
     "clean": "turbo run clean"
   },
   "devDependencies": {
