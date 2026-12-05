@@ -3,14 +3,15 @@ import type { NpcDefinition } from "@muddown/shared";
 
 // Mock the AI SDK before importing llm.ts
 vi.mock("ai", () => ({
-  generateObject: vi.fn(),
+  generateText: vi.fn(),
+  Output: { object: (options: unknown) => options },
 }));
 
 vi.mock("@ai-sdk/anthropic", () => ({
   createAnthropic: vi.fn(() => vi.fn((model: string) => ({ modelId: model }))),
 }));
 
-import { generateObject } from "ai";
+import { generateText } from "ai";
 import {
   getLlmConfig,
   isLlmConfigured,
@@ -152,10 +153,10 @@ describe("isLlmConfigured", () => {
 describe("generateNpcDialogue", () => {
   const anthropicConfig = { provider: "anthropic" as const, model: "claude-sonnet-4-20250514" };
   const noneConfig = { provider: "none" as const, model: "" };
-  const mockedGenerateObject = vi.mocked(generateObject);
+  const mockedGenerateText = vi.mocked(generateText);
 
   beforeEach(() => {
-    mockedGenerateObject.mockReset();
+    mockedGenerateText.mockReset();
   });
 
   it("returns null when provider is 'none'", async () => {
@@ -167,12 +168,12 @@ describe("generateNpcDialogue", () => {
       null,
     );
     expect(result).toBeNull();
-    expect(mockedGenerateObject).not.toHaveBeenCalled();
+    expect(mockedGenerateText).not.toHaveBeenCalled();
   });
 
   it("returns generated dialogue on success", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_RESPONSE,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_RESPONSE,
       toJsonResponse: vi.fn(),
     } as any);
 
@@ -185,7 +186,7 @@ describe("generateNpcDialogue", () => {
     );
 
     expect(result).toEqual(GOOD_RESPONSE);
-    expect(mockedGenerateObject).toHaveBeenCalledOnce();
+    expect(mockedGenerateText).toHaveBeenCalledOnce();
   });
 
   it("passes endConversation: true through unmodified", async () => {
@@ -194,8 +195,8 @@ describe("generateNpcDialogue", () => {
       endConversation: true,
       speech: "Farewell, traveller. Safe roads to you.",
     };
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: farewellResponse,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: farewellResponse,
     } as any);
 
     const result = await generateNpcDialogue(
@@ -212,8 +213,8 @@ describe("generateNpcDialogue", () => {
   });
 
   it("passes conversation history and player message to the model", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_RESPONSE,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_RESPONSE,
     } as any);
 
     const history: ConversationMessage[] = [
@@ -229,7 +230,7 @@ describe("generateNpcDialogue", () => {
       "What news?",
     );
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
+    const call = mockedGenerateText.mock.calls[0][0] as any;
     expect(call.messages).toHaveLength(3);
     expect(call.messages[0]).toEqual({ role: "user", content: "Hello" });
     expect(call.messages[1]).toEqual({ role: "assistant", content: "Greetings!" });
@@ -237,8 +238,8 @@ describe("generateNpcDialogue", () => {
   });
 
   it("generates an intro prompt when playerMessage is null", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_RESPONSE,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_RESPONSE,
     } as any);
 
     await generateNpcDialogue(
@@ -249,15 +250,15 @@ describe("generateNpcDialogue", () => {
       null,
     );
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
+    const call = mockedGenerateText.mock.calls[0][0] as any;
     expect(call.messages).toHaveLength(1);
     expect(call.messages[0].content).toContain("Ada");
     expect(call.messages[0].content).toContain("mage");
   });
 
   it("uses 'traveller' in intro prompt when playerClass is null", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_RESPONSE,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_RESPONSE,
     } as any);
 
     await generateNpcDialogue(
@@ -268,12 +269,12 @@ describe("generateNpcDialogue", () => {
       null,
     );
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
+    const call = mockedGenerateText.mock.calls[0][0] as any;
     expect(call.messages[0].content).toContain("traveller");
   });
 
   it("returns null on API error", async () => {
-    mockedGenerateObject.mockRejectedValueOnce(new Error("API rate limit"));
+    mockedGenerateText.mockRejectedValueOnce(new Error("API rate limit"));
 
     const result = await generateNpcDialogue(
       anthropicConfig,
@@ -288,7 +289,7 @@ describe("generateNpcDialogue", () => {
 
   it("returns null on timeout (TimeoutError)", async () => {
     const timeoutError = new DOMException("signal timed out", "TimeoutError");
-    mockedGenerateObject.mockRejectedValueOnce(timeoutError);
+    mockedGenerateText.mockRejectedValueOnce(timeoutError);
 
     const result = await generateNpcDialogue(
       anthropicConfig,
@@ -302,8 +303,8 @@ describe("generateNpcDialogue", () => {
   });
 
   it("returns null when response has empty speech", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { ...GOOD_RESPONSE, speech: "" },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { ...GOOD_RESPONSE, speech: "" },
     } as any);
 
     const result = await generateNpcDialogue(
@@ -318,8 +319,8 @@ describe("generateNpcDialogue", () => {
   });
 
   it("returns null when response has fewer than 2 responses", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { ...GOOD_RESPONSE, responses: ["Goodbye."] },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { ...GOOD_RESPONSE, responses: ["Goodbye."] },
     } as any);
 
     const result = await generateNpcDialogue(
@@ -334,8 +335,8 @@ describe("generateNpcDialogue", () => {
   });
 
   it("includes inventory in system prompt when player has items", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_RESPONSE,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_RESPONSE,
     } as any);
 
     await generateNpcDialogue(
@@ -346,14 +347,14 @@ describe("generateNpcDialogue", () => {
       "Hello",
     );
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("rusty sword");
-    expect(call.system).toContain("bread");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("rusty sword");
+    expect(call.instructions).toContain("bread");
   });
 
   it("includes NPC name in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_RESPONSE,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_RESPONSE,
     } as any);
 
     await generateNpcDialogue(
@@ -364,13 +365,13 @@ describe("generateNpcDialogue", () => {
       "Hello",
     );
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("Gorath the Smith");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("Gorath the Smith");
   });
 
   it("uses description as fallback when backstory is absent", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_RESPONSE,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_RESPONSE,
     } as any);
 
     await generateNpcDialogue(
@@ -381,8 +382,8 @@ describe("generateNpcDialogue", () => {
       "Hello",
     );
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("A weathered fisherman with salt-stiff clothes.");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("A weathered fisherman with salt-stiff clothes.");
   });
 });
 
@@ -391,7 +392,7 @@ describe("generateNpcDialogue", () => {
 describe("generateHint", () => {
   const anthropicConfig = { provider: "anthropic" as const, model: "claude-haiku-4-5-20251001" };
   const noneConfig = { provider: "none" as const, model: "" };
-  const mockedGenerateObject = vi.mocked(generateObject);
+  const mockedGenerateText = vi.mocked(generateText);
 
   function makeHintCtx(overrides: Partial<HintContext> = {}): HintContext {
     return {
@@ -416,62 +417,62 @@ describe("generateHint", () => {
   };
 
   beforeEach(() => {
-    mockedGenerateObject.mockReset();
+    mockedGenerateText.mockReset();
   });
 
   it("returns null when provider is 'none'", async () => {
     const result = await generateHint(noneConfig, makeHintCtx());
     expect(result).toBeNull();
-    expect(mockedGenerateObject).not.toHaveBeenCalled();
+    expect(mockedGenerateText).not.toHaveBeenCalled();
   });
 
   it("returns generated hint on success", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_HINT,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_HINT,
     } as any);
 
     const result = await generateHint(anthropicConfig, makeHintCtx());
     expect(result).toEqual(GOOD_HINT);
-    expect(mockedGenerateObject).toHaveBeenCalledOnce();
+    expect(mockedGenerateText).toHaveBeenCalledOnce();
   });
 
   it("includes room name and NPCs in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_HINT,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_HINT,
     } as any);
 
     await generateHint(anthropicConfig, makeHintCtx());
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("Town Square");
-    expect(call.system).toContain("Town Crier");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("Town Square");
+    expect(call.instructions).toContain("Town Crier");
   });
 
   it("includes combat state in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_HINT,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_HINT,
     } as any);
 
     await generateHint(anthropicConfig, makeHintCtx({ inCombat: true }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("combat");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("combat");
   });
 
   it("includes inventory in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_HINT,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_HINT,
     } as any);
 
     await generateHint(anthropicConfig, makeHintCtx({ inventoryItems: ["Rusty Sword", "Bread"] }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("Rusty Sword");
-    expect(call.system).toContain("Bread");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("Rusty Sword");
+    expect(call.instructions).toContain("Bread");
   });
 
   it("returns null on API error", async () => {
-    mockedGenerateObject.mockRejectedValueOnce(new Error("API rate limit"));
+    mockedGenerateText.mockRejectedValueOnce(new Error("API rate limit"));
 
     const result = await generateHint(anthropicConfig, makeHintCtx());
     expect(result).toBeNull();
@@ -479,15 +480,15 @@ describe("generateHint", () => {
 
   it("returns null on timeout", async () => {
     const timeoutError = new DOMException("signal timed out", "TimeoutError");
-    mockedGenerateObject.mockRejectedValueOnce(timeoutError);
+    mockedGenerateText.mockRejectedValueOnce(timeoutError);
 
     const result = await generateHint(anthropicConfig, makeHintCtx());
     expect(result).toBeNull();
   });
 
   it("returns null when hint is empty", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { hint: "", suggestedCommands: ["look"] },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { hint: "", suggestedCommands: ["look"] },
     } as any);
 
     const result = await generateHint(anthropicConfig, makeHintCtx());
@@ -495,8 +496,8 @@ describe("generateHint", () => {
   });
 
   it("returns successfully when suggestedCommands is empty", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { hint: "Explore the area.", suggestedCommands: [] },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { hint: "Explore the area.", suggestedCommands: [] },
     } as any);
 
     const result = await generateHint(anthropicConfig, makeHintCtx());
@@ -505,20 +506,20 @@ describe("generateHint", () => {
   });
 
   it("omits class from system prompt when playerClass is null", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_HINT,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_HINT,
     } as any);
 
     await generateHint(anthropicConfig, makeHintCtx({ playerClass: null }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).not.toContain("null");
-    expect(call.system).not.toContain("(null)");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).not.toContain("null");
+    expect(call.instructions).not.toContain("(null)");
   });
 
   it("caps suggestedCommands at 3 even if LLM returns more", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { hint: "Try everything.", suggestedCommands: ["a", "b", "c", "d", "e"] },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { hint: "Try everything.", suggestedCommands: ["a", "b", "c", "d", "e"] },
     } as any);
 
     const result = await generateHint(anthropicConfig, makeHintCtx());
@@ -532,25 +533,25 @@ describe("generateHint", () => {
       name: "AI_NoObjectGeneratedError",
       cause: new Error("unexpected token"),
     });
-    mockedGenerateObject.mockRejectedValueOnce(schemaErr);
+    mockedGenerateText.mockRejectedValueOnce(schemaErr);
     const result = await generateHint(anthropicConfig, makeHintCtx());
     expect(result).toBeNull();
   });
 
   it("omits exits, NPCs, and items sections when context arrays are empty", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({ object: GOOD_HINT } as any);
+    mockedGenerateText.mockResolvedValueOnce({ output: GOOD_HINT } as any);
     await generateHint(anthropicConfig, makeHintCtx({ exits: [], npcs: [], roomItems: [] }));
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).not.toContain("Exits:");
-    expect(call.system).not.toContain("NPCs here:");
-    expect(call.system).not.toContain("Items on ground:");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).not.toContain("Exits:");
+    expect(call.instructions).not.toContain("NPCs here:");
+    expect(call.instructions).not.toContain("Items on ground:");
   });
 
   it("omits combat line when player is not in combat", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({ object: GOOD_HINT } as any);
+    mockedGenerateText.mockResolvedValueOnce({ output: GOOD_HINT } as any);
     await generateHint(anthropicConfig, makeHintCtx({ inCombat: false }));
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).not.toContain("in combat");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).not.toContain("in combat");
   });
 });
 
@@ -559,7 +560,7 @@ describe("generateHint", () => {
 describe("generateRoomDescription", () => {
   const anthropicConfig = { provider: "anthropic" as const, model: "claude-haiku-4-5-20251001" };
   const noneConfig = { provider: "none" as const, model: "" };
-  const mockedGenerateObject = vi.mocked(generateObject);
+  const mockedGenerateText = vi.mocked(generateText);
 
   function makeRoomCtx(overrides: Partial<RoomDescriptionContext> = {}): RoomDescriptionContext {
     return {
@@ -585,28 +586,28 @@ describe("generateRoomDescription", () => {
   };
 
   beforeEach(() => {
-    mockedGenerateObject.mockReset();
+    mockedGenerateText.mockReset();
   });
 
   it("returns null when provider is 'none'", async () => {
     const result = await generateRoomDescription(noneConfig, makeRoomCtx());
     expect(result).toBeNull();
-    expect(mockedGenerateObject).not.toHaveBeenCalled();
+    expect(mockedGenerateText).not.toHaveBeenCalled();
   });
 
   it("returns generated description on success", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_DESC,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_DESC,
     } as any);
 
     const result = await generateRoomDescription(anthropicConfig, makeRoomCtx());
     expect(result).toEqual(GOOD_DESC);
-    expect(mockedGenerateObject).toHaveBeenCalledOnce();
+    expect(mockedGenerateText).toHaveBeenCalledOnce();
   });
 
   it("includes static description and player context in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_DESC,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_DESC,
     } as any);
 
     await generateRoomDescription(anthropicConfig, makeRoomCtx({
@@ -614,78 +615,78 @@ describe("generateRoomDescription", () => {
       playerClass: "mage",
     }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("A bustling cobblestone square");
-    expect(call.system).toContain("mage");
-    expect(call.system).not.toContain("Ada");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("A bustling cobblestone square");
+    expect(call.instructions).toContain("mage");
+    expect(call.instructions).not.toContain("Ada");
   });
 
   it("includes combat state in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_DESC,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_DESC,
     } as any);
 
     await generateRoomDescription(anthropicConfig, makeRoomCtx({ inCombat: true }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("combat");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("combat");
   });
 
   it("system prompt requires second-person and forbids player name", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_DESC,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_DESC,
     } as any);
 
     await generateRoomDescription(anthropicConfig, makeRoomCtx({ playerName: "Gandalf" }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("second person");
-    expect(call.system).toContain("NEVER use the player's name");
-    expect(call.system).not.toContain("Gandalf");
-    expect(call.system).not.toContain("impersonal present tense");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("second person");
+    expect(call.instructions).toContain("NEVER use the player's name");
+    expect(call.instructions).not.toContain("Gandalf");
+    expect(call.instructions).not.toContain("impersonal present tense");
   });
 
   it("includes low-health warning in system prompt when HP is below 30%", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_DESC,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_DESC,
     } as any);
 
     await generateRoomDescription(anthropicConfig, makeRoomCtx({ hp: 4, maxHp: 20 }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("badly wounded");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("badly wounded");
   });
 
   it("includes equipped items in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_DESC,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_DESC,
     } as any);
 
     await generateRoomDescription(anthropicConfig, makeRoomCtx({
       equippedItems: ["Iron Sword (weapon)", "Leather Armor (armor)"],
     }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("Iron Sword (weapon)");
-    expect(call.system).toContain("Leather Armor (armor)");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("Iron Sword (weapon)");
+    expect(call.instructions).toContain("Leather Armor (armor)");
   });
 
   it("includes inventory items in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_DESC,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_DESC,
     } as any);
 
     await generateRoomDescription(anthropicConfig, makeRoomCtx({
       inventoryItems: ["Health Potion", "Torch"],
     }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("Health Potion");
-    expect(call.system).toContain("Torch");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("Health Potion");
+    expect(call.instructions).toContain("Torch");
   });
 
   it("returns null on API error", async () => {
-    mockedGenerateObject.mockRejectedValueOnce(new Error("API rate limit"));
+    mockedGenerateText.mockRejectedValueOnce(new Error("API rate limit"));
 
     const result = await generateRoomDescription(anthropicConfig, makeRoomCtx());
     expect(result).toBeNull();
@@ -693,15 +694,15 @@ describe("generateRoomDescription", () => {
 
   it("returns null on timeout", async () => {
     const timeoutError = new DOMException("signal timed out", "TimeoutError");
-    mockedGenerateObject.mockRejectedValueOnce(timeoutError);
+    mockedGenerateText.mockRejectedValueOnce(timeoutError);
 
     const result = await generateRoomDescription(anthropicConfig, makeRoomCtx());
     expect(result).toBeNull();
   });
 
   it("returns null when description is too short", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { description: "Short." },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { description: "Short." },
     } as any);
 
     const result = await generateRoomDescription(anthropicConfig, makeRoomCtx());
@@ -710,8 +711,8 @@ describe("generateRoomDescription", () => {
 
   it("returns null when description is exactly 19 chars (boundary below minimum)", async () => {
     const desc = "A".repeat(19); // 19 chars, just under the 20-char threshold
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { description: desc },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { description: desc },
     } as any);
 
     const result = await generateRoomDescription(anthropicConfig, makeRoomCtx());
@@ -720,8 +721,8 @@ describe("generateRoomDescription", () => {
 
   it("returns valid result when description is exactly 20 chars (boundary at minimum)", async () => {
     const desc = "A".repeat(20); // 20 chars, exactly at the threshold
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { description: desc },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { description: desc },
     } as any);
 
     const result = await generateRoomDescription(anthropicConfig, makeRoomCtx());
@@ -730,8 +731,8 @@ describe("generateRoomDescription", () => {
   });
 
   it("returns null when description is empty", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { description: "" },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { description: "" },
     } as any);
 
     const result = await generateRoomDescription(anthropicConfig, makeRoomCtx());
@@ -739,25 +740,25 @@ describe("generateRoomDescription", () => {
   });
 
   it("omits class from system prompt when playerClass is null", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_DESC,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_DESC,
     } as any);
 
     await generateRoomDescription(anthropicConfig, makeRoomCtx({ playerClass: null }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).not.toContain("null");
-    expect(call.system).not.toContain("(null)");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).not.toContain("null");
+    expect(call.instructions).not.toContain("(null)");
   });
 
   it("user message includes room name and formatting requirements", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_DESC,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_DESC,
     } as any);
 
     await generateRoomDescription(anthropicConfig, makeRoomCtx({ roomName: "Iron Gate" }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
+    const call = mockedGenerateText.mock.calls[0][0] as any;
     expect(call.messages[0].content).toContain("Iron Gate");
     expect(call.messages[0].content).not.toContain("Tester");
     expect(call.messages[0].content).toContain("second-person");
@@ -769,7 +770,7 @@ describe("generateRoomDescription", () => {
       name: "AI_NoObjectGeneratedError",
       cause: new Error("unexpected token"),
     });
-    mockedGenerateObject.mockRejectedValueOnce(schemaErr);
+    mockedGenerateText.mockRejectedValueOnce(schemaErr);
     const result = await generateRoomDescription(anthropicConfig, makeRoomCtx());
     expect(result).toBeNull();
   });
@@ -780,7 +781,7 @@ describe("generateRoomDescription", () => {
 describe("generateLoreAnswer", () => {
   const anthropicConfig = { provider: "anthropic" as const, model: "claude-haiku-4-5-20251001" };
   const noneConfig = { provider: "none" as const, model: "" };
-  const mockedGenerateObject = vi.mocked(generateObject);
+  const mockedGenerateText = vi.mocked(generateText);
 
   function makeLoreCtx(overrides: Partial<LoreContext> = {}): LoreContext {
     return {
@@ -800,54 +801,54 @@ describe("generateLoreAnswer", () => {
   };
 
   beforeEach(() => {
-    mockedGenerateObject.mockReset();
+    mockedGenerateText.mockReset();
   });
 
   it("returns null when provider is 'none'", async () => {
     const result = await generateLoreAnswer(noneConfig, makeLoreCtx());
     expect(result).toBeNull();
-    expect(mockedGenerateObject).not.toHaveBeenCalled();
+    expect(mockedGenerateText).not.toHaveBeenCalled();
   });
 
   it("returns a generated answer on success", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_ANSWER,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_ANSWER,
     } as any);
 
     const result = await generateLoreAnswer(anthropicConfig, makeLoreCtx());
-    expect(mockedGenerateObject).toHaveBeenCalledOnce();
+    expect(mockedGenerateText).toHaveBeenCalledOnce();
     expect(result).toEqual(GOOD_ANSWER);
   });
 
   it("passes the query as the user message", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_ANSWER,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_ANSWER,
     } as any);
 
     await generateLoreAnswer(anthropicConfig, makeLoreCtx({ query: "Who is the town crier?" }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
+    const call = mockedGenerateText.mock.calls[0][0] as any;
     expect(call.messages[0].content).toBe("Who is the town crier?");
   });
 
   it("includes context documents in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_ANSWER,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_ANSWER,
     } as any);
 
     await generateLoreAnswer(anthropicConfig, makeLoreCtx());
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("Forge");
-    expect(call.system).toContain("A hot forge with anvils and hammers.");
-    expect(call.system).toContain("Blacksmith");
-    expect(call.system).toContain("(room)");
-    expect(call.system).toContain("(npc)");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("Forge");
+    expect(call.instructions).toContain("A hot forge with anvils and hammers.");
+    expect(call.instructions).toContain("Blacksmith");
+    expect(call.instructions).toContain("(room)");
+    expect(call.instructions).toContain("(npc)");
   });
 
   it("includes player info in system prompt", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_ANSWER,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_ANSWER,
     } as any);
 
     await generateLoreAnswer(anthropicConfig, makeLoreCtx({
@@ -855,26 +856,26 @@ describe("generateLoreAnswer", () => {
       playerClass: "mage",
     }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).toContain("Gandalf");
-    expect(call.system).toContain("mage");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).toContain("Gandalf");
+    expect(call.instructions).toContain("mage");
   });
 
   it("omits class from system prompt when playerClass is null", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: GOOD_ANSWER,
+    mockedGenerateText.mockResolvedValueOnce({
+      output: GOOD_ANSWER,
     } as any);
 
     await generateLoreAnswer(anthropicConfig, makeLoreCtx({ playerClass: null }));
 
-    const call = mockedGenerateObject.mock.calls[0][0] as any;
-    expect(call.system).not.toContain("null");
-    expect(call.system).not.toContain("(null)");
+    const call = mockedGenerateText.mock.calls[0][0] as any;
+    expect(call.instructions).not.toContain("null");
+    expect(call.instructions).not.toContain("(null)");
   });
 
   it("returns null when answer is empty", async () => {
-    mockedGenerateObject.mockResolvedValueOnce({
-      object: { answer: "" },
+    mockedGenerateText.mockResolvedValueOnce({
+      output: { answer: "" },
     } as any);
 
     const result = await generateLoreAnswer(anthropicConfig, makeLoreCtx());
@@ -883,14 +884,14 @@ describe("generateLoreAnswer", () => {
 
   it("returns null on timeout", async () => {
     const timeoutError = new DOMException("signal timed out", "TimeoutError");
-    mockedGenerateObject.mockRejectedValueOnce(timeoutError);
+    mockedGenerateText.mockRejectedValueOnce(timeoutError);
 
     const result = await generateLoreAnswer(anthropicConfig, makeLoreCtx());
     expect(result).toBeNull();
   });
 
   it("returns null on API error", async () => {
-    mockedGenerateObject.mockRejectedValueOnce(new Error("API rate limit"));
+    mockedGenerateText.mockRejectedValueOnce(new Error("API rate limit"));
 
     const result = await generateLoreAnswer(anthropicConfig, makeLoreCtx());
     expect(result).toBeNull();
@@ -901,7 +902,7 @@ describe("generateLoreAnswer", () => {
       name: "AI_NoObjectGeneratedError",
       cause: new Error("unexpected token"),
     });
-    mockedGenerateObject.mockRejectedValueOnce(schemaErr);
+    mockedGenerateText.mockRejectedValueOnce(schemaErr);
     const result = await generateLoreAnswer(anthropicConfig, makeLoreCtx());
     expect(result).toBeNull();
   });
