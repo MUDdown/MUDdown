@@ -49,7 +49,7 @@ const LIFELINE_URL =
       "process.stdin.resume();",
   );
 
-const LISTENING = /listening on http:\/\/localhost:(\d+)/;
+const LISTENING = /listening on http:\/\/localhost:(\d+)\r?\n/;
 const STOP_TIMEOUT_MS = 5000;
 
 export function resolveServerEntry(override?: string): string {
@@ -62,7 +62,7 @@ export function resolveServerEntry(override?: string): string {
       `Server build not found at ${entry}. Run: npx turbo run build --filter=@muddown/server`,
     );
   }
-  return entry;
+  return resolve(entry);
 }
 
 function buildEnv(dbPath: string, options: StartServerOptions): Record<string, string> {
@@ -95,6 +95,7 @@ export async function launchServer(
   dataDir: string,
   options: StartServerOptions = {},
 ): Promise<ServerProcess> {
+  dataDir = resolve(dataDir);
   const entry = resolveServerEntry();
   const dbPath = join(dataDir, "game.sqlite");
   const child = spawn(process.execPath, ["--import", LIFELINE_URL, entry], {

@@ -2,6 +2,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { WS_CLOSE_QUIT } from "@muddown/shared";
 import { HarnessError } from "./launcher.js";
 import { connectSession } from "./session.js";
 import { startServer } from "./test-server.js";
@@ -82,7 +83,7 @@ async function play(args: string[]): Promise<number> {
         const r = await session.command(text);
         outputs.push(r.text);
         const quitLast = i === positionals.length - 1 && /^(quit|exit)$/i.test(text.trim());
-        if (r.closed && !quitLast) {
+        if (r.closed && !(quitLast && session.closeCode === WS_CLOSE_QUIT)) {
           console.log(outputs.join("\n\n"));
           console.error(`Connection closed (code ${session.closeCode}) before "${text}" was acknowledged`);
           return 1;

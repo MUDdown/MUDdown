@@ -53,6 +53,7 @@ export interface Session {
 
 const DEFAULT_TIMEOUT = 5000;
 const ABNORMAL_CLOSE = 1006;
+const CLOSE_GRACE_MS = 1000;
 
 type Poll<T> = { done: true; value: T } | { done: false };
 
@@ -217,7 +218,11 @@ class WsSession implements Session {
   close(): Promise<void> {
     if (this.closed) return Promise.resolve();
     return new Promise((resolve) => {
-      this.ws.once("close", () => resolve());
+      const timer = setTimeout(() => this.ws.terminate(), CLOSE_GRACE_MS);
+      this.ws.once("close", () => {
+        clearTimeout(timer);
+        resolve();
+      });
       this.ws.close();
     });
   }
@@ -236,11 +241,16 @@ function result(id: string, envelopes: ServerMessage[], closed: boolean): Comman
   };
 }
 
+export function withTicket(wsUrl: string, ticket: string): string {
+  const url = new URL(wsUrl);
+  url.searchParams.set("ticket", ticket);
+  return url.toString();
+}
+
 /** Resolves once the envelope with meta.ready === true has arrived. */
 export async function connectSession(wsUrl: string, options: ConnectOptions = {}): Promise<Session> {
   const timeout = options.timeout ?? DEFAULT_TIMEOUT;
-  const url = options.ticket === undefined ? wsUrl : `${wsUrl}/?ticket=${encodeURIComponent(options.ticket)}`;
-  const ws = new WebSocket(url);
+  const ws = new WebSocket(options.ticket === undefined ? wsUrl : withTicket(wsUrl, options.ticket));
   const session = new WsSession(ws, timeout, options.onProblem, options.serverExited, options.serverTail);
   try {
     await session.waitMatching("the meta.ready connect marker", (m) => m.meta?.ready === true, timeout);
