@@ -81,7 +81,7 @@ PRs come from the contributor's fork. The exception is a stacked PR: GitHub stac
 Every new PR gets two review passes, each layer of a stack included:
 
 1. **Before the branch is first pushed:** run `/pr-review-toolkit:review-pr` on the local branch and address what it finds.
-2. **Right after the PR is opened:** run `/code-review:code-review <PR>`. It reads the PR from GitHub and skips drafts, so open the PR as ready for review (for a stack, `gh stack submit --auto --open`), or mark it ready before running it. Pass `--comment` only when the PR author asks for findings to be posted.
+2. **Right after the PR is opened:** run `/code-review:code-review <PR>`. It reads the PR from GitHub and skips drafts, so open the PR as ready for review (for a stack, `gh stack submit --auto --open --remote origin`), or mark it ready before running it. Pass `--comment` only when the PR author asks for findings to be posted.
 
 ## Build & Test Commands
 

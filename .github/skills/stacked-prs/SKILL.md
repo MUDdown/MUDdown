@@ -83,6 +83,7 @@ git fetch origin
 gh stack init feat/shared-types feat/discord-proto feat/discord-render   # local tracking, bottom to top
 gh stack rebase --remote origin            # make sure the bottom sits on current main
 # /pr-review-toolkit:review-pr on each layer, bottom to top (see "Reviews")
+gh pr list --repo MUDdown/MUDdown --state open --head feat/shared-types   # per branch; any hit: see below before pushing
 git push -u origin feat/shared-types feat/discord-proto feat/discord-render
 # If the rebase rewrote branches that already exist on origin, the push above is
 # rejected. Ask the user, then push with per-branch --force-with-lease instead:
@@ -94,7 +95,7 @@ gh stack view --json
 
 `link` accepts branch names, PR numbers, or PR URLs. It creates missing PRs (`--open` makes new and existing PRs ready for review) and fixes the base of existing PRs to match the chain. `link` does no local tracking — the `gh stack init <branches...>` step is what lets `gh stack checkout` / `rebase --upstack` work on these branches later.
 
-If a branch already has an open PR from a fork, that PR cannot join the stack. **Ask the user before closing it** (its review history stays on the closed PR); on approval, close it with a comment pointing at the replacement, and let `link` open a new PR from the `origin` branch. Leave the fork branch and PR untouched until then, and leave the fork branch alone afterwards unless the user asks to delete it.
+A branch that already has an open PR from a fork can't join the stack with that PR. `link` would open a second PR for the same change. So check every branch with `gh pr list` before the push. If any branch has an open fork PR, **stop and ask the user** before pushing or linking. The stack replaces that PR with a new one from the `origin` branch, and the old PR keeps its review history. If the user approves, push and `link`. Then close the fork PR with a comment that links its replacement. If they decline, don't push or link that branch. Either way, leave the fork branch alone unless the user asks to delete it.
 
 ## Updating a lower layer (review feedback)
 
@@ -143,7 +144,7 @@ gh stack sync --prune --remote origin      # rebases the remaining layers and FO
 | `git add -A` in a layer | Stage only that layer's paths |
 | Running `gh stack push` / `sync` / `submit` after a rebase without asking | They force-push; confirm with the user first |
 | `gh stack merge` with no argument, or a bare number that is also a stack number | Pass the PR; check `gh stack view --json` first |
-| Closing an existing fork PR without asking | Ask first, then close with a pointer to the new stacked PR |
+| Linking a branch that already has a fork PR without asking | Check `gh pr list --head <branch>` before pushing; ask, then `link`, then close the old PR with a pointer to the new one |
 | `gh stack link` only, then `gh stack checkout` fails | Also run `gh stack init <branches...>` for local tracking |
 | Editing a PR's base branch in the web UI | `gh stack modify` + `gh stack submit` |
 | Fixing a lower layer on the top branch | `gh stack checkout <lower>`, fix there, `gh stack rebase --upstack` |
