@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { loadConfig, getBanner, getStartupMenu, wsToHttpBase, buildLoginUrl, displayProviderName, updateTtypeCycle, deriveLinkMode, nextLinkMode } from "../src/helpers.js";
+import { createSecureContext } from "node:tls";
+import { readFileSync } from "node:fs";
+import { loadConfig, getBanner, getStartupMenu, wsToHttpBase, buildLoginUrl, displayProviderName, updateTtypeCycle, deriveLinkMode, nextLinkMode, TLS_KEY_EXCHANGE_GROUPS } from "../src/helpers.js";
 
 // ─── wsToHttpBase ────────────────────────────────────────────────────────────
 
@@ -321,5 +323,28 @@ describe("nextLinkMode", () => {
   it("treats OSC_HYPERLINKS alone as non-capable for send mode", () => {
     const caps = new Set(["OSC_HYPERLINKS"]);
     expect(nextLinkMode("numbered", caps)).toBeUndefined();
+  });
+});
+
+// ─── TLS_KEY_EXCHANGE_GROUPS ─────────────────────────────────────────────────
+
+describe("TLS_KEY_EXCHANGE_GROUPS", () => {
+  // OpenSSL group names differ between nginx's config and Node's ecdhCurve.
+  const NGINX_TO_NODE: Record<string, string> = { prime256v1: "P-256", secp384r1: "P-384" };
+
+  it("prefers the hybrid post-quantum group and keeps a classical fallback", () => {
+    const groups = TLS_KEY_EXCHANGE_GROUPS.split(":");
+    expect(groups[0]).toBe("X25519MLKEM768");
+    expect(groups).toContain("X25519");
+  });
+
+  it("is accepted by this Node's OpenSSL", () => {
+    expect(() => createSecureContext({ ecdhCurve: TLS_KEY_EXCHANGE_GROUPS })).not.toThrow();
+  });
+
+  it("matches the nginx key exchange config", () => {
+    const conf = readFileSync(new URL("../../../deploy/nginx/tls-key-exchange.conf", import.meta.url), "utf8");
+    const nginxGroups = conf.match(/^ssl_ecdh_curve\s+([^;]+);/m)?.[1].split(":") ?? [];
+    expect(nginxGroups.map((g) => NGINX_TO_NODE[g] ?? g).join(":")).toBe(TLS_KEY_EXCHANGE_GROUPS);
   });
 });

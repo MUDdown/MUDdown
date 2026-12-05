@@ -68,6 +68,7 @@ import {
   buildMsspVars,
   buildMsspSubneg,
   MSSP_STATS_UNKNOWN,
+  TLS_KEY_EXCHANGE_GROUPS,
 } from "./helpers.js";
 import type { BridgeConfig, MsspStats } from "./helpers.js";
 
@@ -1739,6 +1740,7 @@ export class BridgeServer {
     const tlsOptions = {
       cert: readFileSync(this.config.tlsCert),
       key: readFileSync(this.config.tlsKey),
+      ecdhCurve: TLS_KEY_EXCHANGE_GROUPS,
     };
     this.tlsServer = createTlsServer(tlsOptions, (socket) => this.handleConnection(socket));
     this.tlsServer.on("error", (err) => {

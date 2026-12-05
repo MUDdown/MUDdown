@@ -410,6 +410,9 @@ fi
 # Always safe to copy snippets (certbot doesn't modify these)
 cp "${NGINX_SRC}/security-headers.conf" /etc/nginx/snippets/muddown-security-headers.conf
 [[ -f "${NGINX_SRC}/muddown-proxy.conf" ]] && cp "${NGINX_SRC}/muddown-proxy.conf" /etc/nginx/snippets/muddown-proxy.conf
+# http-wide TLS key exchange groups (hybrid post-quantum first); conf.d so it
+# also covers the HTTPS server block certbot adds later.
+cp "${NGINX_SRC}/tls-key-exchange.conf" /etc/nginx/conf.d/muddown-tls-key-exchange.conf
 
 # Only copy the main site config on first install — certbot modifies it in
 # place to add the HTTPS server block, so overwriting it after TLS setup
