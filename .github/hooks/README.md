@@ -28,6 +28,29 @@ Wired up for Claude Code via [`.claude/settings.json`](../../.claude/settings.js
 - `exit 1` is "informational failure" — the call already happened (PostToolUse), the agent just sees the message.
 - Scripts must be executable (`chmod +x`).
 
+## Tests
+
+`tests/run.sh` pipes JSON into the two PreToolUse hooks and checks the exit status, stdout and stderr; it never runs a command. It needs `jq` (the hooks themselves do not).
+
+```bash
+npm run test:hooks                                    # or: bash .github/hooks/tests/run.sh
+HOOK_BASH=/bin/bash bash .github/hooks/tests/run.sh   # run the hooks under another bash (macOS system bash is 3.2)
+HOOK_DIR=/path/to/hooks bash .github/hooks/tests/run.sh  # test a different copy of the hooks
+```
+
+`HOOK_DIR` defaults to the directory above `tests/`. CI runs the suite on every PR, and the runner works under bash 3.2.
+
+Cases live in `tests/block-dangerous.cases.sh` and `tests/check-dco.cases.sh`, grouped by `section`:
+
+```bash
+expect_dangerous <block|ask|allow> <permission_mode|-> <command> [stderr-substring]
+expect_dco <block|allow> <command> [stderr-substring]
+```
+
+`block` is exit status 2, `allow` is exit 0 with no stdout, `ask` is exit 0 with one `permissionDecision: "ask"` JSON document. Use `-` as the mode for a payload with no `permission_mode`.
+
+Dangerous strings belong in the case files, never on a command line: the live hooks read every Bash command an agent runs, so write case files with the editor tools and search them with partial strings.
+
 ## Adding a new hook
 
 1. Drop a `*.sh` script in `.github/hooks/` and `chmod +x`.

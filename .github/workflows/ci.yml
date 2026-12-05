@@ -27,6 +27,8 @@ jobs:
 
       - run: npx turbo run test
 
+      - run: npx turbo run test:hooks
+
   e2e:
     name: E2E
     runs-on: ubuntu-latest

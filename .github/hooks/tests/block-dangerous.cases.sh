@@ -1,0 +1,98 @@
+# Cases for block-dangerous.sh. Sourced by run.sh.
+#   expect_dangerous <block|ask|allow> <mode|-> <command> [stderr-substring]
+# A trailing "# main: X; task N makes it Y" marks a case a later hardening task
+# changes. Dangerous strings live here, as data; never put them on a command line.
+
+section "branch force-delete: modes"
+expect_dangerous ask auto 'git branch -D foo'
+expect_dangerous ask default 'git branch -D foo bar'
+expect_dangerous ask auto 'git branch --delete --force foo'
+expect_dangerous block bypassPermissions 'git branch -D foo' 'permission_mode=bypassPermissions'
+expect_dangerous block dontAsk 'git branch -D foo' 'permission_mode=dontAsk'
+expect_dangerous block acceptEdits 'git branch -D foo' 'permission_mode=acceptEdits'
+expect_dangerous block - 'git branch -D foo' 'permission_mode=unset'
+expect_dangerous block auto 'git branch -D foo && npm publish' 'npm publish'
+expect_dangerous block bypassPermissions 'git status && git branch -D old' 'git branch -D'
+
+section "branch force-delete: flag forms"
+expect_dangerous ask auto 'git branch -df foo'
+expect_dangerous ask auto 'git branch -fd foo'
+expect_dangerous ask auto 'git branch -d -f foo'
+expect_dangerous ask auto 'git branch --delete -f foo'
+expect_dangerous ask auto 'git branch -f --delete foo'
+expect_dangerous block bypassPermissions 'git branch -df foo' 'git branch --delete --force'
+expect_dangerous ask auto 'git status && git branch -df old'
+expect_dangerous ask auto 'git branch -D old; ls'
+
+section "branch: not a force-delete"
+expect_dangerous allow auto 'git branch -f foo main'
+expect_dangerous allow auto 'git branch --delete foo'
+expect_dangerous allow auto 'git branch -d foo'
+expect_dangerous allow acceptEdits 'git branch --show-current && test -d dist && test -f package.json'
+expect_dangerous allow auto 'git branch -d old && git add -f dist/x'
+expect_dangerous allow auto 'git branch -f main origin/main && git branch -d old'
+expect_dangerous allow auto 'git status'
+
+section "git global options"
+expect_dangerous block auto 'git -C . push --force fork x' 'git push --force'
+expect_dangerous block auto 'git -C "my dir" push --force fork x' 'git push --force'
+expect_dangerous block auto 'git -c user.name="A B" push --force fork x' 'git push --force'
+expect_dangerous block auto 'git --no-pager -C /tmp/x reset --hard' 'git reset --hard'
+expect_dangerous block auto 'git --git-dir=.git clean -fd' 'git clean -f'
+expect_dangerous block auto 'git --work-tree /tmp/x restore .' 'git restore'
+expect_dangerous ask auto 'git -C . branch -D old'
+expect_dangerous block bypassPermissions 'git -C . branch -df old' 'git branch --delete --force'
+expect_dangerous block auto 'git -C . commit -n -s -m x' 'git commit -n'
+expect_dangerous allow auto 'git -C . status'
+expect_dangerous allow auto 'git -C . push fork x'
+expect_dangerous allow auto 'git -C . branch -d old'
+expect_dangerous allow auto 'git --version'
+expect_dangerous block auto 'git -c a=b -C . push --force fork x' 'git push --force'
+expect_dangerous block auto 'git -C a -C b push --force fork x' 'git push --force'
+expect_dangerous block auto 'git -C a -c x=y reset --hard' 'git reset --hard'
+expect_dangerous block auto 'git --attr-source HEAD push --force fork x' 'git push --force'
+expect_dangerous allow auto 'git -c core.pager="less -FRX" log'
+expect_dangerous allow auto 'git --no-pager log -n 5'
+
+section "quotes that look like options"
+expect_dangerous block auto 'grep -n "use git -C" f.sh && git push --force fork "main"' 'git push --force'
+expect_dangerous block auto 'grep -n "use git --no-pager" f.sh && rm -rf "$HOME/foo"' 'rm -rf'
+expect_dangerous block auto 'grep -n "use git -C" f.sh && npm publish' 'npm publish'
+
+section "push"
+expect_dangerous block auto 'git push --force fork x' 'git push --force'
+expect_dangerous block auto 'git  push --force x' 'git push --force'
+expect_dangerous block auto $'git push \\\n--force origin main' 'git push --force'
+expect_dangerous allow auto 'git push origin main'
+expect_dangerous allow auto 'git  status'
+expect_dangerous allow auto ''
+expect_dangerous block auto "git -c core.pager='less -n -F' commit -s -m ok" 'git commit -n' # main: block; task 2 makes it allow
+expect_dangerous block auto "git -c core.pager='less --force -R' push origin main" 'git push --force' # main: block; task 2 makes it allow
+expect_dangerous block auto "git -c x='a +b' push origin main" 'force refspec' # main: block; task 2 makes it allow
+expect_dangerous block auto 'git -C . -f push origin main' 'git push -f' # main: block; task 2 makes it allow
+
+section "spacing, tabs and line continuations"
+expect_dangerous allow auto 'git  reset --hard' # main: allow; task 4 makes it block
+expect_dangerous block auto 'git reset  --hard' 'git reset --hard'
+expect_dangerous allow auto 'git -C .  reset --hard' # main: allow; task 4 makes it block
+expect_dangerous allow auto $'git\treset --hard' # main: allow; task 4 makes it block
+expect_dangerous allow auto $'git \\\nreset --hard' # main: allow; task 4 makes it block
+expect_dangerous allow auto 'npm  publish' # main: allow; task 4 makes it block
+expect_dangerous allow auto 'git restore  .' # main: allow; task 4 makes it block
+expect_dangerous allow auto 'git checkout  .' # main: allow; task 4 makes it block
+expect_dangerous ask auto 'git branch -D old && git  reset --hard' # main: ask; task 4 makes it block
+
+section "rm -rf"
+expect_dangerous allow auto 'rm -rf dist && rm -rf node_modules'
+expect_dangerous allow auto 'rm -rf dist; rm x'
+expect_dangerous allow auto 'rm  -rf  dist'
+expect_dangerous allow auto 'rm -rf src && rm -rf dist' # main: allow; task 3 makes it block
+expect_dangerous allow auto 'rm -rf ~/foo; rm x' # main: allow; task 3 makes it block
+expect_dangerous allow auto 'rm -rf / && echo rm x' # main: allow; task 3 makes it block
+expect_dangerous allow auto 'foo;rm -rf /' # main: allow; task 3 makes it block
+expect_dangerous block auto 'rm "a;b" -rf src' 'rm -rf'
+expect_dangerous block auto $'rm \\\n-rf src' 'rm -rf'
+expect_dangerous block auto $'rm -rf ~/foo \\\n&& rm x' 'rm -rf'
+expect_dangerous block auto $'rm -rf dist\nrm x' 'rm -rf'
+expect_dangerous block auto $'rm -rf dist\necho done' 'rm -rf'
+expect_dangerous block auto $'rm -rf dist \\\nnode_modules' 'rm -rf' # main: block; task 4 makes it allow

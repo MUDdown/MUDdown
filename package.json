@@ -19,7 +19,8 @@
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
     "test:browser": "turbo run test:browser",
-    "test:all": "turbo run test test:e2e test:browser",
+    "test:hooks": "bash .github/hooks/tests/run.sh",
+    "test:all": "turbo run test test:e2e test:browser test:hooks",
     "clean": "turbo run clean"
   },
   "devDependencies": {
