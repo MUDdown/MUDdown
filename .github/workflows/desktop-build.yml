@@ -130,6 +130,17 @@ jobs:
             librsvg2-dev \
             patchelf
 
+      # better-sqlite3 13 ships prebuilt binaries, but npm still runs
+      # `node-gyp rebuild` for it when installing from the lockfile
+      # (npm/cli#9837). The node-gyp bundled with Node 22's npm predates
+      # Visual Studio 2026 support (node-gyp 12.1.0), so use a newer one.
+      - name: Use node-gyp 12 (Windows)
+        if: matrix.platform == 'windows-latest'
+        shell: bash
+        run: |
+          npm install -g node-gyp@12
+          echo "npm_config_node_gyp=$(npm root -g)/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
+
       - run: npm ci
 
       - name: Build workspace deps
