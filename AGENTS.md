@@ -18,13 +18,13 @@ Turborepo monorepo with npm workspaces:
 | `packages/bridge` | Telnet bridge — TLS proxy to WebSocket game server (port 2323) |
 | `packages/discord-bridge` | Discord bridge — bot proxy that lets Discord users play via DMs/embeds/buttons (no ANSI/OSC 8) |
 | `packages/harness` | End-to-end test harness — private server launcher, ack-driven session, stderr watch, `muddown-harness` CLI |
-| `packages/e2e` | End-to-end suites — protocol tests (fixture world, plus a live-world smoke test) |
+| `packages/e2e` | End-to-end suites — protocol tests (fixture world, plus a live-world smoke test) and Playwright browser tests on `/play` |
 | `apps/website` | Astro site: landing page, spec docs, playable web client |
 | `apps/mobile` | Expo React Native app for iOS/Android |
 | `apps/desktop` | Tauri v2 desktop app (macOS, Windows, Linux) |
 | `apps/terminal` | Terminal/CLI client (Node.js, ink) |
 
-Dependency graph: `server` → `shared`; `parser` → `shared`; `client` → `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `harness` → `server`, `parser`, `shared`; `e2e` → `harness`, `server`, `parser`, `shared`; `website` → `spec` (reads Markdown at build time).
+Dependency graph: `server` → `shared`; `parser` → `shared`; `client` → `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `harness` → `server`, `parser`, `shared`; `e2e` → `harness`, `server`, `parser`, `shared`, `website`; `website` → `spec` (reads Markdown at build time).
 
 ## TypeScript Conventions
 
@@ -82,6 +82,7 @@ npx turbo run build                                  # Build everything
 npx turbo run build --filter=@muddown/server...      # Build server + deps only
 npx turbo run test                                   # Run all tests
 npx turbo run test:e2e                               # Run end-to-end suites (private servers)
+npx turbo run test:browser                           # Run Playwright browser tests on /play
 cd packages/server && npm start                      # Start game server (port 3300, loads .env)
 cd apps/website && npm run dev                       # Start Astro dev server (port 4321)
 cd apps/mobile && npm start                          # Start Expo dev server (mobile app)
