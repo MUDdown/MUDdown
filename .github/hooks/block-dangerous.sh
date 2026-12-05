@@ -12,6 +12,14 @@ set -uo pipefail
 # A closed stdout must surface as a failed write (handled where the ask
 # decision is printed), not as a SIGPIPE exit that Claude Code ignores.
 trap '' PIPE
+# Fail closed: a hook that dies for any reason other than its own allow (0) or
+# block (2) would let the command run, so turn every other status into a block.
+trap 'status=$?; if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then echo "[block-dangerous] ERROR: hook failed unexpectedly (status $status), blocking." >&2; exit 2; fi' EXIT
+# Every check below relies on grep and sed. If either is unusable, block.
+if ! grep -q x <<< x || [ "$(printf a | sed -E 's/(a)/b/')" != b ]; then
+  echo "[block-dangerous] ERROR: self-test failed (grep or sed unusable), blocking." >&2
+  exit 2
+fi
 
 payload="$(cat || true)"
 # Prefer jq for robust JSON parsing of the Claude Code hook envelope.

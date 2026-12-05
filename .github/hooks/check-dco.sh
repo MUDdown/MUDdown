@@ -11,6 +11,14 @@
 # propagates non-zero exits through pipelines so JSON-parsing or sed pipelines
 # don't fail silently.
 set -euo pipefail
+# Fail closed: a hook that dies for any reason other than its own allow (0) or
+# block (2) would let the command run, so turn every other status into a block.
+trap 'status=$?; if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then echo "[check-dco] ERROR: hook failed unexpectedly (status $status), blocking." >&2; exit 2; fi' EXIT
+# Every check below relies on grep and sed. If either is unusable, block.
+if ! grep -q x <<< x || [ "$(printf a | sed -E 's/(a)/b/')" != b ]; then
+  echo "[check-dco] ERROR: self-test failed (grep or sed unusable), blocking." >&2
+  exit 2
+fi
 
 # Read the full stdin JSON.
 payload="$(cat || true)"

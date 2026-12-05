@@ -104,7 +104,7 @@ tool_dir() {
 section "raw payloads"
 for hook in block-dangerous.sh check-dco.sh; do
   run_hook "$hook" 'not json'
-  check "$hook: not json" block
+  check "$hook: not json" block "jq failed to parse"
   run_hook "$hook" '{"tool_input":{}}'
   check "$hook: no command" allow
 done
@@ -114,19 +114,33 @@ HOOK_PATH="$(tool_dir nojq cat sed grep head)"
 run_hook block-dangerous.sh "$(payload auto 'git branch -D foo')"
 check "no jq: git branch -D foo, auto" ask
 run_hook block-dangerous.sh "$(payload bypassPermissions 'git branch -D foo')"
-check "no jq: git branch -D foo, bypassPermissions" block
+check "no jq: git branch -D foo, bypassPermissions" block "permission_mode=bypassPermissions"
 run_hook check-dco.sh "$(payload - 'git commit -m x')"
-check "no jq: unsigned git commit" block
+check "no jq: unsigned git commit" block "without DCO sign-off"
 run_hook block-dangerous.sh "$(payload auto 'git  reset --hard')"
-check "no jq: git  reset --hard (two spaces), auto" block
+check "no jq: git  reset --hard (two spaces), auto" block "git reset --hard"
 HOOK_PATH=""
 
 section "normalisation failure"
 HOOK_PATH="$(tool_dir badsed cat grep head jq sed=fail)"
 for hook in block-dangerous.sh check-dco.sh; do
   run_hook "$hook" "$(payload auto 'git status')"
-  check "$hook: git status with sed broken" block
+  check "$hook: git status with sed broken" block "self-test failed"
 done
+HOOK_PATH=""
+
+section "self-test: grep broken"
+HOOK_PATH="$(tool_dir badgrep cat sed head jq grep=fail)"
+for hook in block-dangerous.sh check-dco.sh; do
+  run_hook "$hook" "$(payload auto 'git status')"
+  check "$hook: git status with grep broken" block "self-test failed"
+done
+HOOK_PATH=""
+
+section "exit trap"
+HOOK_PATH="$(tool_dir nohead cat sed grep head=fail)"
+run_hook check-dco.sh "$(payload - 'git status')"
+check "check-dco.sh: no jq, head failing" block "hook failed unexpectedly (status 1)"
 HOOK_PATH=""
 
 section "closed stdout"
@@ -134,7 +148,7 @@ printf '%s' "$(payload auto 'git branch -D foo')" | "$HOOK_BASH" "$HOOK_DIR/bloc
 HOOK_RC=$?
 HOOK_OUT=""
 HOOK_ERR="$(cat "$TMP/err")"
-check "git branch -D foo, auto, stdout closed" block
+check "git branch -D foo, auto, stdout closed" block "could not write the ask decision"
 
 section "HOME unset"
 HOOK_OUT="$(printf '%s' "$(payload auto 'git branch -D foo && rm -rf dist')" | env -u HOME "$HOOK_BASH" "$HOOK_DIR/block-dangerous.sh" 2>"$TMP/err")"
@@ -145,12 +159,12 @@ check "git branch -D foo && rm -rf dist, auto, HOME unset" ask
 section "long commands"
 PAD="$(head -c 50000 /dev/zero | tr '\0' x)"
 PAD4="$PAD$PAD$PAD$PAD"
-expect_dangerous block auto "git push --force fork main # $PAD"
-expect_dangerous block auto "git push --force fork main # $PAD4"
-expect_dangerous block auto "git -C . reset --hard # $PAD4"
+expect_dangerous block auto "git push --force fork main # $PAD" "git push --force"
+expect_dangerous block auto "git push --force fork main # $PAD4" "git push --force"
+expect_dangerous block auto "git -C . reset --hard # $PAD4" "git reset --hard"
 expect_dangerous ask auto "git branch -D old # $PAD4"
-expect_dco block "git commit -m x # $PAD"
-expect_dco block "git -C . commit -m x # $PAD4"
+expect_dco block "git commit -m x # $PAD" "without DCO sign-off"
+expect_dco block "git -C . commit -m x # $PAD4" "without DCO sign-off"
 expect_dco block "git commit -s -m \"x
 
 Co-Authored-By: Claude <noreply@anthropic.com>\" # $PAD4" AI-attribution
@@ -172,7 +186,7 @@ if [ -z "$HOOK_DIR_OVERRIDDEN" ]; then
   saved_dir="$HOOK_DIR"
   HOOK_DIR="$REPO_ROOT/.claude/hooks"
   run_hook block-dangerous.sh "$(payload auto 'git reset --hard')"
-  check "git reset --hard via .claude/hooks symlink" block
+  check "git reset --hard via .claude/hooks symlink" block "git reset --hard"
   HOOK_DIR="$saved_dir"
 fi
 
