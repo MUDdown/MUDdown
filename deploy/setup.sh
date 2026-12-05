@@ -63,7 +63,10 @@ apt-get -y -qq -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-
 # ── 2. Install core packages ─────────────────────────────────────────────────
 
 echo "==> Installing core packages..."
+# build-essential: npm ci runs node-gyp for better-sqlite3 even though it ships
+# prebuilds, because the lockfile drops its `gypfile: false` flag.
 apt-get install -y -qq \
+  build-essential \
   curl \
   git \
   ufw \
