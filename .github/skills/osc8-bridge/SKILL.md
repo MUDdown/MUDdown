@@ -110,7 +110,7 @@ Follow this ordered list when adding, say, `OSC_HYPERLINKS_STYLE` or a new MUD-c
 7. **Test at both levels**:
    - Bridge: add a NEW-ENVIRON parsing test in `new-environ.test.ts` that round-trips the capability name. Guards against typos across the pipeline.
    - Client: add a renderer test asserting the `?config=…` payload includes (and excludes) the field based on `Osc8Features`.
-8. **Update the features page** (`apps/website/src/pages/features.astro`) and the **bridge wiki** (`Telnet-Bridge.md` → "Mudlet / MUD-client integration" section). Update the AGENTS.md test count if tests were added.
+8. **Update the features page** (`apps/website/src/pages/features.astro`) and the **bridge wiki** (`Telnet-Bridge.md` → "Mudlet / MUD-client integration" section).
 9. **Checkbox** in `PROJECT_PLAN.md` if a roadmap item covers it.
 
 ## Common Pitfalls
