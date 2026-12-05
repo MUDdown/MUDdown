@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { parseSeed, seedRandom, resetRandom, random, rollD20, rollDice, resolveAttack } from "../src/helpers.js";
+import { parseSeed, seedRandom, resetRandom, random, rollD20, rollDice, resolveAttack, buildNpcAcknowledgement, buildTalkFillerMessages } from "../src/helpers.js";
 
 afterEach(() => resetRandom());
 
@@ -14,6 +14,17 @@ describe("seeded random", () => {
     seedRandom(42); const a = draw(20);
     seedRandom(42); const b = draw(20);
     expect(a).toEqual(b);
+  });
+  it("produces the pinned sequence for seed 1", () => {
+    seedRandom(1);
+    expect(draw(3)).toEqual([0.6270739405881613, 0.002735721180215478, 0.5274470399599522]);
+  });
+  it("seeds the default rng of the talk filler helpers", () => {
+    const run = () => {
+      seedRandom(5);
+      return Array.from({ length: 10 }, () => [buildNpcAcknowledgement("x", "X"), buildTalkFillerMessages("x", "X", "hello")]);
+    };
+    expect(run()).toEqual(run());
   });
   it("differs between seeds", () => {
     seedRandom(1); const a = draw(20);

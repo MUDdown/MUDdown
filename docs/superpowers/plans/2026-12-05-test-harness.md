@@ -267,7 +267,7 @@ A server SHOULD tell a client when it has finished handling a command.
 | `commandDone` | `true` | Every envelope the handler sent for that command precedes this one |
 
 - Output the handler awaits is sent before the acknowledgement. Output produced later (deferred narrative, timers, other players' actions) MAY arrive after it.
-- A command whose `id` is missing, empty, not a string, or longer than 128 characters is handled but not acknowledged.
+- A command whose `id` is missing, empty, not a string, or longer than 128 UTF-16 code units is handled but not acknowledged.
 - Messages dropped by rate limiting (§6.3.2) are not acknowledged.
 - A command that closes the connection is not acknowledged; the close is the completion signal.
 - `input` and `ping` messages are not acknowledged.
