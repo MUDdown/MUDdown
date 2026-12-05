@@ -94,6 +94,29 @@ describe("Session", () => {
     expect(m.muddown).toContain("earlybird");
   });
 
+  it("command() leaves an envelope that arrived before it for waitFor", async () => {
+    const a = await connect();
+    const b = await connect();
+    await a.command("say beforelook");
+    await vi.waitUntil(() => b.messages.some((m) => m.muddown.includes("beforelook")));
+    const r = await b.command("look");
+    expect(r.envelopes.some((m) => m.muddown.includes("beforelook"))).toBe(false);
+    const m = await b.waitFor((e) => e.muddown.includes("beforelook"), { timeout: 500 });
+    expect(m.muddown).toContain("beforelook");
+  });
+
+  it("waitFor does not match an envelope twice or one claimed by command()", async () => {
+    const a = await connect();
+    const b = await connect();
+    await a.command("say twice");
+    await b.waitFor((e) => e.muddown.includes("twice"));
+    await expect(b.waitFor((e) => e.muddown.includes("twice"), { timeout: 200 })).rejects.toThrow(/Timed out/);
+    const r = await b.command("look");
+    const room = r.replies.find((m) => m.type === "room");
+    expect(room).toBeDefined();
+    await expect(b.waitFor((e) => e === room, { timeout: 200 })).rejects.toThrow(/Timed out/);
+  });
+
   it("waitFor rejects on timeout with a count of envelopes seen", async () => {
     const s = await connect();
     await expect(s.waitFor(() => false, { timeout: 200 })).rejects.toThrow(/waitFor.*0 envelopes/);
@@ -132,6 +155,40 @@ describe("Session", () => {
     } finally {
       await own.exited;
       await rm(ownDir, { recursive: true, force: true });
+    }
+  });
+
+  it("waitFor returns an envelope that arrived before the server exited", async () => {
+    const ownDir = await mkdtemp(join(tmpdir(), "muddown-session-exit-"));
+    const own = await launchServer(ownDir);
+    try {
+      const opts = { serverExited: own.exited, serverTail: () => own.stderr.tail(10) };
+      const a = await connectSession(own.wsUrl, opts);
+      const b = await connectSession(own.wsUrl, opts);
+      await a.command("say lastwords");
+      await vi.waitUntil(() => b.messages.some((m) => m.muddown.includes("lastwords")));
+      process.kill(own.pid, "SIGKILL");
+      await own.exited;
+      const m = await b.waitFor((e) => e.muddown.includes("lastwords"));
+      expect(m.muddown).toContain("lastwords");
+      await expect(b.waitFor(() => false)).rejects.toThrow(/Server exited with code/);
+    } finally {
+      await own.exited;
+      await rm(ownDir, { recursive: true, force: true });
+    }
+  });
+
+  it("names the ready marker when connect times out", async () => {
+    const wss = new WebSocketServer({ port: 0 });
+    await new Promise((r) => wss.once("listening", r));
+    const addr = wss.address();
+    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+    try {
+      await expect(connectSession(`ws://localhost:${port}`, { timeout: 200 })).rejects.toThrow(
+        /waiting for the meta\.ready connect marker/,
+      );
+    } finally {
+      await new Promise((r) => wss.close(r));
     }
   });
 
