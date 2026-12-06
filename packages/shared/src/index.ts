@@ -344,3 +344,15 @@ export interface GameServerRecord {
   createdAt: string;            // ISO 8601
   updatedAt: string;            // ISO 8601
 }
+
+export type Color =
+  | { kind: "palette"; index: number }   // 0–255
+  | { kind: "rgb"; r: number; g: number; b: number };
+
+export interface TextStyle {
+  fg?: Color; bg?: Color;
+  bold?: true; faint?: true; italic?: true; underline?: true;
+  strike?: true; overline?: true; inverse?: true;
+}
+
+export interface TextRun { text: string; style?: TextStyle }

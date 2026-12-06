@@ -1,3 +1,4 @@
 export * from "./constants.js";
 export * from "./parser.js";
 export * from "./negotiator.js";
+export * from "./decoder.js";
