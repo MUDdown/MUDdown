@@ -4,3 +4,4 @@ export * from "./negotiator.js";
 export * from "./decoder.js";
 export * from "./ansi.js";
 export * from "./lines.js";
+export * from "./client.js";
