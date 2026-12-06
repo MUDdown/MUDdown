@@ -30,6 +30,35 @@ describe("Negotiator", () => {
     expect(sent(sub(n, 24, 1))).toEqual(reply("MTTS 2829"));
     expect(sent(sub(n, 24, 1))).toEqual(reply("MTTS 2829"));
   });
+  it("starts the terminal-type list over after DONT TTYPE and DO TTYPE", () => {
+    const n = make();
+    const reply = (text: string) => bytes(IAC, SB, 24, 0, text, IAC, SE);
+    ask(n, DO, 24);
+    expect(sent(sub(n, 24, 1))).toEqual(reply("MUDdown"));
+    expect(sent(sub(n, 24, 1))).toEqual(reply("XTERM-TRUECOLOR"));
+    expect(sent(ask(n, DONT, 24))).toEqual([IAC, WONT, 24]);
+    expect(sent(ask(n, DO, 24))).toEqual([IAC, WILL, 24]);
+    expect(sent(sub(n, 24, 1))).toEqual(reply("MUDdown"));
+  });
+  it("sends the minimum width for a NaN size", () => {
+    const n = make({ cols: Number.NaN });
+    expect(sent(ask(n, DO, 31))).toEqual([IAC, WILL, 31, IAC, SB, 31, 0, 20, 0, 24, IAC, SE]);
+  });
+  it("sends the minimum size when resized to NaN", () => {
+    const n = make();
+    ask(n, DO, 31);
+    expect(sent(n.resize(Number.NaN, 5))).toEqual([IAC, SB, 31, 0, 20, 0, 10, IAC, SE]);
+  });
+  it.each([
+    ["accepted TTYPE", 24],
+    ["accepted NAWS", 31],
+    ["accepted NEW-ENVIRON", 39],
+    ["refused LINEMODE", 34],
+  ])("does not answer a repeated DO for %s", (_label, option) => {
+    const n = make();
+    expect(sent(ask(n, DO, option))).not.toEqual([]);
+    expect(ask(n, DO, option)).toEqual([]);
+  });
   it("agrees to NAWS and sends the size", () => {
     expect(sent(ask(make(), DO, 31))).toEqual([IAC, WILL, 31, IAC, SB, 31, 0, 80, 0, 24, IAC, SE]);
   });

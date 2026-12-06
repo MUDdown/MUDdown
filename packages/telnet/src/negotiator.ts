@@ -111,7 +111,8 @@ const command = (verb: number, option: number): NegotiatorEffect => ({
   bytes: Uint8Array.from([IAC, verb, option]),
 });
 
-const clampSize = (value: number, min: number): number => Math.min(MAX_SIZE, Math.max(min, Math.floor(value)));
+const clampSize = (value: number, min: number): number =>
+  Number.isNaN(value) ? min : Math.min(MAX_SIZE, Math.max(min, Math.floor(value)));
 
 export class Negotiator {
   private cols: number;
@@ -148,6 +149,7 @@ export class Negotiator {
   private negotiate(verb: NegotiationVerb, option: number): NegotiatorEffect[] {
     const remoteSide = verb === WILL || verb === WONT;
     const last = remoteSide ? this.lastRemoteRequest : this.lastLocalRequest;
+    // A repeat of the last request for this option and direction is ignored so two peers never loop.
     if (last.get(option) === verb) return [];
     last.set(option, verb);
 
@@ -170,6 +172,7 @@ export class Negotiator {
         return option === OPT_NAWS ? [command(WILL, option), this.windowSize()] : [command(WILL, option)];
       case DONT:
         if (!this.localEnabled.delete(option)) return [];
+        if (option === OPT_TTYPE) this.ttypeStep = 0;
         return [command(WONT, option)];
     }
   }

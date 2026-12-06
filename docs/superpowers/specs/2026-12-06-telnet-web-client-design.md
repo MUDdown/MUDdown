@@ -122,7 +122,7 @@ Pure TypeScript. No DOM, no Node built-ins, no runtime dependencies, no timers o
 
 **1. Telnet parser.** A state machine over incoming chunks. It yields text bytes, commands (`GA`, `EOR`, `NOP`), option requests (`WILL`/`WONT`/`DO`/`DONT` plus the option), and subnegotiations. It must give the same result however the stream is split into chunks, including in the middle of an `IAC` sequence. `IAC IAC` is one 0xFF data byte. A subnegotiation longer than 64 KiB is dropped.
 
-**2. Negotiator.** Keeps per-option state so a request is answered once and never loops (RFC 1143). The answers come from a table, so later projects switch options on by changing data:
+**2. Negotiator.** Ignores a request identical to the last one received for that option and direction, so two peers never loop. The answers come from a table, so later projects switch options on by changing data:
 
 | Option | Answer | Behaviour |
 |--------|--------|-----------|

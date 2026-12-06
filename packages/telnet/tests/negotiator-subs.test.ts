@@ -40,6 +40,11 @@ describe("NEW-ENVIRON", () => {
     ask(n, DO, 39);
     expect(sent(sub(n, 39, ...bytes(1, 0, "A", 2, 0, "B")))).toEqual(env(0, 0, "A", 2, 0, "B"));
   });
+  it("doubles an IAC byte in a requested name when echoing it", () => {
+    const n = make();
+    ask(n, DO, 39);
+    expect(sent(sub(n, 39, ...bytes(1, 0, "A", 255)))).toEqual(env(0, 0, "A", 255, 255));
+  });
   it("stays silent before NEW-ENVIRON is agreed", () => {
     expect(sub(make(), 39, 1)).toEqual([]);
   });

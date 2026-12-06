@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { TelnetParser } from "../src/parser.js";
 import type { TelnetEvent } from "../src/parser.js";
-import { DO, EOR, GA, IAC, MAX_SUBNEGOTIATION, SB, SE, TELNET_CLIENT_VERSION, WILL } from "../src/constants.js";
+import { DO, DONT, EOR, GA, IAC, MAX_SUBNEGOTIATION, SB, SE, TELNET_CLIENT_VERSION, WILL, WONT } from "../src/constants.js";
 import { readFileSync } from "node:fs";
 
 const bytes = (...parts: (number | string)[]): Uint8Array =>
@@ -37,6 +37,12 @@ const EXPECTED: TelnetEvent[] = [
 ];
 
 describe("TelnetParser", () => {
+  it.each([WILL, WONT, DO, DONT] as const)("parses IAC %i <option> as a negotiate event followed by data", (verb) => {
+    expect(parse(bytes(IAC, verb, 24, "x"))).toEqual([
+      { kind: "negotiate", verb, option: 24 },
+      { kind: "data", bytes: bytes("x") },
+    ]);
+  });
   it("parses data, commands, option requests and subnegotiations", () => expect(parse(SAMPLE)).toEqual(EXPECTED));
   it("gives the same events wherever the stream is cut", () => {
     for (let i = 1; i < SAMPLE.length; i++) {
