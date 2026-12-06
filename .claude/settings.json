@@ -4,8 +4,8 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.github/hooks/check-dco.sh" },
-          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.github/hooks/block-dangerous.sh" }
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.github/hooks/check-dco.sh", "onFailure": "block" },
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.github/hooks/block-dangerous.sh", "onFailure": "block" }
         ]
       }
     ],

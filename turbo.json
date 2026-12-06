@@ -28,7 +28,7 @@
     },
     "//#test:hooks": {
       "env": ["HOOK_BASH"],
-      "inputs": [".github/hooks/**", ".claude/hooks/**"]
+      "inputs": [".github/hooks/**", ".claude/hooks/**", ".claude/settings.json"]
     },
     "clean": {
       "cache": false
