@@ -13,16 +13,23 @@ set -u
 TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$TESTS_DIR/../../.." && pwd)"
 HOOK_DIR_OVERRIDDEN="${HOOK_DIR:+yes}"
-HOOK_DIR="${HOOK_DIR:-$(cd "$TESTS_DIR/.." && pwd)}"
+# Absolute, since the hooks run from another directory (HOOK_CWD below).
+HOOK_DIR="$(cd "${HOOK_DIR:-$TESTS_DIR/..}" && pwd)" || { echo "hook tests: HOOK_DIR not found" >&2; exit 1; }
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "hook tests: jq is required to build payloads and judge ask output (brew install jq / apt install jq)" >&2
   exit 1
 fi
 HOOK_BASH="$(command -v "${HOOK_BASH:-bash}")" || { echo "hook tests: HOOK_BASH not found" >&2; exit 1; }
+case "$HOOK_BASH" in /*) ;; *) HOOK_BASH="$PWD/$HOOK_BASH" ;; esac # the hooks run from HOOK_CWD
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+
+# The hooks run from this directory. Its plan directories give a glob in an
+# rm argument something to match, so a hook that expands it gets caught.
+HOOK_CWD="$TMP/cwd"
+mkdir -p "$HOOK_CWD/.superpowers/sdd/a1" "$HOOK_CWD/.superpowers/sdd/b"
 
 PASSED=0
 FAILED=0
@@ -47,9 +54,9 @@ payload() {
 run_hook() {
   # HOOK_ENV: extra NAME=value words (no spaces) for the hook's environment.
   if [ -n "${HOOK_PATH:-}" ]; then
-    HOOK_OUT="$(printf '%s' "$2" | env ${HOOK_ENV:-} PATH="$HOOK_PATH" "$HOOK_BASH" "$HOOK_DIR/$1" 2>"$TMP/err")"
+    HOOK_OUT="$(cd "$HOOK_CWD" && printf '%s' "$2" | env ${HOOK_ENV:-} PATH="$HOOK_PATH" "$HOOK_BASH" "$HOOK_DIR/$1" 2>"$TMP/err")"
   else
-    HOOK_OUT="$(printf '%s' "$2" | env ${HOOK_ENV:-} "$HOOK_BASH" "$HOOK_DIR/$1" 2>"$TMP/err")"
+    HOOK_OUT="$(cd "$HOOK_CWD" && printf '%s' "$2" | env ${HOOK_ENV:-} "$HOOK_BASH" "$HOOK_DIR/$1" 2>"$TMP/err")"
   fi
   HOOK_RC=$?
   HOOK_ERR="$(cat "$TMP/err")"
