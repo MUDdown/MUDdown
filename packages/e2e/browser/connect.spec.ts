@@ -31,7 +31,7 @@ test("shows the address box and no game list while the list is empty", async ({ 
 test("rejects a bad address without connecting", async ({ page }) => {
   await open(page);
   await connectTo(page, "https://example.com");
-  await expect(page.getByRole("alert")).toHaveText("The address must start with wss://.");
+  await expect(page.getByRole("alert")).toHaveText("Use a wss:// address.");
   await expect(page.locator("#connect-session")).toBeHidden();
 });
 

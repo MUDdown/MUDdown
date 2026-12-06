@@ -14,7 +14,7 @@ export function terminalSize(
   charWidthPx: number,
   lineHeightPx: number,
 ): { cols: number; rows: number } {
-  if (!(charWidthPx > 0) || !(lineHeightPx > 0) || !Number.isFinite(charWidthPx) || !Number.isFinite(lineHeightPx)) {
+  if (![widthPx, heightPx, charWidthPx, lineHeightPx].every(Number.isFinite) || charWidthPx <= 0 || lineHeightPx <= 0) {
     return { cols: 80, rows: 24 };
   }
   return {
@@ -26,7 +26,7 @@ export function terminalSize(
 const ADDRESS_PROBLEMS: Record<GameAddressProblem, string> = {
   empty: "Enter a game address.",
   "not-a-url": "That is not a valid address.",
-  scheme: "The address must start with wss://.",
+  scheme: "Use a wss:// address.",
   insecure: "Only wss:// addresses can be used.",
   credentials: "The address must not contain a username or password.",
 };
