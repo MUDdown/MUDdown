@@ -105,7 +105,11 @@ import Base from "../layouts/Base.astro";
       button.type = "button";
       button.textContent = `Connect to ${game.name}`;
       button.addEventListener("click", () => choose(game.url, game.name, game.encoding));
-      item.append(name, " ", description, " ", button);
+      const site = document.createElement("a");
+      site.href = game.website;
+      site.rel = "noopener noreferrer";
+      site.textContent = "Website";
+      item.append(name, " ", description, " ", site, " ", button);
       gameList.append(item);
       gameButtons.set(game.id, button);
     }
@@ -113,6 +117,7 @@ import Base from "../layouts/Base.astro";
 
     addressButton.addEventListener("click", () => choose(address.value, undefined, undefined));
     address.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
       if (e.key === "Enter") choose(address.value, undefined, undefined);
     });
 
@@ -242,7 +247,7 @@ import Base from "../layouts/Base.astro";
           onInputHidden: (hidden) => {
             const wasHidden = inputHidden;
             setInputHidden(hidden);
-            // What was typed into the masked box goes when it is revealed, so it is never shown or sent as plain text.
+            // The box is emptied on every hidden-to-visible change, whatever the connection state, so what was typed while masked is never shown or sent as plain text.
             if (wasHidden && !hidden) input.value = "";
           },
           onClose: (info) => end(info),
@@ -288,6 +293,7 @@ import Base from "../layouts/Base.astro";
     // ── Input ───────────────────────────────────────────────────────
 
     input.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
       if (e.key === "Enter") {
         e.preventDefault();
         const value = input.value;
