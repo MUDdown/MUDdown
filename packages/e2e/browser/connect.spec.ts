@@ -68,6 +68,7 @@ test("plays through a login", async ({ page }) => {
     await expect(input).toHaveAttribute("type", "text");
 
     await expect(output).not.toContainText("s3cret");
+    await expect(page.locator("#connect-output .term-echo")).toHaveText(["1", "hero"]);
     await input.press("ArrowUp");
     await expect(input).toHaveValue("hero");
 
@@ -86,6 +87,8 @@ test("stores nothing", async ({ page }) => {
   const stub = await startTelnetStub({ script: [{ send: "hi\r\n" }, { expect: "x\r\n" }, { send: "ok\r\n" }] });
   try {
     await open(page);
+    const requests: string[] = [];
+    page.on("request", (req) => requests.push(req.url()));
     await connectTo(page, stub.url);
     const log = page.getByRole("log");
     const input = page.locator("#connect-input");
@@ -93,6 +96,7 @@ test("stores nothing", async ({ page }) => {
     await input.fill("x");
     await input.press("Enter");
     await expect(log).toContainText("ok");
+    expect(requests).toEqual([]);
 
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(await page.context().cookies(process.env.E2E_SITE_ORIGIN)).toEqual([]);
@@ -184,19 +188,113 @@ test("keeps at most 5,000 lines", async ({ page }) => {
     await connectTo(page, stub.url);
     const log = page.getByRole("log");
     await expect(log).toContainText("line 5200");
-    expect(await page.locator("#connect-output .term-line").count()).toBeLessThanOrEqual(5000);
+    const kept = await page.locator("#connect-output .term-line").count();
+    expect(kept).toBeLessThanOrEqual(5000);
+    expect(kept).toBeGreaterThan(4000);
     await expect(log).not.toContainText("line 0001");
+    await expect(log).toContainText("line 1201");
   } finally {
     await stub.stop();
   }
 });
 
 test("does not connect from a link", async ({ page }) => {
-  for (const path of ["/connect/#game=nope", "/connect/?url=wss://example.com"]) {
-    await open(page, path);
-    await expect(page.getByRole("heading", { name: "Connect to a game" })).toBeVisible();
-    await expect(page.locator("#connect-session")).toBeHidden();
-    await expect(page.locator("#connect-address")).toHaveValue("");
+  const stub = await startTelnetStub({ script: [{ send: "should never be seen\r\n" }] });
+  try {
+    for (const path of ["/connect/#game=nope", `/connect/?url=${encodeURIComponent(stub.url)}`]) {
+      await open(page, path);
+      await expect(page.getByRole("heading", { name: "Connect to a game" })).toBeVisible();
+      await expect(page.locator("#connect-session")).toBeHidden();
+      await expect(page.locator("#connect-address")).toHaveValue("");
+      // Prove the page script has run, so "nothing happened" is not just "nothing loaded yet".
+      await connectTo(page, "https://x");
+      await expect(page.getByRole("alert")).toHaveText("Use a wss:// address.");
+      await expect(page.locator("#connect-session")).toBeHidden();
+    }
+    expect(stub.connections()).toBe(0);
+  } finally {
+    await stub.stop();
+  }
+});
+
+test("sends an empty line when Enter is pressed on an empty box", async ({ page }) => {
+  const stub = await startTelnetStub({ script: [{ send: "--More--" }, { expect: "\r\n" }, { send: "page two\r\n" }] });
+  try {
+    await open(page);
+    await connectTo(page, stub.url);
+    await expect(page.getByRole("log")).toContainText("--More--");
+    await page.locator("#connect-input").press("Enter");
+    await expect(page.getByRole("log")).toContainText("page two");
+    expect(stub.problems()).toEqual([]);
+  } finally {
+    await stub.stop();
+  }
+});
+
+test("ignores Enter while an input method is composing", async ({ page }) => {
+  const stub = await startTelnetStub({ script: [{ send: "hello\r\n" }, { wait: 5000 }] });
+  try {
+    await open(page);
+    await connectTo(page, stub.url);
+    await expect(page.getByRole("log")).toContainText("hello");
+    const input = page.locator("#connect-input");
+    await input.fill("kon");
+    const before = stub.received().length;
+    await input.evaluate((el) => {
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
+    });
+    await page.waitForTimeout(300);
+    await expect(input).toHaveValue("kon");
+    expect(stub.received().length).toBe(before);
+  } finally {
+    await stub.stop();
+  }
+});
+
+test("says it could not connect when nothing is listening", async ({ page }) => {
+  const stub = await startTelnetStub({ script: [] });
+  const url = stub.url;
+  await stub.stop();
+  await open(page);
+  await connectTo(page, url);
+  const failure = `Could not connect to ${new URL(url).host}.`;
+  const notices = page.locator("#connect-output .client-notice");
+  await expect(notices.last()).toHaveText(failure);
+  await expect(notices.filter({ hasText: "Could not connect" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
+});
+
+test("tells the game the terminal size", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  const stub = await startTelnetStub({
+    script: [
+      { send: Uint8Array.from([255, 253, 31]) },
+      { expect: Uint8Array.from([255, 251, 31]) },
+      { send: "hi\r\n" },
+      { wait: 5000 },
+    ],
+  });
+  try {
+    await open(page);
+    await connectTo(page, stub.url);
+    await expect(page.getByRole("log")).toContainText("hi");
+    const findNaws = () => {
+      const b = stub.received();
+      for (let i = 0; i + 8 < b.length; i++) {
+        if (b[i] === 255 && b[i + 1] === 250 && b[i + 2] === 31 && b[i + 7] === 255 && b[i + 8] === 240) {
+          return { cols: b[i + 3] * 256 + b[i + 4], rows: b[i + 5] * 256 + b[i + 6] };
+        }
+      }
+      return undefined;
+    };
+    await expect.poll(findNaws).toBeDefined();
+    const size = findNaws();
+    expect(size?.cols).toBeGreaterThanOrEqual(21);
+    expect(size?.cols).toBeLessThanOrEqual(200);
+    expect(size?.rows).toBeGreaterThanOrEqual(10);
+    expect(size).not.toEqual({ cols: 80, rows: 24 });
+  } finally {
+    await stub.stop();
   }
 });
 

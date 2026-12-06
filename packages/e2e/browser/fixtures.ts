@@ -46,6 +46,8 @@ export const test = base.extend({
       if (msg.type() !== "error") return;
       // Chromium logs the 401 for the guest-detection probe as a console error.
       if (msg.location().url === authMe && msg.text().includes("401")) return;
+      // Chromium logs a refused WebSocket connection as a console error; the game stubs listen on localhost only.
+      if (/^WebSocket connection to 'wss?:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+\/?' failed/.test(msg.text())) return;
       problems.push(`console.error: ${msg.text()} (${msg.location().url})`);
     });
     page.on("response", (res) => {
