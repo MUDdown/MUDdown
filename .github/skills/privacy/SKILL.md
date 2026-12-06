@@ -16,6 +16,7 @@ You are auditing or modifying code that affects user data collection, storage, o
 | Character data (name, class, room, inventory, equipment, HP, XP) | SQLite `characters` table | During gameplay |
 | Session token | SQLite `auth_sessions` + HTTP-only cookie | On OAuth sign-in |
 | UI preferences (inventory mode, overlay position) | Browser `localStorage` | Client-side only |
+| Connect page sessions (game, input, output) | Nowhere. The browser connects directly to the third-party game server; MUDdown's servers see none of it | Never |
 
 ## What We Do NOT Collect
 
@@ -45,6 +46,8 @@ Source: `packages/server/src/auth.ts` — `SESSION_DURATION_MS` constant and `Se
 
 These never leave the browser. Source: `apps/website/src/pages/play.astro`.
 
+The Connect page (`apps/website/src/pages/connect.astro`) uses no localStorage keys. Beyond what the shared layout loads on every page (`/auth/me` and the fonts), its only network traffic is a direct WebSocket from the browser to the third-party game server the user chose.
+
 ## Compliance Tests
 
 `packages/server/tests/privacy-compliance.test.ts` automatically verifies:
@@ -57,6 +60,7 @@ These never leave the browser. Source: `apps/website/src/pages/play.astro`.
 - No analytics/tracking scripts in website source
 - Only documented `localStorage` keys are used
 - Only `muddown_session` cookie is set server-side
+- The Connect page stores nothing, makes no requests of its own, and never renders game text as markup; the policy has a "Connecting to Other Games" section
 
 Run: `cd packages/server && npm test` or `npx turbo run test`
 
@@ -69,7 +73,8 @@ When adding a feature that touches user data, verify:
 3. **New localStorage key?** → Add to the allowed keys in the compliance test and mention in the privacy policy.
 4. **New third-party service?** → Update the "Sharing" section and add no-tracking assertions.
 5. **New API that sends user data externally?** → Document in the privacy policy's sharing section.
-6. **Removing a data practice?** → Update the privacy policy to remove the claim and adjust tests.
+6. **A page that connects to third parties?** → Say in the privacy policy what the third party sees and that MUDdown's servers see nothing; extend the "connect page keeps sessions off MUDdown's servers" tests in `privacy-compliance.test.ts`; keep the nginx CSP policy in `deploy-nginx.test.ts` in step.
+7. **Removing a data practice?** → Update the privacy policy to remove the claim and adjust tests.
 
 ## File Locations
 

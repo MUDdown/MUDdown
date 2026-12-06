@@ -1126,3 +1126,126 @@ body:has(.play-section) footer {
 .discord-widget-section iframe { display: block; width: 100%; max-width: 350px; border-radius: var(--radius); border: 0; background: transparent; }
 .discord-fallback { margin-top: 0.75rem; font-size: 0.85rem; color: var(--text-dim); }
 .discord-fallback a { color: var(--accent); }
+
+/* ── Connect page (telnet games) ────────────── */
+
+#connect-chooser { padding: 1rem; }
+#connect-games { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1rem; list-style: none; padding: 0; }
+#connect-games[hidden], #connect-session[hidden] { display: none; }
+#connect-address { width: 100%; max-width: 32rem; }
+#connect-address-btn { margin-left: 0.5rem; }
+#connect-address-error { color: var(--red); margin-top: 0.5rem; }
+
+#connect-session {
+  background: var(--bg-surface);
+  border-top: 1px solid #2a3444;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  height: 75vh;
+  min-height: 18rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+#connect-status {
+  padding: 0.25rem 1rem;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+#connect-toggle, #connect-back { cursor: pointer; }
+
+#connect-output {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.5rem 1rem;
+  line-height: 1.4;
+}
+
+#connect-input-row {
+  display: flex;
+  border-top: 1px solid #2a3444;
+}
+#connect-prompt {
+  padding: 0.75rem;
+  color: var(--green);
+  font-family: var(--font-mono);
+  user-select: none;
+}
+#connect-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--text-bright);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  padding: 0.75rem 0.5rem;
+  outline: none;
+}
+#connect-input::placeholder { color: var(--text-dim); }
+
+#connect-output .term-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 1.4em;
+}
+
+/* Before the palette rules so a palette colour wins over the plain-inverse pair. */
+#connect-output .term-inverse { color: var(--bg-surface); background-color: var(--text); }
+
+#connect-output .fg-0 { color: #8a929a; }
+#connect-output .fg-1 { color: #e06c75; }
+#connect-output .fg-2 { color: #4ec97b; }
+#connect-output .fg-3 { color: #d9b44a; }
+#connect-output .fg-4 { color: #6b8cff; }
+#connect-output .fg-5 { color: #c678dd; }
+#connect-output .fg-6 { color: #4ec9d4; }
+#connect-output .fg-7 { color: #d0d4d8; }
+#connect-output .fg-8 { color: #9aa3ad; }
+#connect-output .fg-9 { color: #ff8a8a; }
+#connect-output .fg-10 { color: #7dff9e; }
+#connect-output .fg-11 { color: #fff08a; }
+#connect-output .fg-12 { color: #8fb0ff; }
+#connect-output .fg-13 { color: #e59cff; }
+#connect-output .fg-14 { color: #8ff0ff; }
+#connect-output .fg-15 { color: #ffffff; }
+
+#connect-output .bg-0 { background-color: #1c232b; }
+#connect-output .bg-1 { background-color: #8b2a33; }
+#connect-output .bg-2 { background-color: #1f6b3a; }
+#connect-output .bg-3 { background-color: #8a6d1a; }
+#connect-output .bg-4 { background-color: #2b4a9c; }
+#connect-output .bg-5 { background-color: #7a3a8c; }
+#connect-output .bg-6 { background-color: #1f7580; }
+#connect-output .bg-7 { background-color: #8a929a; }
+#connect-output .bg-8 { background-color: #3a444f; }
+#connect-output .bg-9 { background-color: #c0444f; }
+#connect-output .bg-10 { background-color: #2f9a58; }
+#connect-output .bg-11 { background-color: #b8962f; }
+#connect-output .bg-12 { background-color: #4a6fd0; }
+#connect-output .bg-13 { background-color: #a35cb8; }
+#connect-output .bg-14 { background-color: #35a0ac; }
+#connect-output .bg-15 { background-color: #c8d0d8; }
+
+#connect-output .term-bold { font-weight: 700; }
+#connect-output .term-faint { opacity: 0.6; }
+#connect-output .term-italic { font-style: italic; }
+#connect-output .term-underline,
+#connect-output .term-strike,
+#connect-output .term-overline {
+  text-decoration-line: var(--td-underline, ) var(--td-strike, ) var(--td-overline, );
+}
+#connect-output .term-underline { --td-underline: underline; }
+#connect-output .term-strike { --td-strike: line-through; }
+#connect-output .term-overline { --td-overline: overline; }
+
+#connect-output .term-echo { opacity: 0.6; }
+#connect-output .client-notice {
+  font-family: var(--font-body);
+  white-space: normal;
+  display: block;
+  padding: 0.25rem 0.75rem;
+  margin: 0.25rem 0;
+  color: var(--text);
+  background-color: rgba(255, 255, 255, 0.06);
+  border-left: 3px solid var(--accent);
+}

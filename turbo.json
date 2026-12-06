@@ -24,7 +24,13 @@
     },
     "@muddown/server#test": {
       "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/e2e/world/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/e2e/world/**",
+        "$TURBO_ROOT$/deploy/nginx/**",
+        "$TURBO_ROOT$/deploy/*.sh",
+        "$TURBO_ROOT$/apps/website/src/pages/**"
+      ]
     },
     "//#test:hooks": {
       "env": ["HOOK_BASH"],
