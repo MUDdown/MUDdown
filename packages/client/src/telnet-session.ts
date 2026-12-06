@@ -26,6 +26,7 @@ export interface TelnetSessionOptions {
   rows: number;
   encoding?: "utf-8" | "latin1";
   quietMs?: number;
+  openTimeoutMs?: number;
 }
 
 function newId(): string {
@@ -44,11 +45,13 @@ export class TelnetSession {
   private readonly url: string;
   private readonly encoding: "utf-8" | "latin1" | undefined;
   private readonly quietMs: number;
+  private readonly openTimeoutMs: number;
   private readonly events: TelnetSessionEvents;
   private cols: number;
   private rows: number;
   private ws: WebSocket | null = null;
   private client: TelnetClient | null = null;
+  private openTimer: ReturnType<typeof setTimeout> | null = null;
   private quietTimer: ReturnType<typeof setTimeout> | null = null;
   private promptId: string | undefined;
   private inputHidden = false;
@@ -60,14 +63,19 @@ export class TelnetSession {
     this.rows = options.rows;
     this.encoding = options.encoding;
     this.quietMs = options.quietMs ?? 250;
+    this.openTimeoutMs = options.openTimeoutMs ?? 15_000;
     this.events = events;
   }
 
   connect(): void {
+    if (this.ws) return;
     this.attempt(true);
   }
 
-  /** Send a line of input. Returns false when the connection is not open. */
+  /**
+   * Send a line of input. Returns false when the connection is not open.
+   * Shows any waiting partial line first, so later output cannot replace it.
+   */
   send(text: string): boolean {
     if (!this.connected || !this.client) return false;
     this.handle(this.client.sendLine(text));
@@ -84,6 +92,7 @@ export class TelnetSession {
   dispose(): void {
     this.disposed = true;
     this.clearQuietTimer();
+    this.clearOpenTimer();
     this.ws?.close();
     this.ws = null;
   }
@@ -103,7 +112,7 @@ export class TelnetSession {
       clientName: TELNET_CLIENT_NAME,
       clientVersion: TELNET_CLIENT_VERSION,
       terminalType: TELNET_TERMINAL_TYPE,
-      secure: this.url.startsWith("wss:"),
+      secure: new URL(this.url).protocol === "wss:",
       cols: this.cols,
       rows: this.rows,
       encoding: this.encoding,
@@ -113,9 +122,29 @@ export class TelnetSession {
     let opened = false;
     const current = () => !this.disposed && this.ws === ws;
 
+    // A host that accepts TCP but never answers the upgrade would leave the page connecting for minutes.
+    const failBeforeOpen = (code: number, reason: string) => {
+      this.clearOpenTimer();
+      // An endpoint that selects none of the subprotocols gets a second attempt without them.
+      if (withSubprotocols) {
+        this.attempt(false);
+        return;
+      }
+      this.events.onClose?.({ code, reason, opened: false });
+    };
+    this.clearOpenTimer();
+    this.openTimer = setTimeout(() => {
+      this.openTimer = null;
+      if (!current()) return;
+      this.ws = null;
+      ws.close();
+      failBeforeOpen(1006, "");
+    }, this.openTimeoutMs);
+
     ws.onopen = () => {
       if (!current()) return;
       opened = true;
+      this.clearOpenTimer();
       this.events.onOpen?.();
     };
 
@@ -125,6 +154,7 @@ export class TelnetSession {
       let chunk: Uint8Array;
       if (typeof data === "string") chunk = new TextEncoder().encode(data);
       else if (data instanceof ArrayBuffer) chunk = new Uint8Array(data);
+      else if (ArrayBuffer.isView(data)) chunk = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
       else return;
       try {
         this.handle(this.client.receive(chunk));
@@ -135,11 +165,13 @@ export class TelnetSession {
 
     ws.onclose = (event: CloseEvent) => {
       if (!current()) return;
-      if (!opened && withSubprotocols) {
-        this.attempt(false);
+      this.clearOpenTimer();
+      if (!opened) {
+        failBeforeOpen(event.code, event.reason);
         return;
       }
       this.clearQuietTimer();
+      // Nested so input is unmasked and onClose fires even if rendering throws.
       try {
         if (this.client) this.handle(this.client.quiet());
       } finally {
@@ -155,8 +187,16 @@ export class TelnetSession {
     };
   }
 
+  private clearOpenTimer(): void {
+    if (this.openTimer !== null) {
+      clearTimeout(this.openTimer);
+      this.openTimer = null;
+    }
+  }
+
   private restartQuietTimer(): void {
     this.clearQuietTimer();
+    // A prompt with no GA/EOR is shown once the game has been quiet this long.
     this.quietTimer = setTimeout(() => {
       this.quietTimer = null;
       if (this.disposed || !this.client) return;
@@ -191,7 +231,7 @@ export class TelnetSession {
         this.promptId = undefined;
         continue;
       }
-      flush();
+      if (event.kind !== "bell" && event.kind !== "osc") flush();
       switch (event.kind) {
         case "prompt": {
           const replaces = event.replaces ? this.promptId : undefined;
@@ -209,6 +249,7 @@ export class TelnetSession {
           this.events.onBell?.();
           break;
         case "osc":
+          // OSC from untrusted output is ignored in this project.
           break;
       }
     }

@@ -28,6 +28,7 @@ export function parseGameAddress(input: string): GameAddress {
     return { ok: false, reason: "scheme" };
   }
 
+  // `new WebSocket` throws on a URL with a fragment.
   parsed.hash = "";
   return { ok: true, url: parsed.href, host: parsed.host, secure };
 }

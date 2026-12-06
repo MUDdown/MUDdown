@@ -127,7 +127,7 @@ describe("TelnetSession", () => {
     expect(messages().map((m) => m.meta.terminal.lines.length)).toEqual([200, 200, 50]);
   });
 
-  it("sends a prompt as its own message after the quiet period", () => {
+  it("emits a waiting prompt as its own message after the quiet period", () => {
     const { handlers, messages } = setup();
     instances[0].open();
     instances[0].message(frame("a\r\nChoice [1]: "));
@@ -261,6 +261,124 @@ describe("TelnetSession", () => {
     expect(handlers.onMessage).toHaveBeenCalledTimes(2);
     expect(messages()[1].meta.terminal.prompt).toBe(true);
     expect(messages()[1].meta.terminal.lines).toEqual([[{ text: "Name: " }]]);
+  });
+
+  it("gives up on an opening handshake that never finishes, retrying once without subprotocols", () => {
+    const { handlers } = setup();
+    vi.advanceTimersByTime(14_999);
+    expect(instances).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(instances).toHaveLength(2);
+    expect(instances[1].protocols).toBeUndefined();
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(15_000);
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+    expect(handlers.onClose).toHaveBeenCalledWith({ code: 1006, reason: "", opened: false });
+    vi.advanceTimersByTime(60_000);
+    expect(instances).toHaveLength(2);
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("does not time out a connection that opened", () => {
+    const { handlers } = setup();
+    instances[0].open();
+    vi.advanceTimersByTime(60_000);
+    expect(instances).toHaveLength(1);
+    expect(handlers.onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps a frame's lines together when each carries an OSC", () => {
+    const { messages } = setup();
+    instances[0].open();
+    instances[0].message(frame("\x1b]8;;x\x1b\\one\r\n\x1b]8;;x\x1b\\two\r\n\x1b]8;;x\x1b\\three\r\n"));
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0].meta.terminal.lines).toHaveLength(3);
+  });
+
+  it("keeps a frame's lines together across a bell", () => {
+    const { handlers, messages } = setup();
+    instances[0].open();
+    instances[0].message(frame("one\r\n\x07two\r\n"));
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0].meta.terminal.lines).toHaveLength(2);
+    expect(handlers.onBell).toHaveBeenCalledOnce();
+  });
+
+  it("opens one socket when connect is called twice", () => {
+    const { session } = setup();
+    session.connect();
+    expect(instances).toHaveLength(1);
+  });
+
+  it("accepts a byte-view frame", () => {
+    const { messages } = setup();
+    instances[0].open();
+    instances[0].onmessage?.({ data: new Uint8Array(frame("hi\r\n")) as unknown as ArrayBuffer });
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0].meta.terminal.lines).toEqual([[{ text: "hi" }]]);
+  });
+
+  it.each([
+    ["WSS://example.com/", 2829],
+    ["ws://localhost:4000/", 781],
+  ])("reports MTTS for %s", (url, mtts) => {
+    const handlers = { onOpen: vi.fn() };
+    const session = new TelnetSession({ url, cols: 80, rows: 24 }, handlers);
+    session.connect();
+    instances[0].open();
+    instances[0].message(frame(IAC, DO, 24));
+    for (let i = 0; i < 3; i++) instances[0].message(frame(IAC, 250, 24, 1, IAC, 240));
+    const sent = instances[0].sent.map(text).join("|");
+    expect(sent).toContain(`MTTS ${mtts}`);
+  });
+
+  it("replaces a prompt with a prompt, then a line, in a chain", () => {
+    const { messages } = setup();
+    instances[0].open();
+    instances[0].message(frame("Loading"));
+    vi.advanceTimersByTime(250);
+    const a = messages()[0];
+    instances[0].message(frame("... done"));
+    vi.advanceTimersByTime(250);
+    const b = messages()[1];
+    expect(b.meta.terminal.replaces).toBe(a.id);
+    expect(b.meta.terminal.lines).toEqual([[{ text: "Loading... done" }]]);
+    instances[0].message(frame("\r\n"));
+    expect(messages()[2].meta.terminal.replaces).toBe(b.id);
+  });
+
+  it("restarts the quiet timer on every frame", () => {
+    const { handlers, messages } = setup();
+    instances[0].open();
+    instances[0].message(frame("Na"));
+    vi.advanceTimersByTime(200);
+    instances[0].message(frame("me: "));
+    vi.advanceTimersByTime(200);
+    expect(handlers.onMessage).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(50);
+    expect(handlers.onMessage).toHaveBeenCalledOnce();
+    expect(messages()[0].meta.terminal.lines).toEqual([[{ text: "Name: " }]]);
+    expect(messages()[0].meta.terminal.replaces).toBeUndefined();
+  });
+
+  it("still reports the close when the visible-input handler throws", () => {
+    const { handlers } = setup();
+    instances[0].open();
+    instances[0].message(frame(IAC, WILL, 1));
+    handlers.onInputHidden.mockImplementation(() => {
+      throw new Error("handler failed");
+    });
+    expect(() => instances[0].closeFrom(1006, "")).toThrow("handler failed");
+    expect(handlers.onClose).toHaveBeenCalledWith({ code: 1006, reason: "", opened: true });
+  });
+
+  it("encodes input with the chosen encoding", () => {
+    const session = new TelnetSession({ url: "wss://example.com", cols: 80, rows: 24, encoding: "latin1" });
+    session.connect();
+    instances[0].open();
+    session.send("café");
+    const sent = instances[0].sent;
+    expect([...sent[sent.length - 1]]).toEqual([0x63, 0x61, 0x66, 0xe9, 13, 10]);
   });
 
   it("is silent after dispose", () => {

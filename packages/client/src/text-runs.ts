@@ -7,6 +7,7 @@ const hex2 = (n: number): string => n.toString(16).padStart(2, "0");
 
 const isByte = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= 255;
 
+/** Hex colour for a palette index; only defined for 16-255 (0-15 are theme colours rendered by class). */
 export function paletteHex(index: number): string {
   if (index >= 232) {
     const g = 8 + 10 * (index - 232);

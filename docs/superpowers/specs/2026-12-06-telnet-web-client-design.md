@@ -201,7 +201,7 @@ interface TerminalMessage {
 - Feeds Layer 1 and sends what it asks to send.
 - Owns the quiet timer: 250 ms after the last bytes, it tells the line stage the connection is quiet.
 - Groups the complete lines from one incoming frame into one `TerminalMessage`, at most 200 lines each. A prompt is sent as its own message.
-- Events: opened, message, input hidden or visible, closed (with the close code and reason), error. Methods: send a line, report a new size, dispose.
+- Events: opened, message, input hidden or visible, closed (with the close code and reason, and whether the connection ever opened). A failed connection is reported as a close with `opened: false`; browsers always follow an error with a close, so there is no separate error event. Methods: send a line, report a new size, dispose.
 - No automatic reconnect.
 
 **Address check.** One function decides whether an address may be connected to. It accepts `wss://host[:port][/path]`. It accepts `ws://` only for `localhost`, `127.0.0.1` and `[::1]`, for development and tests. It rejects anything with a username or password in it, and anything that is not a WebSocket URL. It returns the address to connect to and the host name to show the player.
