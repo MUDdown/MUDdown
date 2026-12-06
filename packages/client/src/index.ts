@@ -20,3 +20,4 @@ export type {
   BlockStyles,
 } from "./terminal-renderer.js";
 export { buildTerminalMessage, terminalFallback } from "./terminal-message.js";
+export { renderTextRuns, paletteHex } from "./text-runs.js";
