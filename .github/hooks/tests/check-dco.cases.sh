@@ -56,8 +56,12 @@ expect_dco allow 'git add -A && git commit -s -m x'
 expect_dco allow 'git commit -s -m a && git commit -s -m b'
 expect_dco allow 'git commit -s -m a && git commit --signoff -m b'
 expect_dco allow $'git commit -m "a\001b" -s'
+expect_dco block $'git commit -m x --sign\001off' 'without DCO sign-off'
+expect_dco block $'git commit -m "x -\001s y"' 'without DCO sign-off'
+expect_dco block $'git commit -m "x" -m "Signed-\001off-by: A B <a@b.c>"' 'without DCO sign-off'
 expect_dco allow $'git commit -s -m a && git commit -m "$(cat <<\'EOF\'\nb\n\nSigned-off-by: A B <a@b.c>\nEOF\n)"'
 expect_dco block 'git commit -s -m "x; git commit later"' 'without DCO sign-off' # known false block: a commit start inside the message
+expect_dco block 'git commit -s -m a && echo "then; git commit again"' 'without DCO sign-off' # known false block: a commit start inside another command's text
 expect_dco allow 'git commit -s -m a && time git commit -m b' # known false negative: a prefix word hides the second commit
 expect_dco allow 'git commit -m a && grep -s x f' # known false negative: a later command's -s counts
 expect_dco allow 'git commit -s -m a && git -C . commit -m b' # known false negative: the original decides, and git -C . commit is not a start there
@@ -68,6 +72,9 @@ MANY=""
 for _ in $(seq 1000); do MANY="$MANY git commit -s -m x;"; done
 expect_dco block "$MANY git commit -m y" 'without DCO sign-off'
 expect_dco allow "$MANY"
+BIG="$(printf '%0200000d' 0)"
+expect_dco allow "echo $BIG; git commit -s -m x"
+expect_dco block "echo $BIG; git commit -m x" 'without DCO sign-off'
 
 section "sign-off hidden in a global option value"
 expect_dco block "git -c core.pager='less -s' commit -m x" 'without DCO sign-off'

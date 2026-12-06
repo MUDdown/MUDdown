@@ -125,11 +125,13 @@ has_commit() {
 }
 
 # A commit start is `git commit` at the start of a line or right after `;`,
-# `&` or `|`. mark_commits drops any marker byte already in the text, then puts
+# `&` or `|`. mark_commits turns any marker byte already in the text into
+# another non-blank byte (deleting it could join `--sign` and `off`), then puts
 # one just before each start, so the text splits into one piece per commit.
 COMMIT_MARK=$'\001'
+COMMIT_MARK_SUB=$'\002'
 mark_commits() {
-  printf '%s' "${1//$COMMIT_MARK/}" |
+  printf '%s' "${1//$COMMIT_MARK/$COMMIT_MARK_SUB}" |
     LC_ALL=C sed -E "s/(^|[;&|])([[:blank:]]*git[[:blank:]]+commit([[:space:]]|\$))/\\1$COMMIT_MARK\\2/g"
 }
 
@@ -171,7 +173,8 @@ check_copy() {
     fi
     first=false
     [ "$piece" != "$rest" ] || break
-    rest="${rest#*"$COMMIT_MARK"}"
+    # Cut by length: `${rest#*mark}` rescans the text from the start each time.
+    rest="${rest:$((${#piece} + 1))}"
   done
   # The caller saw a commit in this copy; if no piece shows one, judge the
   # whole copy as before rather than let it through.
