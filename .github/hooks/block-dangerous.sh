@@ -192,9 +192,48 @@ check_rm_args() {
           # Anything else under the workspace is also blocked — too risky.
           block "rm -rf outside build directories: $tok" ;;
       esac
+      # A path that passed: judge it as bash reads it too. An expansion can
+      # produce anything, and quotes or backslashes can hide `..` or a dot
+      # glob (`.''.`, `\.?`).
+      case "$tok" in
+        *[\$\`]*) block "rm -rf path holds an expansion the hook can't see: $tok" ;;
+      esac
+      case "${tok//[\"\'\\]/}" in
+        *..*|.[*?[]*|*/.[*?[]*) block "rm -rf with parent traversal: $tok" ;;
+      esac
     done
   fi
 }
+
+# rm_args_end: an awk program that cuts each line at the first `;`, `&` or
+# `|` that ends the command, so `rm -rf dist && ls` judges only `-rf dist`.
+# Only a cut that can't drop a real rm argument is made: a separator inside
+# quotes, after a backslash or in a redirect (`2>&1`, `&>`, `>|`) is not one,
+# and a line with a command substitution, backtick, `(` or `{` before any
+# separator is kept whole.
+rm_args_end='
+{
+  s = $0; n = length(s); q = ""; cut = 0
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (q == "s") { if (c == "\047") q = ""; continue }
+    if (c == "\\") { i++; continue }
+    if (q == "a") { if (c == "\047") q = ""; continue }
+    if (c == "`" || (c == "$" && substr(s, i + 1, 1) == "(")) break
+    if (q == "d") { if (c == "\"") q = ""; continue }
+    if (c == "\047") { q = "s"; continue }
+    if (c == "\"") { q = "d"; continue }
+    if (c == "$" && substr(s, i + 1, 1) == "\047") { q = "a"; i++; continue }
+    if (c == "(" || c == "{") break
+    if (c == ";" || c == "&" || c == "|") {
+      p = substr(s, i - 1, 1)
+      if (p == ">" || p == "<") continue
+      if (c == "&" && substr(s, i + 1, 1) == ">") { i++; continue }
+      cut = i; break
+    }
+  }
+  if (cut) print substr(s, 1, cut - 1); else print s
+}'
 
 # Every check, run on one copy of the command. block() exits the hook at once
 # and ask_human() only records its reason, so call this directly, never in a
@@ -291,9 +330,15 @@ check_copy() {
   # build/output directories. Handles separated (`rm -r -f`) and long-form
   # (`rm --recursive --force`) flags as well as the contiguous `rm -rf` form.
   if grep -qE '(^|[[:space:]])rm[[:space:]]' <<< "$cmd"; then
-    # Strip everything up to and including the last `rm` token on each line
-    # (the greedy `.*`), and judge what follows.
-    args="$(printf '%s' "$cmd" | sed -E 's/^(.*[[:space:]])?rm[[:space:]]+//')"
+    # On each line with an `rm`, strip everything up to and including the last
+    # `rm` token (the greedy `.*`), and judge what follows up to the first
+    # separator outside quotes (see rm_args_end). Lines without an `rm` are
+    # not rm arguments.
+    if ! args="$(printf '%s\n' "$cmd" |
+      LC_ALL=C sed -E -n '/(^|[[:space:]])rm[[:space:]]/{s/^(.*[[:space:]])?rm[[:space:]]+//;p;}' |
+      LC_ALL=C awk "$rm_args_end")"; then
+      block "could not read the rm arguments"
+    fi
     check_rm_args "$args"
   fi
   # The check above judges only the last `rm` on each line. So also split into

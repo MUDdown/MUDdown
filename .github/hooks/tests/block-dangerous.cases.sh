@@ -112,7 +112,7 @@ expect_dangerous block auto 'rm "a;b" -rf src' 'rm -rf outside build directories
 expect_dangerous block auto $'rm \\\n-rf src' 'rm -rf outside build directories'
 expect_dangerous block auto $'rm -rf ~/foo \\\n&& rm x' 'rm -rf with absolute path'
 expect_dangerous block auto $'rm -rf dist\nrm x' 'rm -rf outside build directories'
-expect_dangerous block auto $'rm -rf dist\necho done' 'rm -rf outside build directories'
+expect_dangerous allow auto $'rm -rf dist\necho done' # was blocked on main: a later line's words were read as rm arguments
 expect_dangerous allow auto $'rm -rf dist \\\nnode_modules' # was blocked on main: the continuation was read as an rm target
 expect_dangerous block auto $'rm -rf build\\\nout' 'rm -rf outside build directories' # was allowed on main: the continuation was read as a space, so the path split into two build directories
 expect_dangerous block auto $'rm -rf dist\\\ndist' 'rm -rf outside build directories' # was allowed on main: the continuation was read as a space, so the path split into two build directories
@@ -183,6 +183,44 @@ expect_dangerous block auto 'rm -rf .superpowers/sdd/.?' 'parent traversal'
 expect_dangerous allow auto 'rm -rf dist/*'
 expect_dangerous allow auto 'rm -rf node_modules/.cache'
 expect_dangerous allow auto 'rm -rf dist/a.*'
+
+section "rm -rf: a chained command is not an rm argument"
+expect_dangerous allow auto 'rm -rf dist && ls -A x' # was blocked on main: the words after && were read as rm arguments
+expect_dangerous allow auto 'rm -rf dist; ls' # was blocked on main: the words after ; were read as rm arguments
+expect_dangerous allow auto 'rm -rf dist || echo failed' # was blocked on main: the words after || were read as rm arguments
+expect_dangerous allow auto 'rm -rf dist | cat' # was blocked on main: the words after | were read as rm arguments
+expect_dangerous allow auto 'rm -rf dist & wait' # was blocked on main: the words after & were read as rm arguments
+expect_dangerous allow auto 'rm -rf dist&&ls' # was blocked on main: the words after && were read as rm arguments
+expect_dangerous allow auto 'rm -rf dist && echo "rm -rf /"' # was blocked on main: the words after && were read as rm arguments
+expect_dangerous ask auto 'rm -rf .superpowers/sdd/p && ls' # was blocked on main: the words after && were read as rm arguments
+expect_dangerous block auto 'rm -rf dist && ls; rm -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist \; src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf dist \';\' src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist ";" src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf dist $\'\\\';\' src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist "a\";" src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist $(echo ;) src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist `echo ;` src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist &>/dev/null src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist &>>log src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist 2>&1 src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist <&0 src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist >| log src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist # ; src' 'rm -rf outside build directories'
+
+section "rm -rf: quoted, escaped or expanded traversal"
+expect_dangerous block auto 'rm -rf dist/.""./x' 'parent traversal' # was allowed on main: quotes hid ..
+expect_dangerous block auto $'rm -rf dist/.\'\'./x' 'parent traversal' # was allowed on main: quotes hid ..
+expect_dangerous block auto 'rm -rf dist/\.\./x' 'parent traversal' # was allowed on main: backslashes hid ..
+expect_dangerous block auto 'rm -rf node_modules/\.?/x' 'parent traversal' # was allowed on main: a backslash hid a dot glob
+expect_dangerous block auto 'rm -rf node_modules/"."?/x' 'parent traversal' # was allowed on main: quotes hid a dot glob
+expect_dangerous block auto $'rm -rf node_modules/\'.\'*/x' 'parent traversal' # was allowed on main: quotes hid a dot glob
+expect_dangerous block auto 'rm -rf dist/$X' 'expansion' # was allowed on main: the hook can't see what it expands to
+expect_dangerous block auto 'rm -rf dist/$(pwd)' 'expansion' # was allowed on main: the hook can't see what it expands to
+expect_dangerous block auto 'rm -rf dist/`pwd`' 'expansion' # was allowed on main: the hook can't see what it expands to
+expect_dangerous block auto $'rm -rf dist/$\'\\x2e\\x2e\'/x' 'expansion' # was allowed on main: the hook can't see what it expands to
+expect_dangerous allow auto 'rm -rf dist/a.b'
+expect_dangerous allow auto 'rm -rf node_modules/.cache'
 
 section "git reset --hard in either order"
 expect_dangerous block auto 'echo --hard | xargs git reset' 'git reset --hard' # was allowed by the per-copy check: --hard came before git reset
