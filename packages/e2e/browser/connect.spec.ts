@@ -231,6 +231,25 @@ test("sends an empty line when Enter is pressed on an empty box", async ({ page 
   }
 });
 
+test("gives each command sent before a reply its own line", async ({ page }) => {
+  const stub = await startTelnetStub({ script: [{ send: "> " }, { wait: 5000 }] });
+  try {
+    await open(page);
+    await connectTo(page, stub.url);
+    const output = page.locator("#connect-output");
+    await expect(output.locator(".term-prompt")).toHaveText(">");
+    const input = page.locator("#connect-input");
+    await input.fill("look");
+    await input.press("Enter");
+    await input.fill("north");
+    await input.press("Enter");
+    await expect(output.locator(".term-line:has(.term-echo)")).toHaveText([/^>\s*look$/, "north"]);
+    await expect(output).not.toContainText("looknorth", { useInnerText: true });
+  } finally {
+    await stub.stop();
+  }
+});
+
 test("ignores Enter while an input method is composing", async ({ page }) => {
   const stub = await startTelnetStub({ script: [{ send: "hello\r\n" }, { wait: 5000 }] });
   try {

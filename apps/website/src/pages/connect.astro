@@ -157,6 +157,8 @@ import Base from "../layouts/Base.astro";
           const line = last.lastElementChild ?? last;
           if (line.lastChild?.nodeName === "BR") line.lastChild.remove();
           line.append(span);
+          // The prompt has its answer; a second command sent before the game replies goes on its own line.
+          last.classList.remove("term-prompt");
           return;
         }
         const block = document.createElement("div");
