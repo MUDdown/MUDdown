@@ -189,6 +189,45 @@ describe("muddown-harness CLI", () => {
     expect(result.stderr).not.toBe("");
   });
 
+  it("relay exits 2 with usage when --target is missing or malformed, or --port is invalid", async () => {
+    const bad = [
+      ["relay"],
+      ["relay", "--target", "nohost"],
+      ["relay", "--target", "h:0"],
+      ["relay", "--target", "h:70000"],
+      ["relay", "--target", "h:23", "--port", "x"],
+      ["relay", "--target", "fe80::1"],
+      ["relay", "--target", "[foo:23"],
+      ["relay", "--target", "]x[:23"],
+      ["relay", "--target", "[::1]"],
+    ];
+    for (const args of bad) {
+      const result = await run(args).done;
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain("Usage");
+    }
+  });
+
+  it("relay prints one JSON line and exits 0 on SIGTERM", async () => {
+    const { child, done } = run(["relay", "--target", "localhost:1"]);
+    running.push(child);
+    const line: unknown = JSON.parse(await firstLine(child));
+    expect(line).toMatchObject({ wsUrl: expect.stringMatching(/^ws:\/\/localhost:\d+$/) });
+    child.kill("SIGTERM");
+    const result = await done;
+    expect(result.code).toBe(0);
+    expect(result.stdout.trim().split("\n")).toHaveLength(1);
+  });
+
+  it("relay accepts a bracketed IPv6 target", async () => {
+    const { child, done } = run(["relay", "--target", "[::1]:4000"]);
+    running.push(child);
+    const line: unknown = JSON.parse(await firstLine(child));
+    expect(line).toMatchObject({ wsUrl: expect.stringMatching(/^ws:\/\/localhost:\d+$/) });
+    child.kill("SIGTERM");
+    expect((await done).code).toBe(0);
+  });
+
   it("exits 2 with usage on an unknown subcommand", async () => {
     const result = await run(["frobnicate"]).done;
     expect(result.code).toBe(2);

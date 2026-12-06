@@ -7,3 +7,8 @@ export type { CommandResult, ConnectOptions, Session } from "./session.js";
 export { startServer } from "./test-server.js";
 export type { TestServer, SeedCharacterInput, SeededCharacter } from "./test-server.js";
 export { startStaticSite } from "./static-site.js";
+export { startTelnetStub } from "./telnet-stub.js";
+export type { StubStep, TelnetStub, TelnetStubOptions } from "./telnet-stub.js";
+export { loginScript } from "./telnet-scripts.js";
+export { startRelay } from "./relay.js";
+export type { Relay, RelayOptions } from "./relay.js";
