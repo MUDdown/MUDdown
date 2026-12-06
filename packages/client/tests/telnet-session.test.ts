@@ -41,6 +41,10 @@ class MockWebSocket {
     this.readyState = MockWebSocket.CLOSED;
     this.onclose?.({ code, reason });
   }
+  /** An error alone, as Node 22 reports a connection that fails before it opens. */
+  errorFrom() {
+    this.onerror?.({ type: "error" });
+  }
 }
 
 const instances = MockWebSocket.instances;
@@ -99,6 +103,50 @@ describe("TelnetSession", () => {
     expect(handlers.onClose).toHaveBeenCalledOnce();
     expect(handlers.onClose).toHaveBeenCalledWith({ code: 1006, reason: "", opened: false });
     expect(instances).toHaveLength(2);
+  });
+
+  it("retries once with no subprotocol when the first attempt only errors", () => {
+    const { handlers } = setup();
+    instances[0].errorFrom();
+    expect(instances).toHaveLength(2);
+    expect(instances[1].protocols).toBeUndefined();
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    instances[1].open();
+    expect(handlers.onOpen).toHaveBeenCalledOnce();
+  });
+
+  it("reports one close when the retry only errors", () => {
+    const { handlers } = setup();
+    instances[0].errorFrom();
+    instances[1].errorFrom();
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+    expect(handlers.onClose).toHaveBeenCalledWith({ code: 1006, reason: "", opened: false });
+    expect(instances).toHaveLength(2);
+    vi.advanceTimersByTime(60_000);
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("retries once and reports one close when each attempt errors and then closes", () => {
+    const { handlers } = setup();
+    instances[0].errorFrom();
+    instances[0].closeFrom(1006, "");
+    expect(instances).toHaveLength(2);
+    instances[1].errorFrom();
+    instances[1].closeFrom(1006, "");
+    expect(instances).toHaveLength(2);
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+    expect(handlers.onClose).toHaveBeenCalledWith({ code: 1006, reason: "", opened: false });
+  });
+
+  it("waits for the close after an error on a connection that opened", () => {
+    const { handlers } = setup();
+    instances[0].open();
+    instances[0].errorFrom();
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    expect(instances).toHaveLength(1);
+    instances[0].closeFrom(1006, "");
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+    expect(handlers.onClose).toHaveBeenCalledWith({ code: 1006, reason: "", opened: true });
   });
 
   it("does not retry after a connection that opened", () => {
@@ -261,6 +309,17 @@ describe("TelnetSession", () => {
     expect(handlers.onMessage).toHaveBeenCalledTimes(2);
     expect(messages()[1].meta.terminal.prompt).toBe(true);
     expect(messages()[1].meta.terminal.lines).toEqual([[{ text: "Name: " }]]);
+  });
+
+  it("finishes a frame when showing its lines throws, then rethrows", () => {
+    const { handlers } = setup();
+    instances[0].open();
+    handlers.onMessage.mockImplementationOnce(() => {
+      throw new Error("render failed");
+    });
+    expect(() => instances[0].message(frame("hello\r\n", IAC, WILL, 1))).toThrow("render failed");
+    expect(instances[0].sent.map((b) => [...b])).toEqual([[IAC, DO, 1]]);
+    expect(handlers.onInputHidden).toHaveBeenCalledWith(true);
   });
 
   it("gives up on an opening handshake that never finishes, retrying once without subprotocols", () => {

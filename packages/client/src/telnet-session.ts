@@ -163,6 +163,14 @@ export class TelnetSession {
       }
     };
 
+    // Node 22 reports a connection that fails before opening with an error and never a close.
+    ws.onerror = () => {
+      if (!current() || opened) return;
+      this.ws = null;
+      ws.close();
+      failBeforeOpen(1006, "");
+    };
+
     ws.onclose = (event: CloseEvent) => {
       if (!current()) return;
       this.clearOpenTimer();
@@ -213,9 +221,20 @@ export class TelnetSession {
 
   private handle(events: ClientEvent[]): void {
     let pending: TextRun[][] = [];
+    // Every event of a frame is handled even when a page callback throws, so a negotiation
+    // reply or a hidden-input change is never lost; the first error is rethrown at the end.
+    let failure: { error: unknown } | undefined;
+    const guard = (callback: () => void) => {
+      try {
+        callback();
+      } catch (error) {
+        failure ??= { error };
+      }
+    };
     const flush = () => {
       for (let i = 0; i < pending.length; i += MAX_LINES_PER_MESSAGE) {
-        this.emit(pending.slice(i, i + MAX_LINES_PER_MESSAGE), {});
+        const lines = pending.slice(i, i + MAX_LINES_PER_MESSAGE);
+        guard(() => this.emit(newId(), lines, {}));
       }
       pending = [];
     };
@@ -224,7 +243,8 @@ export class TelnetSession {
       if (event.kind === "line") {
         if (event.replaces && this.promptId !== undefined) {
           flush();
-          this.emit([event.runs], { replaces: this.promptId });
+          const replaces = this.promptId;
+          guard(() => this.emit(newId(), [event.runs], { replaces }));
         } else {
           pending.push(event.runs);
         }
@@ -235,7 +255,9 @@ export class TelnetSession {
       switch (event.kind) {
         case "prompt": {
           const replaces = event.replaces ? this.promptId : undefined;
-          this.promptId = this.emit([event.runs], { prompt: true, replaces });
+          const id = newId();
+          this.promptId = id;
+          guard(() => this.emit(id, [event.runs], { prompt: true, replaces }));
           break;
         }
         case "send":
@@ -243,10 +265,10 @@ export class TelnetSession {
           break;
         case "echo":
           this.inputHidden = event.hidden;
-          this.events.onInputHidden?.(event.hidden);
+          guard(() => this.events.onInputHidden?.(event.hidden));
           break;
         case "bell":
-          this.events.onBell?.();
+          guard(() => this.events.onBell?.());
           break;
         case "osc":
           // OSC from untrusted output is ignored in this project.
@@ -254,13 +276,12 @@ export class TelnetSession {
       }
     }
     flush();
+    if (failure) throw failure.error;
   }
 
-  private emit(lines: TextRun[][], options: { prompt?: true; replaces?: string }): string {
-    const id = newId();
+  private emit(id: string, lines: TextRun[][], options: { prompt?: true; replaces?: string }): void {
     this.events.onMessage?.(
       buildTerminalMessage(lines, { id, timestamp: new Date().toISOString(), ...options }),
     );
-    return id;
   }
 }
