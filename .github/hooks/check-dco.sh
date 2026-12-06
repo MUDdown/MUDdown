@@ -138,7 +138,7 @@ mark_commits() {
 # A sign-off flag (-s, --signoff, or any short-flag bundle containing `s`,
 # such as -sm or -vs) or a `Signed-off-by:` trailer. Flags match only as
 # standalone words, so `--option-sm` or `--my-signoff-thing` don't count. The
-# trailer is searched in the whole text rather than a parsed message body,
+# trailer is searched in the whole piece rather than a parsed message body,
 # which was brittle for heredocs and multi-line quoted messages.
 has_signoff() {
   # Shortcut without a fork for the usual ` -s ` / ` --signoff `; the regex
@@ -157,7 +157,9 @@ check_copy() {
 
   # Each commit needs its own sign-off: cut the copy at each commit start and
   # judge every piece that holds a commit. A piece after a marker starts with
-  # `git commit`; only the text before the first marker may hold none.
+  # the commit (after optional blanks); only the text before the first marker
+  # may hold none. A piece runs to the next marker, so a later command's `-s`
+  # or trailer in the same piece still counts (a known limit).
   if ! marked="$(mark_commits "$cmd")"; then
     echo "[check-dco] ERROR: could not split the command into commits — blocking." >&2
     exit 2
@@ -173,10 +175,12 @@ check_copy() {
     fi
     first=false
     [ "$piece" != "$rest" ] || break
-    # Cut by length: `${rest#*mark}` rescans the text from the start each time.
+    # Cut by length: `${rest#*mark}` measured quadratic in the piece's length
+    # (18 s for 200 KB before a commit).
     rest="${rest:$((${#piece} + 1))}"
   done
-  # The caller saw a commit in this copy; if no piece shows one, judge the
+  # Defensive: the caller saw a commit in this copy, so some piece holds it and
+  # this cannot trigger. If marking and has_commit ever disagree, judge the
   # whole copy as before rather than let it through.
   if [ "$commits" -eq 0 ] && ! has_signoff "$cmd"; then
     unsigned=true

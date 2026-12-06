@@ -1,7 +1,8 @@
 # Cases for check-dco.sh. Sourced by run.sh.
 #   expect_dco <block|allow> <command> [stderr-substring]
-# A trailing "# main: X; task N makes it Y" marks a case a later hardening task
-# changes.
+# A trailing "# was allowed on main: …" (or "blocked") marks a verdict the change
+# that added the case flipped, against main as it was then. "# known false
+# block: …" and "# known false negative: …" pin a known limit.
 
 section "unsigned commits"
 expect_dco block 'git commit -m "x"' 'without DCO sign-off'
@@ -65,6 +66,16 @@ expect_dco block 'git commit -s -m a && echo "then; git commit again"' 'without 
 expect_dco allow 'git commit -s -m a && time git commit -m b' # known false negative: a prefix word hides the second commit
 expect_dco allow 'git commit -m a && grep -s x f' # known false negative: a later command's -s counts
 expect_dco allow 'git commit -s -m a && git -C . commit -m b' # known false negative: the original decides, and git -C . commit is not a start there
+expect_dco allow 'git commit -s -m a && GIT_AUTHOR_NAME=x git commit -m b' # known false negative: a VAR=value prefix hides the second commit
+expect_dco allow 'git commit -s -m a && (git commit -m b)' # known false negative: a subshell paren hides the second commit
+expect_dco allow 'git commit -m a && echo "Signed-off-by: A B <a@b.c>"' # known false negative: a later command's trailer counts
+expect_dco block $'git commit -m "a\n\nSigned-off-by: A B <a@b.c>" && git commit -m b' 'without DCO sign-off'
+expect_dco block 'git add -s f && git commit -m x' 'without DCO sign-off'
+expect_dco block 'git commit -s -m a && git commit -m b && git commit -s -m c' 'without DCO sign-off'
+expect_dco allow 'git commit -s -m a && git commit -s -m b && git commit -s -m c'
+expect_dco block 'git commit -s -m a;git commit -m b' 'without DCO sign-off'
+expect_dco block 'git commit -s -m a |& git commit -m b' 'without DCO sign-off'
+expect_dco block $'git commit -s -m a && git commit -s -m "b\n\nGenerated with Claude Code"' 'AI-attribution'
 run_hook check-dco.sh "$(payload - 'git commit -m x')"
 case "$HOOK_ERR" in *"several commits"*) HOOK_RC=99 ;; esac
 check 'single unsigned commit: no several-commits line' block 'without DCO sign-off'
