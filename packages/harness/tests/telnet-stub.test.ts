@@ -23,6 +23,10 @@ function open(url: string, protocols?: string[]): Promise<WebSocket> {
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const text = (b: Uint8Array) => Buffer.from(b).toString("utf8");
+const frameText = (data: unknown): string => {
+  if (!Buffer.isBuffer(data)) throw new Error("expected a single binary frame");
+  return text(data);
+};
 
 afterEach(async () => {
   for (const ws of sockets.splice(0)) ws.terminate();
@@ -33,14 +37,19 @@ describe("startTelnetStub", () => {
   it("runs the script against a client that answers correctly", async () => {
     const stub = await start({ script: [{ send: "hi" }, { expect: "yo" }, { send: "ok" }] });
     const got: string[] = [];
+    const binary: boolean[] = [];
     const ws = new WebSocket(stub.url);
     sockets.push(ws);
-    ws.on("message", (data, isBinary) => {
-      expect(isBinary).toBe(true);
-      got.push(text(data as Buffer));
-      if (got.length === 1) ws.send(Buffer.from("yo"));
+    const both = new Promise<void>((resolve) => {
+      ws.on("message", (data, isBinary) => {
+        binary.push(isBinary);
+        got.push(frameText(data));
+        if (got.length === 1) ws.send(Buffer.from("yo"));
+        else resolve();
+      });
     });
-    await pause(200);
+    await both;
+    expect(binary).toEqual([true, true]);
     expect(got).toEqual(["hi", "ok"]);
     expect(stub.problems()).toEqual([]);
     expect(text(stub.received())).toBe("yo");
@@ -54,6 +63,7 @@ describe("startTelnetStub", () => {
     await pause(300);
     const problems = stub.problems();
     expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("connection 1, step 0:");
     expect(problems[0]).toContain("never");
     expect(problems[0]).toContain("other");
     expect(ws.readyState).toBe(WebSocket.OPEN);

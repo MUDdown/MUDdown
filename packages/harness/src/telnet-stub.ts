@@ -9,17 +9,23 @@ export type StubStep =
 
 export interface TelnetStubOptions {
   script: StubStep[];
+  /** `"echo"` picks the first known subprotocol the client offered; `"none"` selects no subprotocol. */
   subprotocol?: "echo" | "none";
 }
 
 export interface TelnetStub {
+  /** WebSocket URL of the stub. */
   url: string;
+  /** Handshakes the server completed, including ones the client then rejected. */
   connections(): number;
+  /** Bytes received on the latest connection only. */
   received(): Uint8Array;
+  /** Problems from all connections, each prefixed with its connection number. An empty list does not by itself prove the script finished. */
   problems(): string[];
   stop(): Promise<void>;
 }
 
+// Mirrors TELNET_SUBPROTOCOLS in packages/client/src/telnet-session.ts; keep the two in step.
 const KNOWN_PROTOCOLS = ["telnet.mudstandards.org", "telnet", "binary"];
 
 /** The first of the client's offered protocols that is a known telnet one, else none. */
@@ -59,6 +65,7 @@ class Connection {
   constructor(
     private readonly ws: WebSocket,
     private readonly problems: string[],
+    private readonly number: number,
   ) {
     ws.on("message", (data) => {
       this.buffer = Buffer.concat([this.buffer, rawToBuffer(data)]);
@@ -115,7 +122,7 @@ class Connection {
           return;
         } else {
           this.problems.push(
-            `step ${index}: expected ${show(needle)} within ${timeout} ms; received since the previous match: ${show(this.buffer.subarray(this.cursor))}`,
+            `connection ${this.number}, step ${index}: expected ${show(needle)} within ${timeout} ms; received since the previous match: ${show(this.buffer.subarray(this.cursor))}`,
           );
           return;
         }
@@ -151,11 +158,15 @@ export async function startTelnetStub(options: TelnetStubOptions): Promise<Telne
     accepted += 1;
     open.add(ws);
     ws.on("close", () => open.delete(ws));
-    ws.on("error", () => ws.terminate());
-    const connection = new Connection(ws, problems);
+    const number = accepted;
+    ws.on("error", (err) => {
+      problems.push(`connection ${number}: error: ${err.message}`);
+      ws.terminate();
+    });
+    const connection = new Connection(ws, problems, number);
     latest = connection;
     void connection.run(script).catch((err: unknown) => {
-      problems.push(`script failed: ${err instanceof Error ? err.message : String(err)}`);
+      problems.push(`connection ${number}: script failed: ${err instanceof Error ? err.message : String(err)}`);
     });
   });
 

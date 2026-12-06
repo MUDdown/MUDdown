@@ -1,5 +1,5 @@
 import { loginScript, startTelnetStub } from "@muddown/harness";
-import type { StubStep, TelnetStub } from "@muddown/harness";
+import type { TelnetStub, TelnetStubOptions } from "@muddown/harness";
 import { parseGameAddress, TelnetSession } from "@muddown/client";
 import type { TerminalMessage } from "@muddown/shared";
 import { expect, it } from "vitest";
@@ -43,7 +43,7 @@ function play(stub: TelnetStub, url: string = stub.url) {
 }
 
 async function withStub(
-  options: { script: StubStep[]; subprotocol?: "echo" | "none" },
+  options: TelnetStubOptions,
   body: (stub: TelnetStub) => Promise<void>,
 ): Promise<void> {
   const stub = await startTelnetStub(options);
@@ -60,13 +60,14 @@ it("logs in to the stub game by its text prompts", async () => {
     try {
       await game.until(() => game.text().includes("Choice [1]: "));
       game.session.send("1");
-      await game.until(() => game.text().includes("Give your character name: "));
+      await game.until(() => game.text().includes("Character name: "));
       game.session.send("hero");
       await game.until(() => game.text().includes("Password: ") && game.hidden.at(-1) === true);
       game.session.send("s3cret");
       await game.until(() => game.text().includes("The Stub Room"));
       await game.until(() => game.messages.at(-1)?.meta.terminal.prompt === true);
 
+      expect(stub.connections()).toBe(1);
       expect(stub.problems()).toEqual([]);
       expect(game.hidden).toEqual([true, false]);
 
@@ -93,6 +94,7 @@ it("connects to an endpoint that selects no subprotocol", async () => {
     const game = play(stub);
     try {
       await game.until(() => game.text().includes("hello"));
+      // The first attempt is rejected for selecting no subprotocol; the session retries without any.
       expect(stub.connections()).toBe(2);
     } finally {
       game.session.dispose();
@@ -101,17 +103,18 @@ it("connects to an endpoint that selects no subprotocol", async () => {
 });
 
 it("reports the close", async () => {
-  await withStub({ script: [{ send: "bye\r\n" }, { close: 4000 }] }, async (stub) => {
+  await withStub({ script: [{ send: "bye" }, { close: 4000 }] }, async (stub) => {
     const game = play(stub);
     try {
       expect(await game.closed).toEqual({ code: 4000, reason: "", opened: true });
+      expect(game.text()).toContain("bye");
     } finally {
       game.session.dispose();
     }
   });
 });
 
-it("reports one failed close when nothing is listening", async () => {
+it("reports a failed close when nothing is listening", async () => {
   const stub = await startTelnetStub({ script: [] });
   const url = stub.url;
   await stub.stop();
