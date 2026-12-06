@@ -9,6 +9,7 @@
     "test:browser": "playwright test"
   },
   "devDependencies": {
+    "@muddown/client": "*",
     "@muddown/harness": "*",
     "@muddown/parser": "*",
     "@muddown/server": "*",
