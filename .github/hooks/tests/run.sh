@@ -271,8 +271,13 @@ if ! pre_hooks="$(jq -ce '.hooks.PreToolUse[].hooks[]' "$REPO_ROOT/.claude/setti
 else
   while IFS= read -r h; do
     cmd="$(printf '%s' "$h" | jq -r '.command // ""')"
-    path="${cmd//\$\{CLAUDE_PROJECT_DIR\}/$REPO_ROOT}"
-    path="${path//\$CLAUDE_PROJECT_DIR/$REPO_ROOT}"
+    # Strip the prefix and concatenate: a substitution would turn `&` in the
+    # repo path into the matched text on bash 5.2+, and quoting it breaks 3.2.
+    case "$cmd" in
+      '$CLAUDE_PROJECT_DIR'/*) path="$REPO_ROOT${cmd#\$CLAUDE_PROJECT_DIR}" ;;
+      '${CLAUDE_PROJECT_DIR}'/*) path="$REPO_ROOT${cmd#\$\{CLAUDE_PROJECT_DIR\}}" ;;
+      *) path="$cmd" ;;
+    esac
     [ "$(printf '%s' "$h" | jq -r '.onFailure // ""')" = block ]
     settings_ok $((1 - $?)) "$cmd: must set \"onFailure\": \"block\""
     [ -f "$path" ] && [ -x "$path" ]
