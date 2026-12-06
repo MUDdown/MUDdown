@@ -38,6 +38,10 @@ describe("AnsiParser", () => {
     ["38;5;300;1", { bold: true }], ["38;5;1;2", { fg: { kind: "palette", index: 1 }, faint: true }], [";1", { bold: true }], ["38;2;1;2", undefined],
   ])("SGR %s", (sgr, style) => expect(styleOf(sgr)).toEqual(style));
   it.each([
+    ["58;2;1;1;3", undefined], ["58;5;4", undefined], ["58;5;4;1", { bold: true }], ["58;2;1;1;3;3", { italic: true }],
+    ["58:5:4", undefined], ["58:2::1:1:3", undefined], ["58:5:4;1", { bold: true }],
+  ])("SGR %s skips the underline colour", (sgr, style) => expect(styleOf(sgr)).toEqual(style));
+  it.each([
     ["1;22", undefined], ["2;22", undefined], ["3;23", undefined], ["4;24", undefined], ["4;4:0", undefined],
     ["7;27", undefined], ["9;29", undefined], ["53;55", undefined], ["31;39", undefined], ["41;49", undefined],
   ])("SGR %s turns the attribute back off", (sgr, style) => expect(styleOf(sgr)).toEqual(style));

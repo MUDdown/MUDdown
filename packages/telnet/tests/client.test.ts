@@ -22,6 +22,23 @@ describe("TelnetClient", () => {
       { kind: "line", runs: [{ text: "green", style: { fg: { kind: "palette", index: 2 } } }], replaces: false },
     ]);
   });
+  it("shows a line of exactly the length limit as one line, with no blank row after it", () => {
+    expect(shown(make().receive(bytes("x".repeat(8192) + "\r\n")))).toEqual([
+      { kind: "line", runs: [{ text: "x".repeat(8192) }], replaces: false },
+    ]);
+  });
+  it("breaks a line one character over the limit into the full line and the rest", () => {
+    expect(shown(make().receive(bytes("x".repeat(8193) + "\r\n")))).toEqual([
+      { kind: "line", runs: [{ text: "x".repeat(8192) }], replaces: false },
+      { kind: "line", runs: [{ text: "x" }], replaces: false },
+    ]);
+  });
+  it("keeps a real blank line after a full-length line", () => {
+    expect(shown(make().receive(bytes("x".repeat(8192) + "\r\n\r\n")))).toEqual([
+      { kind: "line", runs: [{ text: "x".repeat(8192) }], replaces: false },
+      { kind: "line", runs: [], replaces: false },
+    ]);
+  });
   it("shows a prompt on GA at once and on quiet otherwise", () => {
     const c = make();
     expect(shown(c.receive(bytes("> ", IAC, GA)))).toEqual([{ kind: "prompt", runs: [{ text: "> " }], replaces: false }]);

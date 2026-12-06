@@ -112,18 +112,15 @@ export class LineAssembler {
   private append(text: string, style: TextStyle | undefined, out: LineEvent[]): void {
     let rest = text;
     while (rest.length > 0) {
-      const room = MAX_LINE - this.length;
-      let cut = rest.length;
-      if (cut > room) {
-        cut = room;
-        if (cut > 0 && isHigh(rest.charCodeAt(cut - 1)) && isLow(rest.charCodeAt(cut))) cut--;
-      }
-      if (cut > 0) this.addRun(rest.slice(0, cut), style);
-      rest = rest.slice(cut);
-      if (rest.length > 0 || this.length >= MAX_LINE) {
+      let cut = Math.min(rest.length, MAX_LINE - this.length);
+      if (cut > 0 && cut < rest.length && isHigh(rest.charCodeAt(cut - 1)) && isLow(rest.charCodeAt(cut))) cut--;
+      if (cut === 0) {
         out.push(this.emit("line"));
         this.clear();
+        continue;
       }
+      this.addRun(rest.slice(0, cut), style);
+      rest = rest.slice(cut);
     }
   }
 

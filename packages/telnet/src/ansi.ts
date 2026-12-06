@@ -54,7 +54,7 @@ function applySgr(current: TextStyle | undefined, params: string): TextStyle | u
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i] ?? [];
     const code = Number(group[0] || "0");
-    if (code === 38 || code === 48) {
+    if (code === 38 || code === 48 || code === 58) {
       let color: Color | undefined;
       if (group.length > 1) {
         const sub = group.slice(1);
@@ -75,7 +75,7 @@ function applySgr(current: TextStyle | undefined, params: string): TextStyle | u
       }
       if (color) {
         if (code === 38) s.fg = color;
-        else s.bg = color;
+        else if (code === 48) s.bg = color;
       }
       continue;
     }
