@@ -19,3 +19,9 @@ export type {
   InlineStyles,
   BlockStyles,
 } from "./terminal-renderer.js";
+export { buildTerminalMessage, terminalFallback } from "./terminal-message.js";
+export { renderTextRuns, paletteHex } from "./text-runs.js";
+export { parseGameAddress } from "./game-address.js";
+export type { GameAddress, GameAddressProblem } from "./game-address.js";
+export { TelnetSession, TELNET_SUBPROTOCOLS } from "./telnet-session.js";
+export type { TelnetSessionEvents, TelnetSessionOptions } from "./telnet-session.js";
