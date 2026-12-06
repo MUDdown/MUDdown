@@ -55,7 +55,7 @@ test("plays through a login", async ({ page }) => {
     await expect(log).toContainText("Choice [1]:");
     await input.fill("1");
     await input.press("Enter");
-    await expect(log).toContainText("Give your character name:");
+    await expect(log).toContainText("Character name:");
     await input.fill("hero");
     await input.press("Enter");
 
