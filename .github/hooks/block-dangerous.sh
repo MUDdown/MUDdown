@@ -206,60 +206,91 @@ check_rm_args() {
   fi
 }
 
-# rm_args_end: an awk program that prints, for each line with an `rm`, the
-# words after its last `rm` up to the first `;`, `&` or `|` that ends the
-# command, so `rm -rf dist && ls` judges only `-rf dist`; lines without an
-# `rm` print nothing. Quote state carries across lines. A separator inside
-# quotes, after a backslash or in a redirect (`2>&1`, `&>`, `>|`) does not end
-# the command, and `$$` is read as one word (so `$$'` opens a plain quote, as in
-# bash). When the text can't be read that simply (a quote still open at
-# a line's end, the last `rm` inside quotes, or any `$(`, `$[`, `${`, backtick,
-# `(` or `{` outside single quotes), it prints what the plain last-rm cut gives
-# for every line, words after separators included, as before this cut.
+# rm_args_end: an awk program that prints the words each `rm` gets. It reads
+# the command as bash would: quote state carries across lines, a backslash
+# escapes, `$$` is one word, and a `;`, `&` or `|` ends a command unless it is
+# quoted, escaped or in a redirect (`2>&1`, `&>`, `>|`); a newline outside
+# quotes ends one too. In each command that has an `rm` word (`rm`, or a word
+# that reads as `rm` once quotes and backslashes are removed, or ends in
+# `/rm`: `\rm`, `"rm"`, `/bin/rm`), it prints the text after the first one, so
+# every argument of that command is judged (a later `"rm"` may only be an
+# argument), and `rm -rf dist && ls` gives `-rf dist` and nothing for `ls`.
+# When the text can't be read that simply (a quote still open at the end, a
+# space-separated `rm` inside quotes as in `sh -c "x; rm …"`, a heredoc `<<`,
+# or any `$(`, `$[`, `${`, backtick, `(` or `{` outside single quotes), it
+# prints at least what main's check judged instead: when some line has a
+# space-separated `rm`, the text after the first one on each such line (main
+# took the last, so a later `rm` argument could hide earlier ones) and every
+# other line whole, all on one line so they are judged together.
+# Each printed line is judged on its own.
 rm_args_end='
-function lastrm(s,   i, n, r) {
-  n = length(s); r = 0
+function firstrm(s,   i, n) {
+  n = length(s)
   for (i = 1; i < n; i++)
-    if (substr(s, i, 2) == "rm" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t]/) && substr(s, i + 2, 1) ~ /[ \t]/) r = i
-  return r
+    if (rmat(s, i)) return i
+  return 0
 }
-function after(s, r, e,   a) {
-  a = substr(s, r + 2, e - r - 2)
+function rmat(s, i) {
+  return substr(s, i, 2) == "rm" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t]/) && substr(s, i + 2, 1) ~ /[ \t]/
+}
+function after(s, r,   a) {
+  a = substr(s, r + 2)
   sub(/^[ \t]+/, "", a)
   return a
 }
+function isrm(w) {
+  return w == "rm" || (length(w) > 3 && substr(w, length(w) - 2) == "/rm")
+}
 { L[NR] = $0 }
 END {
-  q = ""; whole = 0
+  q = ""; whole = 0; nout = 0
   for (l = 1; l <= NR && !whole; l++) {
-    s = L[l]; n = length(s); r = lastrm(s); C[l] = 0
-    for (i = 1; i <= n; i++) {
+    s = L[l]; n = length(s); w = ""; inw = 0; rmend = 0
+    for (i = 1; i <= n + 1; i++) {
       c = substr(s, i, 1); d = substr(s, i + 1, 1)
-      if (i == r && q != "") { whole = 1; break }
-      if (q == "s") { if (c == "\047") q = ""; continue }
-      if (c == "\\") { i++; continue }
-      if (q == "a") { if (c == "\047") q = ""; continue }
-      if (c == "$" && d == "$") { i++; continue }
+      if (q != "" && i <= n && rmat(s, i)) { whole = 1; break }
+      if (q == "s") { if (c == "\047") q = ""; else w = w c; continue }
+      if (q == "a") { if (c == "\\") { w = w d; i++ } else if (c == "\047") q = ""; else w = w c; continue }
+      if (c == "\\") { w = w d; i++; inw = 1; continue }
+      if (c == "$" && d == "$") { w = w "$$"; i++; inw = 1; continue }
       if (c == "`" || (c == "$" && (d == "(" || d == "[" || d == "{"))) { whole = 1; break }
-      if (q == "d") { if (c == "\"") q = ""; continue }
-      if (c == "\047") { q = "s"; continue }
-      if (c == "\"") { q = "d"; continue }
-      if (c == "$" && d == "\047") { q = "a"; i++; continue }
-      if (c == "(" || c == "{") { whole = 1; break }
-      if (r && i > r && !C[l] && (c == ";" || c == "&" || c == "|")) {
+      if (q == "d") { if (c == "\"") q = ""; else w = w c; continue }
+      if (c == "\047") { q = "s"; inw = 1; continue }
+      if (c == "\"") { q = "d"; inw = 1; continue }
+      if (c == "$" && d == "\047") { q = "a"; i++; inw = 1; continue }
+      if (c == "(" || c == "{" || (c == "<" && d == "<")) { whole = 1; break }
+      sep = 0
+      if (c == ";" || c == "&" || c == "|") {
         p = substr(s, i - 1, 1)
-        if (p == ">" || p == "<") continue
-        if (c == "&" && d == ">") { i++; continue }
-        C[l] = i
+        if (c == "&" && d == ">") { w = w c d; i++; inw = 1; continue }
+        if (p == ">" || p == "<") { w = w c; inw = 1; continue }
+        sep = 1
       }
+      if (sep || c == "" || c == " " || c == "\t") {
+        if (inw && isrm(w) && !rmend) rmend = i
+        w = ""; inw = 0
+        if (sep || c == "") {
+          if (rmend) O[++nout] = substr(s, rmend, i - rmend)
+          rmend = 0
+        }
+        continue
+      }
+      w = w c; inw = 1
     }
     if (q != "") whole = 1
   }
-  for (l = 1; l <= NR; l++) {
-    s = L[l]; r = lastrm(s)
-    if (whole) { if (r) print after(s, r, length(s) + 1); else print s }
-    else if (r) print after(s, r, C[l] ? C[l] : length(s) + 1)
+  if (!whole) {
+    for (k = 1; k <= nout; k++) print O[k]
+    exit
   }
+  for (l = 1; l <= NR; l++) if (firstrm(L[l])) break
+  if (l > NR) exit
+  a = ""
+  for (l = 1; l <= NR; l++) {
+    s = L[l]; r = firstrm(s)
+    a = a " " (r ? after(s, r) : s)
+  }
+  print a
 }'
 
 # Every check, run on one copy of the command. block() exits the hook at once
@@ -356,13 +387,14 @@ check_copy() {
   # rm -rf with absolute paths or parent traversal — only allow inside known
   # build/output directories. Handles separated (`rm -r -f`) and long-form
   # (`rm --recursive --force`) flags as well as the contiguous `rm -rf` form.
-  if grep -qE '(^|[[:space:]])rm[[:space:]]' <<< "$cmd"; then
-    # On each line with an `rm`, judge the words after the last `rm` token up
-    # to the first separator that ends the command (see rm_args_end).
+  if grep -q 'rm' <<< "$cmd"; then
+    # Judge the words each `rm` gets (see rm_args_end).
     if ! args="$(printf '%s\n' "$cmd" | LC_ALL=C awk "$rm_args_end")"; then
       block "could not read the rm arguments"
     fi
-    check_rm_args "$args"
+    while IFS= read -r word; do
+      check_rm_args "$word"
+    done <<< "$args"
   fi
   # The check above judges only the last `rm` on each line. So also split into
   # pieces at every newline, `;`, `&` and `|`, and judge the words after the

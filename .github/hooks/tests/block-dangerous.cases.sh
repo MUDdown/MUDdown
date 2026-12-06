@@ -111,7 +111,8 @@ expect_dangerous block auto 'foo;rm -rf /' 'rm -rf with absolute path' # was all
 expect_dangerous block auto 'rm "a;b" -rf src' 'rm -rf outside build directories'
 expect_dangerous block auto $'rm \\\n-rf src' 'rm -rf outside build directories'
 expect_dangerous block auto $'rm -rf ~/foo \\\n&& rm x' 'rm -rf with absolute path'
-expect_dangerous block auto $'rm -rf dist\nrm x' 'rm -rf outside build directories'
+expect_dangerous allow auto $'rm -rf dist\nrm x' # was blocked on main: -rf from one line counted for the next line's rm
+expect_dangerous block auto $'rm -rf dist\nrm -rf x' 'rm -rf outside build directories'
 expect_dangerous allow auto $'rm -rf dist\necho done' # was blocked on main: a later line's words were read as rm arguments
 expect_dangerous allow auto $'rm -rf dist \\\nnode_modules' # was blocked on main: the continuation was read as an rm target
 expect_dangerous block auto $'rm -rf build\\\nout' 'rm -rf outside build directories' # was allowed on main: the continuation was read as a space, so the path split into two build directories
@@ -247,6 +248,30 @@ expect_dangerous block auto $'rm -rf dist -$$\'\\\'\'|\\\' src' 'rm -rf outside 
 expect_dangerous block auto 'echo "x rm ;" -rf src' 'rm -rf outside build directories' # known false block: an rm inside quotes makes the hook judge every line whole
 expect_dangerous block auto $'echo \'a\nb\'\nrm -rf dist && ls' 'rm -rf outside build directories' # known false block: a quote that spans lines makes the hook judge every line whole
 expect_dangerous allow auto $'echo a\nrm -rf dist && ls\necho b'
+expect_dangerous block auto 'rm -rf dist;rm -rf dist/\; src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist&&rm -rf dist/\; src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist|rm -rf dist/\; src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist &&rm -rf dist/";" src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist;rm "a;b" -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm "a;b" -rf src && rm x' 'rm -rf outside build directories' # was allowed on main
+expect_dangerous block auto 'rm "a;b" -rf src ; rm x' 'rm -rf outside build directories' # was allowed on main
+expect_dangerous block auto 'rm -rf dist; \rm -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist && "rm" -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf dist\n\\rm -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist; /bin/rm -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist; sh -c "x; rm -rf src"' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf dist && xargs rm -rf <<EOF\nsrc\nEOF' 'rm -rf outside build directories'
+expect_dangerous block auto '\rm -rf src' 'rm -rf outside build directories' # was allowed on main: a backslash hid the rm
+expect_dangerous block auto '/bin/rm -rf src' 'rm -rf outside build directories' # was allowed on main: a path hid the rm
+expect_dangerous block auto "'rm' -rf src" 'rm -rf outside build directories' # was allowed on main: quotes hid the rm
+expect_dangerous block auto 'rm -rf dist dist/\; src "rm"' 'rm -rf outside build directories'
+expect_dangerous block auto "rm -rf dist src 'rm' \\rm" 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist |rm "rm" -rf env' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist -$[0|1] rm echo' 'rm -rf outside build directories' # was allowed on main: a later rm argument hid the earlier ones
+expect_dangerous block auto 'rm -rf dist -$[0|1] dist/x >|o rm $[0|0]' 'rm -rf outside build directories' # was allowed on main: a later rm argument hid the earlier ones
+expect_dangerous allow auto '/bin/rm -rf dist && ls'
+expect_dangerous allow auto 'rm -rf dist && command -v rm'
+expect_dangerous allow auto 'npm run format && rm -rf dist'
 
 section "git reset --hard in either order"
 expect_dangerous block auto 'echo --hard | xargs git reset' 'git reset --hard' # was allowed by the per-copy check: --hard came before git reset
