@@ -133,7 +133,7 @@ export async function startTelnetStub(options: TelnetStubOptions): Promise<Telne
     handleProtocols:
       subprotocol === "none"
         ? () => false
-        : (offered) => KNOWN_PROTOCOLS.find((name) => offered.has(name)) ?? false,
+        : (offered) => [...offered].find((name) => KNOWN_PROTOCOLS.includes(name)) ?? false,
   });
   await new Promise<void>((ready, fail) => {
     server.once("error", fail);

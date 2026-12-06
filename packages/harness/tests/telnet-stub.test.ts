@@ -63,6 +63,8 @@ describe("startTelnetStub", () => {
     const echo = await start({ script: [] });
     const ws = await open(echo.url, ["x", "telnet"]);
     expect(ws.protocol).toBe("telnet");
+    const ordered = await open(echo.url, ["binary", "telnet"]);
+    expect(ordered.protocol).toBe("binary");
 
     const none = await start({ script: [], subprotocol: "none" });
     const err = await new Promise<Error>((resolve) => {
