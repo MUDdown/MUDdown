@@ -5,11 +5,13 @@ import { parseArgs } from "node:util";
 import { WS_CLOSE_QUIT } from "@muddown/shared";
 import { HarnessError } from "./launcher.js";
 import { connectSession } from "./session.js";
+import { startRelay } from "./relay.js";
 import { startServer } from "./test-server.js";
 
 const USAGE = `Usage:
   muddown-harness serve [--seed <n>] [--world <dir>] [--auth]
   muddown-harness play --url <wsUrl> <command>...
+  muddown-harness relay --target <host:port> [--port <n>]
 `;
 
 async function serve(args: string[]): Promise<number> {
@@ -102,6 +104,50 @@ async function play(args: string[]): Promise<number> {
 
 class UsageError extends Error {}
 
+function parsePort(text: string, flag: string): number {
+  const port = /^\d+$/.test(text) ? Number(text) : NaN;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new UsageError(`${flag} must be a port from 1 to 65535, got "${text}"`);
+  }
+  return port;
+}
+
+function parseTarget(text: string): { host: string; port: number } {
+  const colon = text.lastIndexOf(":");
+  if (colon <= 0) throw new UsageError(`--target must be host:port, got "${text}"`);
+  let host = text.slice(0, colon);
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+  if (host === "") throw new UsageError(`--target must be host:port, got "${text}"`);
+  return { host, port: parsePort(text.slice(colon + 1), "--target port") };
+}
+
+async function relay(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: { target: { type: "string" }, port: { type: "string" } },
+    allowPositionals: false,
+  });
+  if (values.target === undefined) throw new UsageError("relay needs --target <host:port>");
+  const target = parseTarget(values.target);
+  const port = values.port === undefined ? undefined : parsePort(values.port, "--port");
+  let onSignal: () => void = () => {};
+  const signalled = new Promise<void>((resolve) => {
+    onSignal = resolve;
+  });
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  try {
+    const running = await startRelay({ targetHost: target.host, targetPort: target.port, port });
+    console.log(JSON.stringify({ wsUrl: running.wsUrl }));
+    await signalled;
+    await running.stop();
+    return 0;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+  }
+}
+
 function isParseArgsError(err: unknown): err is Error {
   return (
     err instanceof Error && "code" in err && typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS")
@@ -113,6 +159,7 @@ export async function main(argv: string[]): Promise<number> {
   try {
     if (subcommand === "serve") return await serve(rest);
     if (subcommand === "play") return await play(rest);
+    if (subcommand === "relay") return await relay(rest);
     throw new UsageError(subcommand ? `unknown subcommand "${subcommand}"` : "missing subcommand");
   } catch (err) {
     if (err instanceof UsageError || isParseArgsError(err)) {

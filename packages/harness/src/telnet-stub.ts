@@ -21,6 +21,11 @@ export interface TelnetStub {
 }
 
 const KNOWN_PROTOCOLS = ["telnet.mudstandards.org", "telnet", "binary"];
+
+/** The first of the client's offered protocols that is a known telnet one, else none. */
+export function selectSubprotocol(offered: Set<string>): string | false {
+  return [...offered].find((name) => KNOWN_PROTOCOLS.includes(name)) ?? false;
+}
 const DEFAULT_EXPECT_TIMEOUT = 2000;
 const STOP_GRACE_MS = 1000;
 
@@ -130,10 +135,7 @@ export async function startTelnetStub(options: TelnetStubOptions): Promise<Telne
   const server = new WebSocketServer({
     host: "localhost",
     port: 0,
-    handleProtocols:
-      subprotocol === "none"
-        ? () => false
-        : (offered) => [...offered].find((name) => KNOWN_PROTOCOLS.includes(name)) ?? false,
+    handleProtocols: subprotocol === "none" ? () => false : selectSubprotocol,
   });
   await new Promise<void>((ready, fail) => {
     server.once("error", fail);
