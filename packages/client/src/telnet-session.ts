@@ -137,6 +137,7 @@ export class TelnetSession {
         return;
       }
       this.clearQuietTimer();
+      if (this.client) this.handle(this.client.quiet());
       if (this.inputHidden) {
         this.inputHidden = false;
         this.events.onInputHidden?.(false);

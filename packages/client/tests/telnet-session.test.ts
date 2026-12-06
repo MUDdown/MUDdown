@@ -225,6 +225,19 @@ describe("TelnetSession", () => {
     expect(handlers.onMessage).toHaveBeenCalledOnce();
   });
 
+  it("shows a last unterminated line when the connection closes", () => {
+    const { handlers, messages } = setup();
+    instances[0].open();
+    instances[0].message(frame("Goodbye."));
+    instances[0].closeFrom(1000, "");
+    expect(handlers.onMessage).toHaveBeenCalledOnce();
+    expect(messages()[0].meta.terminal.prompt).toBe(true);
+    expect(messages()[0].meta.terminal.lines).toEqual([[{ text: "Goodbye." }]]);
+    expect(handlers.onMessage.mock.invocationCallOrder[0]).toBeLessThan(
+      handlers.onClose.mock.invocationCallOrder[0],
+    );
+  });
+
   it("is silent after dispose", () => {
     const { session, handlers } = setup();
     instances[0].open();
