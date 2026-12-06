@@ -11,6 +11,7 @@ config.watchFolders = [
   path.resolve(monorepoRoot, "packages/shared"),
   path.resolve(monorepoRoot, "packages/client"),
   path.resolve(monorepoRoot, "packages/parser"),
+  path.resolve(monorepoRoot, "packages/telnet"),
 ];
 
 // Resolve node_modules from both project and monorepo root
