@@ -49,7 +49,7 @@ Everything from a game is untrusted.
 
 ## Stand-in relay
 
-`muddown-harness relay --target <host:port> [--port <n>]` (`relay.ts`, `startRelay`) stands in for mudrelay: a WebSocket server on `localhost` that pipes to one fixed TCP destination chosen at start-up (nothing in a request can change it). It prints `{"wsUrl": ...}` and runs until SIGINT/SIGTERM. Use it to try the page against a real telnet game when no real relay is available.
+`muddown-harness relay --target <host:port> [--port <n>]` (`relay.ts`, `startRelay`) stands in for mudrelay: a WebSocket server on `localhost` that pipes to one fixed TCP destination chosen at start-up (nothing in a request can change it). It refuses a connection with 403 when the page's `Origin` is not on `localhost`, `127.0.0.1` or `[::1]`, so other sites cannot use it; a target may be an IPv6 address in brackets (`[::1]:4000`). It prints `{"wsUrl": ...}` and runs until SIGINT/SIGTERM. Use it to try the page against a real telnet game when no real relay is available.
 
 ## No captured game text
 
