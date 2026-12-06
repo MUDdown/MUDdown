@@ -242,8 +242,8 @@ import Base from "../layouts/Base.astro";
           onInputHidden: (hidden) => {
             const wasHidden = inputHidden;
             setInputHidden(hidden);
-            // The session reveals input as it closes; what was typed into the masked box goes.
-            if (wasHidden && !hidden && !current.connected) input.value = "";
+            // What was typed into the masked box goes when it is revealed, so it is never shown or sent as plain text.
+            if (wasHidden && !hidden) input.value = "";
           },
           onClose: (info) => end(info),
         },

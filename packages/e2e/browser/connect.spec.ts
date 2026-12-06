@@ -142,6 +142,38 @@ test("returns hidden input to visible and empties it when the connection drops",
   }
 });
 
+test("empties a partly typed password when the game turns echo back on", async ({ page }) => {
+  const stub = await startTelnetStub({
+    script: [
+      { send: "Password: " },
+      { send: Uint8Array.from([255, 251, 1]) },
+      { expect: Uint8Array.from([255, 253, 1]) },
+      { wait: 1500 },
+      { send: Uint8Array.from([255, 252, 1]) },
+      { wait: 60_000 },
+    ],
+  });
+  try {
+    await open(page);
+    await connectTo(page, stub.url);
+    const input = page.locator("#connect-input");
+    await expect(input).toHaveAttribute("type", "password");
+    await input.fill("hunter2");
+    // The box must still be masked and holding the text, or the stub's wait ran out first.
+    await expect(input).toHaveAttribute("type", "password");
+    await expect(input).toHaveValue("hunter2");
+    await expect.poll(() => input.getAttribute("type")).toBe("text");
+    await expect(page.locator("#connect-status")).toContainText("Connected");
+    await expect(input).toHaveValue("");
+    await input.press("Enter");
+    await expect(page.locator("#connect-output")).not.toContainText("hunter2");
+    await input.press("ArrowUp");
+    await expect(input).not.toHaveValue("hunter2");
+  } finally {
+    await stub.stop();
+  }
+});
+
 test("keeps at most 5,000 lines", async ({ page }) => {
   const numbered = Array.from({ length: 5200 }, (_, i) => `line ${String(i + 1).padStart(4, "0")}\r\n`);
   const frames = [];
