@@ -15,7 +15,7 @@ Turborepo monorepo with npm workspaces:
 | `packages/parser` | MUDdown parser (blocks, attributes, sections, links, frontmatter) |
 | `packages/server` | WebSocket game server (Node.js + `ws`, port 3300) |
 | `packages/telnet` | Telnet client protocol and terminal text (parser, negotiation, decoder, colour codes, lines and prompts); no DOM |
-| `packages/client` | Framework-agnostic client library (renderer, connection, history, links, hints, inventory, telnet session, terminal text renderer) |
+| `packages/client` | Framework-agnostic client library (renderer, connection, history, links, hints, inventory, telnet session, text-run renderer) |
 | `packages/bridge` | Telnet bridge — TLS proxy to WebSocket game server (port 2323) |
 | `packages/discord-bridge` | Discord bridge — bot proxy that lets Discord users play via DMs/embeds/buttons (no ANSI/OSC 8) |
 | `packages/harness` | End-to-end test harness — private server launcher, ack-driven session, stderr watch, `muddown-harness` CLI |

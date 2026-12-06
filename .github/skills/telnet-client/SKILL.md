@@ -9,12 +9,12 @@ The web client plays telnet games over a WebSocket relay (first target: StickMUD
 
 ## The four stages
 
-`packages/telnet` is pure TypeScript: no DOM, no Node built-ins, no timers, no runtime dependencies. Bytes are `Uint8Array`. Its only outside import is `import type` from `@muddown/shared`. `TelnetClient` (`client.ts`) chains the stages and emits `send`, `line`, `prompt`, `echo`, `bell` and `osc` events.
+`packages/telnet` is pure TypeScript: no DOM, no Node built-ins, no timers, no runtime imports. Bytes are `Uint8Array`. Its only outside import is `import type` from `@muddown/shared`. `TelnetClient` (`client.ts`) chains the stages and emits `send`, `line`, `prompt`, `echo`, `bell` and `osc` events.
 
 | Stage | File | Job |
 |-------|------|-----|
 | Telnet parser | `parser.ts` (`TelnetParser`) | Bytes to text, commands, option requests, subnegotiations; same result however the stream is chunked |
-| Negotiator | `negotiator.ts` (`Negotiator`) | Per-option state (RFC 1143), answers from a table; TTYPE/MTTS, NAWS, NEW-ENVIRON, CHARSET |
+| Negotiator | `negotiator.ts` (`Negotiator`) | Per-option state (RFC 1143), answers from a table; TTYPE/MTTS, NAWS, NEW-ENVIRON, CHARSET; ECHO and EOR (accepted when the game offers them) |
 | Decoder | `decoder.ts` (`TolerantDecoder`, `encodeLine`) | Text bytes to strings in the negotiated encoding; tolerant of bad bytes |
 | Colour codes and lines | `ansi.ts` (`AnsiParser`), `lines.ts` (`LineAssembler`) | SGR to styled `TextRun`s; runs to lines and prompts |
 
@@ -26,18 +26,18 @@ The table is `OPTIONS` in `negotiator.ts`: `local: true` answers `DO` with `WILL
 
 ## Add an escape sequence or SGR code
 
-Edit `ansi.ts`: `applySgr` handles SGR parameters, the state machine handles other sequences. Every other CSI sequence is consumed and dropped; CSI is capped by `MAX_CSI` and OSC by `MAX_OSC`, and an over-limit sequence is abandoned. Add a case in `packages/telnet/tests/ansi.test.ts`. If a new style field must show on screen, `renderTextRuns` in `packages/client/src/text-runs.ts` is the only place that turns it into HTML.
+Edit `ansi.ts`: `applySgr` handles SGR parameters, the state machine handles other sequences. Every other CSI sequence is consumed and dropped; CSI is capped by `MAX_CSI` and OSC by `MAX_OSC`, and an over-limit sequence is dropped and its remaining bytes are shown as ordinary text. Add a case in `packages/telnet/tests/ansi.test.ts`. If a new style field must show on screen, `renderTextRuns` in `packages/client/src/text-runs.ts` is the only place that turns it into HTML.
 
 ## How an OSC reaches a consumer
 
-`AnsiParser` emits `{ kind: "osc", code, data }`; `TelnetClient` forwards it unchanged. `TelnetSession` currently ignores it (`case "osc"` in its event switch). Projects 2 (OSC 67) and 3 (OSC 8) attach there. Today the text an OSC 8 link wraps shows as ordinary text.
+`AnsiParser` emits `{ kind: "osc", code, data }`; `TelnetClient` forwards it unchanged. `TelnetSession` currently ignores it (`case "osc"` in its event switch). Later projects in `PROJECT_PLAN.md`'s telnet phase (OSC 67, OSC 8) attach there. Today the text an OSC 8 link wraps shows as ordinary text.
 
 ## Rules for untrusted output
 
 Everything from a game is untrusted.
 
-- Render from `meta.terminal` only. Never pass a terminal message to `renderMuddown`; its `muddown` field is only a fenced fallback (`terminalFallback`).
-- Text reaches the page only through `escapeHtml` or `textContent`.
+- Render from `meta.terminal` only. Never pass a terminal message to `renderMuddown`; its `muddown` field is only a fenced fallback (`terminalFallback`). The `terminal` envelope type is defined in `packages/shared` and is not yet in `SPECIFICATION.md`.
+- Text reaches the page only through `textContent` or `renderTextRuns` (which runs `escapeHtml` on every run); assigning any other string to `innerHTML` is forbidden.
 - Only checked numbers go into a `style` attribute (`text-runs.ts` validates colour bytes and emits hex).
 - No links are made from game text.
 - Client notices (connection state, input hidden, errors) are `client-notice` rows, visibly distinct from game output.
@@ -49,8 +49,8 @@ Everything from a game is untrusted.
 
 ## Stand-in relay
 
-`muddown-harness relay --target <host:port> [--port <n>]` (`relay.ts`, `startRelay`) stands in for mudrelay: a WebSocket server on `localhost` that pipes to one fixed TCP destination chosen at start-up (nothing in a request can change it). It prints `{"wsUrl": ...}` and runs until SIGINT/SIGTERM. Use it to try the page against a real telnet game before a real relay exists.
+`muddown-harness relay --target <host:port> [--port <n>]` (`relay.ts`, `startRelay`) stands in for mudrelay: a WebSocket server on `localhost` that pipes to one fixed TCP destination chosen at start-up (nothing in a request can change it). It prints `{"wsUrl": ...}` and runs until SIGINT/SIGTERM. Use it to try the page against a real telnet game when no real relay is available.
 
 ## No captured game text
 
-Never commit text captured from a real game. Stub scripts are written by hand. StickMUD is a private repository: do not copy its paths, code, internals or text into this repo.
+Never commit text captured from a real game. Stub scripts are written by hand. StickMUD's game repository is private: do not copy its paths, code, internals or text into this repo.
