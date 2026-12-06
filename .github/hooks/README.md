@@ -42,7 +42,7 @@ Wired up for Claude Code via [`.claude/settings.json`](../../.claude/settings.js
 
 ## Tests
 
-`tests/run.sh` pipes JSON into the two PreToolUse hooks and checks the exit status, stdout and stderr; it never runs a command. It needs `jq` (the hooks themselves do not).
+`tests/run.sh` pipes JSON into the two PreToolUse hooks and checks the exit status, stdout and stderr; it never runs a command. It needs `jq` (the hooks themselves do not). The hooks run from a temporary directory holding fake `.superpowers/sdd/` plan directories, so a hook that expanded a glob in an `rm` argument would fail the glob cases.
 
 ```bash
 npm run test:hooks                                    # or: bash .github/hooks/tests/run.sh
