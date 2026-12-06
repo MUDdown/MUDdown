@@ -124,38 +124,75 @@ has_commit() {
   grep -qE '(^|[[:space:]])git[[:space:]]+commit([[:space:]]|$)' <<< "$1"
 }
 
+# A commit start is `git commit` at the start of a line or right after `;`,
+# `&` or `|`. mark_commits turns any marker byte already in the text into
+# another non-blank byte (deleting it could join `--sign` and `off`), then puts
+# one just before each start, so the text splits into one piece per commit.
+COMMIT_MARK=$'\001'
+COMMIT_MARK_SUB=$'\002'
+mark_commits() {
+  printf '%s' "${1//$COMMIT_MARK/$COMMIT_MARK_SUB}" |
+    LC_ALL=C sed -E "s/(^|[;&|])([[:blank:]]*git[[:blank:]]+commit([[:space:]]|\$))/\\1$COMMIT_MARK\\2/g"
+}
+
+# A sign-off flag (-s, --signoff, or any short-flag bundle containing `s`,
+# such as -sm or -vs) or a `Signed-off-by:` trailer. Flags match only as
+# standalone words, so `--option-sm` or `--my-signoff-thing` don't count; a
+# word ends at a blank, the end of a line, or a `;`, `&` or `|` (`-s;`). The
+# trailer is searched in the whole piece rather than a parsed message body,
+# which was brittle for heredocs and multi-line quoted messages.
+has_signoff() {
+  # Shortcut without a fork for the usual ` -s ` / ` --signoff `; the regex
+  # below matches these too.
+  case "$1" in
+    *[[:space:]]-s[[:space:]]* | *[[:space:]]--signoff[[:space:]]*) return 0 ;;
+  esac
+  grep -qE '(^|[[:space:]])(-[a-zA-Z]*s[a-zA-Z]*|--signoff)([[:space:]]|[;&|]|$)' <<< "$1" ||
+    grep -qE 'Signed-off-by:[[:space:]]+.+<.+@.+>' <<< "$1"
+}
+
 # The checks on one copy of the command. Exits 2 to refuse; returns when the
 # copy is fine.
 check_copy() {
-  local cmd="$1"
+  local cmd="$1" marked rest piece first=true commits=0 unsigned=false
 
-  # Skip amend-only / rebase-internal flows that don't introduce new messages.
-  case "$cmd" in
-    *"--no-edit"*) return 0 ;;
-  esac
-
-  # Detect a sign-off flag: -s, --signoff, or any short-flag bundle containing
-  # 's' (e.g. -s, -sm, -ms, -sa, -vs). Only standalone flags are matched —
-  # whitespace boundaries on both sides — so substrings like `--option-sm`
-  # or `--my-signoff-thing` don't false-positive. We're already gated to
-  # `git commit` invocations by the caller, so any short bundle with 's' is
-  # meaningful.
-  local has_signoff_flag=false
-  if grep -qE '(^|[[:space:]])(-[a-zA-Z]*s[a-zA-Z]*|--signoff)([[:space:]]|$)' <<< "$cmd"; then
-    has_signoff_flag=true
+  # Each commit needs its own sign-off: cut the copy at each commit start and
+  # judge every piece that holds a commit. A piece after a marker starts with
+  # the commit (after optional blanks); only the text before the first marker
+  # may hold none. A piece runs to the next marker, so a later command's `-s`
+  # or trailer in the same piece still counts (a known limit).
+  if ! marked="$(mark_commits "$cmd")"; then
+    echo "[check-dco] ERROR: could not split the command into commits — blocking." >&2
+    exit 2
+  fi
+  rest="$marked"
+  while :; do
+    piece="${rest%%"$COMMIT_MARK"*}"
+    if [ "$first" = false ] || has_commit "$piece"; then
+      commits=$((commits + 1))
+      if ! has_signoff "$piece"; then
+        unsigned=true
+      fi
+    fi
+    first=false
+    [ "$piece" != "$rest" ] || break
+    # Cut by length: `${rest#*mark}` measured quadratic in the piece's length
+    # (18 s for 200 KB before a commit).
+    rest="${rest:$((${#piece} + 1))}"
+  done
+  # Defensive: the caller saw a commit in this copy, so some piece holds it and
+  # this cannot trigger. If marking and has_commit ever disagree, judge the
+  # whole copy as before rather than let it through.
+  if [ "$commits" -eq 0 ] && ! has_signoff "$cmd"; then
+    unsigned=true
   fi
 
-  # Detect a Signed-off-by: trailer anywhere in the command string. We scan the
-  # whole $cmd rather than trying to extract the -m/--message body — that
-  # extraction was brittle for HEREDOCs and multi-line quoted messages.
-  local has_signoff_trailer=false
-  if grep -qE 'Signed-off-by:[[:space:]]+.+<.+@.+>' <<< "$cmd"; then
-    has_signoff_trailer=true
-  fi
-
-  if [ "$has_signoff_flag" != true ] && [ "$has_signoff_trailer" != true ]; then
+  if [ "$unsigned" = true ]; then
     echo "[check-dco] Refusing 'git commit' without DCO sign-off." >&2
     echo "[check-dco] Add -s (or include a 'Signed-off-by:' trailer) per AGENTS.md." >&2
+    if [ "$commits" -gt 1 ]; then
+      echo "[check-dco] This command has several commits; each needs its own sign-off." >&2
+    fi
     exit 2
   fi
 
