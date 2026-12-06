@@ -257,6 +257,14 @@ if [ -z "$HOOK_DIR_OVERRIDDEN" ]; then
   run_hook block-dangerous.sh "$(payload auto 'git reset --hard')"
   check "git reset --hard via .claude/hooks symlink" block "git reset --hard"
   HOOK_DIR="$saved_dir"
+
+  section "settings"
+  if jq -e '[.hooks.PreToolUse[].hooks[]] | length > 0 and all(.onFailure == "block")' "$REPO_ROOT/.claude/settings.json" >/dev/null 2>&1; then
+    PASSED=$((PASSED + 1))
+  else
+    FAILED=$((FAILED + 1))
+    echo "FAIL [settings] every PreToolUse hook in .claude/settings.json must set \"onFailure\": \"block\""
+  fi
 fi
 
 if [ "$PASSED" -eq 0 ] && [ "$FAILED" -eq 0 ]; then
