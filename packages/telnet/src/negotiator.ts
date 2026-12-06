@@ -55,6 +55,57 @@ const OPTIONS: ReadonlyMap<number, OptionEntry> = new Map([
   [OPT_EOR, { remote: true }],
 ]);
 
+const ENV_IS = 0;
+const ENV_SEND = 1;
+const ENV_VAR = 0;
+const ENV_VALUE = 1;
+const ENV_ESC = 2;
+const ENV_USERVAR = 3;
+const CHARSET_REQUEST = 1;
+const CHARSET_ACCEPTED = 2;
+const CHARSET_REJECTED = 3;
+const CHARSETS: readonly (readonly [string, Encoding])[] = [
+  ["UTF-8", "utf-8"],
+  ["ISO-8859-1", "latin1"],
+  ["US-ASCII", "latin1"],
+];
+
+interface EnvName {
+  type: number;
+  name: string;
+}
+
+/** Reads the names of a NEW-ENVIRON SEND; an empty name (bare VAR/USERVAR) is not a name. */
+function parseEnvNames(data: Uint8Array): EnvName[] {
+  const names: EnvName[] = [];
+  let current: { type: number; chars: number[] } | undefined;
+  const finish = () => {
+    if (current && current.chars.length > 0) names.push({ type: current.type, name: String.fromCharCode(...current.chars) });
+  };
+  for (let i = 0; i < data.length; i++) {
+    const byte = data[i];
+    if (byte === ENV_VAR || byte === ENV_USERVAR) {
+      finish();
+      current = { type: byte, chars: [] };
+    } else if (current) {
+      current.chars.push(byte === ENV_ESC && i + 1 < data.length ? data[++i] : byte);
+    }
+  }
+  finish();
+  return names;
+}
+
+/** Escapes NEW-ENVIRON control bytes (0-3) with ESC and doubles IAC. */
+const escapeEnv = (text: string): number[] =>
+  Array.from(text, (c) => c.charCodeAt(0)).flatMap((b) =>
+    b <= ENV_USERVAR ? [ENV_ESC, b] : b === IAC ? [IAC, IAC] : [b],
+  );
+
+const charsetReply = (code: number, name: number[]): NegotiatorEffect => ({
+  kind: "send",
+  bytes: Uint8Array.from([IAC, SB, OPT_CHARSET, code, ...name, IAC, SE]),
+});
+
 const command = (verb: number, option: number): NegotiatorEffect => ({
   kind: "send",
   bytes: Uint8Array.from([IAC, verb, option]),
@@ -66,6 +117,7 @@ export class Negotiator {
   private cols: number;
   private rows: number;
   private ttypeStep = 0;
+  private charsetName = "UTF-8";
   private readonly localEnabled = new Set<number>();
   private readonly remoteEnabled = new Set<number>();
   private readonly lastLocalRequest = new Map<number, NegotiationVerb>();
@@ -126,7 +178,52 @@ export class Negotiator {
     if (option === OPT_TTYPE && this.localEnabled.has(OPT_TTYPE) && data[0] === TTYPE_SEND) {
       return [this.terminalType()];
     }
+    if (option === OPT_NEW_ENVIRON && this.localEnabled.has(OPT_NEW_ENVIRON) && data[0] === ENV_SEND) {
+      return [this.environment(data.subarray(1))];
+    }
+    if (option === OPT_CHARSET && this.remoteEnabled.has(OPT_CHARSET) && data[0] === CHARSET_REQUEST) {
+      return this.charsetRequest(data.subarray(1));
+    }
     return [];
+  }
+
+  private environment(request: Uint8Array): NegotiatorEffect {
+    const known = new Map([
+      ["CLIENT_NAME", this.options.clientName],
+      ["CLIENT_VERSION", this.options.clientVersion],
+      ["CHARSET", this.charsetName],
+      ["MTTS", String(mttsValue(this.options.secure))],
+      ["TERMINAL_TYPE", this.options.terminalType],
+    ]);
+    const asked = parseEnvNames(request);
+    const wanted = asked.length > 0 ? asked : [...known.keys()].map((name) => ({ type: ENV_VAR, name }));
+    const body = wanted.flatMap(({ type, name }) => {
+      const value = type === ENV_VAR ? known.get(name) : undefined;
+      const head = [type, ...escapeEnv(name)];
+      return value === undefined ? head : [...head, ENV_VALUE, ...escapeEnv(value)];
+    });
+    return { kind: "send", bytes: Uint8Array.from([IAC, SB, OPT_NEW_ENVIRON, ENV_IS, ...body, IAC, SE]) };
+  }
+
+  private charsetRequest(request: Uint8Array): NegotiatorEffect[] {
+    const ttable = "[TTABLE]";
+    const hasTable = request.length >= ttable.length + 1 && ttable.split("").every((c, i) => request[i] === c.charCodeAt(0));
+    const list = hasTable ? request.subarray(ttable.length + 1) : request;
+    if (list.length === 0) return [charsetReply(CHARSET_REJECTED, [])];
+    const separator = list[0];
+    const offered: number[][] = [[]];
+    for (const byte of list.subarray(1)) {
+      if (byte === separator) offered.push([]);
+      else offered[offered.length - 1].push(byte);
+    }
+    const names = offered.filter((name) => name.length > 0).map((name) => String.fromCharCode(...name));
+    for (const [wanted, encoding] of CHARSETS) {
+      const name = names.find((candidate) => candidate.toUpperCase() === wanted);
+      if (name === undefined) continue;
+      this.charsetName = name;
+      return [charsetReply(CHARSET_ACCEPTED, Array.from(name, (c) => c.charCodeAt(0))), { kind: "charset", encoding }];
+    }
+    return [charsetReply(CHARSET_REJECTED, [])];
   }
 
   private terminalType(): NegotiatorEffect {

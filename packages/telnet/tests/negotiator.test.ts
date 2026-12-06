@@ -70,12 +70,10 @@ describe("Negotiator", () => {
   it("stays silent on WONT ECHO when ECHO was never enabled", () => {
     expect(ask(make(), WONT, 1)).toEqual([]);
   });
-  it("agrees to NEW-ENVIRON and CHARSET offers without further effects", () => {
+  it("agrees to NEW-ENVIRON and CHARSET offers", () => {
     const n = make();
     expect(sent(ask(n, DO, 39))).toEqual([IAC, WILL, 39]);
     expect(sent(ask(n, WILL, 42))).toEqual([IAC, DO, 42]);
-    expect(sub(n, 39, 1)).toEqual([]);
-    expect(sub(n, 42, 1)).toEqual([]);
   });
   it("produces no effects for command events", () => {
     expect(make().handle({ kind: "command", command: 241 })).toEqual([]);
