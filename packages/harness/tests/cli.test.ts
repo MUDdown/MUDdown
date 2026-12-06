@@ -198,6 +198,8 @@ describe("muddown-harness CLI", () => {
       ["relay", "--target", "h:23", "--port", "x"],
       ["relay", "--target", "fe80::1"],
       ["relay", "--target", "[foo:23"],
+      ["relay", "--target", "]x[:23"],
+      ["relay", "--target", "[::1]"],
     ];
     for (const args of bad) {
       const result = await run(args).done;
@@ -215,6 +217,15 @@ describe("muddown-harness CLI", () => {
     const result = await done;
     expect(result.code).toBe(0);
     expect(result.stdout.trim().split("\n")).toHaveLength(1);
+  });
+
+  it("relay accepts a bracketed IPv6 target", async () => {
+    const { child, done } = run(["relay", "--target", "[::1]:4000"]);
+    running.push(child);
+    const line: unknown = JSON.parse(await firstLine(child));
+    expect(line).toMatchObject({ wsUrl: expect.stringMatching(/^ws:\/\/localhost:\d+$/) });
+    child.kill("SIGTERM");
+    expect((await done).code).toBe(0);
   });
 
   it("exits 2 with usage on an unknown subcommand", async () => {

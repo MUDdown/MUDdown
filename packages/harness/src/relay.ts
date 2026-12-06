@@ -31,6 +31,14 @@ function rawToBuffer(data: RawData): Buffer {
   return data;
 }
 
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function isLocalOrigin(origin: string): boolean {
+  if (!URL.canParse(origin)) return false;
+  const url = new URL(origin);
+  return (url.protocol === "http:" || url.protocol === "https:") && LOCAL_HOSTNAMES.has(url.hostname);
+}
+
 /**
  * Stand-in for a WebSocket-to-telnet relay such as mudrelay. The destination is fixed at
  * start-up; nothing in a request can change it.
@@ -50,7 +58,14 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   let stopping: Promise<void> | undefined;
 
   // Must stay loopback-only so the dev relay never becomes an open relay to the target game.
-  const server = new WebSocketServer({ host: "localhost", port, handleProtocols: selectSubprotocol });
+  // A page on another site open in the developer's browser must not reach the game through it.
+  const server = new WebSocketServer({
+    host: "localhost",
+    port,
+    handleProtocols: selectSubprotocol,
+    verifyClient: ({ origin }: { origin: string | undefined }, done: (ok: boolean, code?: number) => void) =>
+      done(origin === undefined || isLocalOrigin(origin), 403),
+  });
   await new Promise<void>((ready, fail) => {
     server.once("error", fail);
     server.once("listening", () => {

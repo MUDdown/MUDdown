@@ -46,8 +46,8 @@ async function relayTo(targetPort: number, extra: Partial<RelayOptions> = {}): P
   return relay;
 }
 
-function connect(url: string, protocols?: string[]): WebSocket {
-  const ws = new WebSocket(url, protocols);
+function connect(url: string, protocols?: string[], origin?: string): WebSocket {
+  const ws = new WebSocket(url, protocols, origin === undefined ? {} : { origin });
   sockets.push(ws);
   return ws;
 }
@@ -203,6 +203,35 @@ describe("startRelay", () => {
     ws.close(1000);
     await gone;
   });
+
+  it("refuses a page from another site without connecting to the target", async () => {
+    let connects = 0;
+    const relay = await relayTo(await echoServer(), {
+      createSocket: (host, port) => {
+        connects++;
+        return tcpConnect({ host, port });
+      },
+    });
+    const ws = connect(relay.wsUrl, undefined, "https://evil.example");
+    const failure = await new Promise<string>((resolve) => {
+      ws.once("error", (err) => resolve(err.message));
+      ws.once("open", () => resolve("opened"));
+    });
+    expect(failure).toBe("Unexpected server response: 403");
+    expect(connects).toBe(0);
+  });
+
+  it.each([["http://localhost:4321"], ["https://127.0.0.1"], ["http://[::1]:8080"], [undefined]])(
+    "accepts a page from %s",
+    async (origin) => {
+      const relay = await relayTo(await echoServer());
+      const ws = connect(relay.wsUrl, undefined, origin);
+      const reply = nextMessage(ws);
+      await opened(ws);
+      ws.send(Buffer.from("hi"));
+      expect((await reply).data.toString()).toBe("hi");
+    },
+  );
 
   it("stop closes clients with 1001 and frees the port", async () => {
     const relay = await relayTo(await echoServer());

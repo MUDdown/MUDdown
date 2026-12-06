@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
+import { isIPv6 } from "node:net";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { WS_CLOSE_QUIT } from "@muddown/shared";
@@ -116,8 +117,10 @@ function parseTarget(text: string): { host: string; port: number } {
   const colon = text.lastIndexOf(":");
   if (colon <= 0) throw new UsageError(`--target must be host:port, got "${text}"`);
   let host = text.slice(0, colon);
-  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
-  if (host === "" || /[:[\]]/.test(host)) throw new UsageError(`--target must be host:port, got "${text}"`);
+  if (host.startsWith("[") && host.endsWith("]")) {
+    host = host.slice(1, -1);
+    if (!isIPv6(host)) throw new UsageError(`--target must be host:port, got "${text}"`);
+  } else if (host === "" || /[:[\]]/.test(host)) throw new UsageError(`--target must be host:port, got "${text}"`);
   return { host, port: parsePort(text.slice(colon + 1), "--target port") };
 }
 
