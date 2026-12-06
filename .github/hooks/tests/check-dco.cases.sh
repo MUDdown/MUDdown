@@ -24,7 +24,9 @@ expect_dco allow 'git status'
 expect_dco block '' 'no command in the hook payload' # was allowed on main: an empty command is never a real Bash call
 expect_dco allow 'git commit -s -m "docs: explain git -C . commit"'
 expect_dco allow 'git commit -m "see git -C" -s -m "more"'
-expect_dco allow 'git commit --amend --no-edit'
+expect_dco block 'git commit --amend --no-edit' 'without DCO sign-off' # was allowed on main: --no-edit excused the commit
+expect_dco allow 'git commit --amend --no-edit -s'
+expect_dco block 'git commit -m x # --no-edit' 'without DCO sign-off' # was allowed on main: --no-edit anywhere skipped the check
 expect_dco block 'git --help commit' 'without DCO sign-off' # a known false positive; leave it
 
 section "unbalanced quote in a global option value"
@@ -38,7 +40,6 @@ expect_dco block $'git commit -m "x\n\nSigned-off-by: x"' 'without DCO sign-off'
 
 section "known false negatives"
 expect_dco allow 'git commit -s -m a && git commit -m b' # known false negative (main too): follow-up
-expect_dco allow 'git commit -m x # --no-edit' # known false negative (main too): follow-up
 
 section "sign-off hidden in a global option value"
 expect_dco block "git -c core.pager='less -s' commit -m x" 'without DCO sign-off'

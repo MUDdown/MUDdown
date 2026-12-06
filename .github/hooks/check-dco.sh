@@ -129,11 +129,6 @@ has_commit() {
 check_copy() {
   local cmd="$1"
 
-  # Skip amend-only / rebase-internal flows that don't introduce new messages.
-  case "$cmd" in
-    *"--no-edit"*) return 0 ;;
-  esac
-
   # Detect a sign-off flag: -s, --signoff, or any short-flag bundle containing
   # 's' (e.g. -s, -sm, -ms, -sa, -vs). Only standalone flags are matched —
   # whitespace boundaries on both sides — so substrings like `--option-sm`
