@@ -21,6 +21,7 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 1
 fi
 HOOK_BASH="$(command -v "${HOOK_BASH:-bash}")" || { echo "hook tests: HOOK_BASH not found" >&2; exit 1; }
+case "$HOOK_BASH" in /*) ;; *) HOOK_BASH="$PWD/$HOOK_BASH" ;; esac # the hooks run from HOOK_CWD
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
