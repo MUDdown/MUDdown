@@ -46,7 +46,7 @@ export function loginScript(options: { name: string; password: string }): StubSt
     { send: bytes(IAC, WONT, ECHO) },
     { send: "\r\n" },
     { send: "\x1b[1;33mThe Stub Room\x1b[0m\n" },
-    { send: "<script>alert(1)</script> [x](cmd:drop all) :::room ```\r\n" },
+    { send: "<script>alert(1)</script> <img src=x onerror=alert(1)> [x](cmd:drop all) :::room ```\r\n" },
     { send: "> " },
   ];
 }

@@ -80,7 +80,7 @@ it("logs in to the stub game by its text prompts", async () => {
       const last = game.messages.at(-1);
       expect(last?.meta.terminal.prompt).toBe(true);
       expect(last?.meta.terminal.lines).toEqual([[{ text: "> " }]]);
-      expect(game.text()).toContain("<script>alert(1)</script> [x](cmd:drop all) :::room ");
+      expect(game.text()).toContain("<script>alert(1)</script> <img src=x onerror=alert(1)> [x](cmd:drop all) :::room ");
       expect(game.messages.every((m) => m.type === "terminal")).toBe(true);
     } finally {
       game.session.dispose();
