@@ -199,3 +199,38 @@ test("does not connect from a link", async ({ page }) => {
     await expect(page.locator("#connect-address")).toHaveValue("");
   }
 });
+
+test("keeps the palette colour in inverse video", async ({ page }) => {
+  const stub = await startTelnetStub({ script: [{ send: "\x1b[7;31mR\x1b[0m \x1b[7mP\x1b[0m\r\n" }] });
+  try {
+    await open(page);
+    await connectTo(page, stub.url);
+    const output = page.locator("#connect-output");
+    await expect(output).toContainText("R P");
+    const styles = await output.evaluate((el) => {
+      const find = (text: string) => [...el.querySelectorAll("span")].find((s) => s.textContent === text);
+      const probe = document.createElement("span");
+      probe.className = "bg-1";
+      el.appendChild(probe);
+      const red = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const r = find("R");
+      const p = find("P");
+      const session = document.querySelector("#connect-session");
+      if (!r || !p || !session) throw new Error("inverse spans not found");
+      return {
+        red,
+        r: getComputedStyle(r).backgroundColor,
+        pColor: getComputedStyle(p).color,
+        pBackground: getComputedStyle(p).backgroundColor,
+        surface: getComputedStyle(session).backgroundColor,
+        text: getComputedStyle(el).color,
+      };
+    });
+    expect(styles.r).toBe(styles.red);
+    expect(styles.pColor).toBe(styles.surface);
+    expect(styles.pBackground).toBe(styles.text);
+  } finally {
+    await stub.stop();
+  }
+});

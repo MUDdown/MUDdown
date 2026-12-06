@@ -1189,6 +1189,9 @@ body:has(.play-section) footer {
   min-height: 1.4em;
 }
 
+/* Before the palette rules so a palette colour wins over the plain-inverse pair. */
+#connect-output .term-inverse { color: var(--bg-surface); background-color: var(--text); }
+
 #connect-output .fg-0 { color: #8a929a; }
 #connect-output .fg-1 { color: #e06c75; }
 #connect-output .fg-2 { color: #4ec97b; }
@@ -1234,7 +1237,6 @@ body:has(.play-section) footer {
 #connect-output .term-underline { --td-underline: underline; }
 #connect-output .term-strike { --td-strike: line-through; }
 #connect-output .term-overline { --td-overline: overline; }
-#connect-output .term-inverse { color: var(--bg-surface); background-color: var(--text); }
 
 #connect-output .term-echo { opacity: 0.6; }
 #connect-output .client-notice {
