@@ -90,7 +90,7 @@ These would make the project a failure even if it worked.
 - The harness has no stub server for anything but the MUDdown game server. `ws` is already a dependency of `packages/harness` and `packages/e2e`.
 - `packages/parser` is the smallest package with tests and is the template for a new one. A new folder under `packages/` needs no `turbo.json` change.
 
-**On the wire from StickMUD** (LDMud 3.6.7)
+**On the wire from StickMUD** (an LDMud game)
 
 - On connect it sends, in one burst: `WILL CHARSET`, `DO TTYPE`, `DO NEW-ENVIRON`, `DO NAWS`, `WILL GMCP`, `WILL MXP`, `WILL MSP`, `WILL MSSP`. Once all eight are answered the login screen starts at once; otherwise it waits three seconds. Refusing GMCP gives the text login.
 - Charset is Latin-1 until the client answers a CHARSET request with `ACCEPTED UTF-8`. The request offers `UTF-8 ISO-8859-1 US-ASCII`. Input is decoded with the same charset.
@@ -285,7 +285,7 @@ The desktop app's policy already allows any `wss:` host.
 - **Protocol suite** (`packages/e2e/protocol`): `TelnetSession` in Node against the stub: the negotiation exchange, a login with a hidden password, coloured lines arriving as terminal messages, a prompt, a close.
 - **Browser suite** (`packages/e2e/browser`): open `/connect`, type the stub's address, see the coloured banner, log in with the password masked and absent from the page text, see the prompt, see the disconnect notice. One case sends `<script>`, an `<img onerror>`, and Markdown link and block syntax, and checks they appear as literal text. The suite's existing rule that any console error fails the test applies.
 - **A stand-in relay** for trying a real local telnet game by hand (for example StickMUD's private test server): a harness CLI command that relays WebSocket to one fixed TCP address, bound to loopback. It is a development tool and is never deployed. `mudrelay` replaces it when it exists.
-- **A check against the real game.** The stub is written from this document, so tests alone only prove the client agrees with the document. Before the page's pull request merges, the builder runs a full session against StickMUD's private test server (`scripts/harness serve` in the StickMUD checkout on this machine) through the stand-in relay: connect, log in by the text prompts with a hidden password, see colour and prompts, page through a long help file. Anything the real game does differently is fixed in the client and written back into the stub's script as bytes and timing, never as captured game text.
+- **A check against the real game.** The stub is written from this document, so tests alone only prove the client agrees with the document. Before the page's pull request merges, the builder runs a full session against StickMUD's private test server (run from a local StickMUD checkout) through the stand-in relay: connect, log in by the text prompts with a hidden password, see colour and prompts, page through a long help file. Anything the real game does differently is fixed in the client and written back into the stub's script as bytes and timing, never as captured game text.
 
 ### Documentation
 

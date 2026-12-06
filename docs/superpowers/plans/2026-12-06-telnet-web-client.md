@@ -1351,7 +1351,7 @@ Behaviour:
 
 The stub is written from the spec, so the suites prove the client agrees with the spec, not with StickMUD. This task is a session against StickMUD's private test server on this machine. It changes no MUDdown file unless it finds a difference.
 
-- [ ] **Step 1: Start the game.** In `/Users/mconley/GitHub/StickMUD`, read `tests/README.md` and `AGENTS.md` for `scripts/harness serve`, start it, and note the telnet port and the test accounts it prints. Do not modify anything in that repository. If the server cannot be started (for example the driver is not built), stop and tell the owner; do not skip this task.
+- [ ] **Step 1: Start the game.** Start StickMUD's private test server from a local StickMUD checkout, following that repository's own instructions, and note the telnet port and the test accounts it prints. Do not modify anything in that repository. If the server cannot be started (for example the driver is not built), stop and tell the owner; do not skip this task.
 - [ ] **Step 2: Start the relay and the site.** `node packages/harness/dist/cli.js relay --target localhost:<telnet port>` and, in `apps/website`, `npm run dev`.
 - [ ] **Step 3: Play a session** at `http://localhost:4321/connect/` using the relay's `wsUrl`, in a browser driven by hand or by a throwaway Playwright script kept outside the repository. Check each of these and write down what happened:
   1. The login screen appears with no three-second wait.
