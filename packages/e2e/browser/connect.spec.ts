@@ -71,7 +71,7 @@ test("plays through a login", async ({ page }) => {
     await input.press("ArrowUp");
     await expect(input).toHaveValue("hero");
 
-    await expect(log).toContainText("<script>alert(1)</script> [x](cmd:drop all) :::room");
+    await expect(log).toContainText("<script>alert(1)</script> <img src=x onerror=alert(1)> [x](cmd:drop all) :::room");
     await expect(page.locator("#connect-output a")).toHaveCount(0);
     await expect(page.locator("#connect-output script")).toHaveCount(0);
     await expect(page.locator("#connect-output img")).toHaveCount(0);
