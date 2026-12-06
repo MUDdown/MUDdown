@@ -178,9 +178,17 @@ done
 HOOK_PATH=""
 
 section "no tr"
-HOOK_PATH="$(tool_dir notr cat sed grep head jq)"
+HOOK_PATH="$(tool_dir notr cat sed grep head jq awk)"
 run_hook block-dangerous.sh "$(payload auto 'rm -rf src && rm -rf dist')"
 check "rm -rf src && rm -rf dist with tr missing" block "rm -rf outside build directories"
+HOOK_PATH=""
+
+section "no awk"
+HOOK_PATH="$(tool_dir noawk cat sed grep head jq)"
+run_hook block-dangerous.sh "$(payload auto 'rm -rf dist')"
+check "rm -rf dist with awk missing" block "could not read the rm arguments"
+run_hook block-dangerous.sh "$(payload auto 'git status')"
+check "git status with awk missing" allow
 HOOK_PATH=""
 
 section "self-test: grep broken"

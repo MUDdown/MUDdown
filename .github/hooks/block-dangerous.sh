@@ -192,9 +192,106 @@ check_rm_args() {
           # Anything else under the workspace is also blocked — too risky.
           block "rm -rf outside build directories: $tok" ;;
       esac
+      # A path that passed: judge it as bash reads it too. An expansion or a
+      # brace can produce anything (`.{.,x}` is `..`), and quotes or
+      # backslashes can hide `..` or a dot glob (`.''.`, `\.?`).
+      case "$tok" in
+        *[\$\`]*) block "rm -rf path holds an expansion the hook can't see: $tok" ;;
+        *[{}]*) block "rm -rf path holds a brace expansion the hook can't see: $tok" ;;
+      esac
+      case "${tok//[\"\'\\]/}" in
+        *..*|.[*?[]*|*/.[*?[]*) block "rm -rf with parent traversal: $tok" ;;
+      esac
     done
   fi
 }
+
+# rm_args_end: an awk program that prints the words each `rm` gets. It reads
+# the command as bash would: quote state carries across lines, a backslash
+# escapes, `$$` is one word, and a `;`, `&` or `|` ends a command unless it is
+# quoted, escaped or in a redirect (`2>&1`, `&>`, `>|`); a newline outside
+# quotes ends one too. In each command that has an `rm` word (`rm`, or a word
+# that reads as `rm` once quotes and backslashes are removed, or ends in
+# `/rm`: `\rm`, `"rm"`, `/bin/rm`), it prints the text after the first one, so
+# every argument of that command is judged (a later `"rm"` may only be an
+# argument), and `rm -rf dist && ls` gives `-rf dist` and nothing for `ls`.
+# When the text can't be read that simply (a quote still open at the end, a
+# space-separated `rm` inside quotes as in `sh -c "x; rm …"`, a heredoc `<<`,
+# or any `$(`, `$[`, `${`, backtick, `(` or `{` outside single quotes), it
+# prints at least what main's check judged instead: when some line has a
+# space-separated `rm`, the text after the first one on each such line (main
+# took the last, so a later `rm` argument could hide earlier ones) and every
+# other line whole, all on one line so they are judged together.
+# Each printed line is judged on its own.
+rm_args_end='
+function firstrm(s,   i, n) {
+  n = length(s)
+  for (i = 1; i < n; i++)
+    if (rmat(s, i)) return i
+  return 0
+}
+function rmat(s, i) {
+  return substr(s, i, 2) == "rm" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t]/) && substr(s, i + 2, 1) ~ /[ \t]/
+}
+function after(s, r,   a) {
+  a = substr(s, r + 2)
+  sub(/^[ \t]+/, "", a)
+  return a
+}
+function isrm(w) {
+  return w == "rm" || (length(w) > 3 && substr(w, length(w) - 2) == "/rm")
+}
+{ L[NR] = $0 }
+END {
+  q = ""; whole = 0; nout = 0
+  for (l = 1; l <= NR && !whole; l++) {
+    s = L[l]; n = length(s); w = ""; inw = 0; rmend = 0
+    for (i = 1; i <= n + 1; i++) {
+      c = substr(s, i, 1); d = substr(s, i + 1, 1)
+      if (q != "" && i <= n && rmat(s, i)) { whole = 1; break }
+      if (q == "s") { if (c == "\047") q = ""; else w = w c; continue }
+      if (q == "a") { if (c == "\\") { w = w d; i++ } else if (c == "\047") q = ""; else w = w c; continue }
+      if (c == "\\") { w = w d; i++; inw = 1; continue }
+      if (c == "$" && d == "$") { w = w "$$"; i++; inw = 1; continue }
+      if (c == "`" || (c == "$" && (d == "(" || d == "[" || d == "{"))) { whole = 1; break }
+      if (q == "d") { if (c == "\"") q = ""; else w = w c; continue }
+      if (c == "\047") { q = "s"; inw = 1; continue }
+      if (c == "\"") { q = "d"; inw = 1; continue }
+      if (c == "$" && d == "\047") { q = "a"; i++; inw = 1; continue }
+      if (c == "(" || c == "{" || (c == "<" && d == "<")) { whole = 1; break }
+      sep = 0
+      if (c == ";" || c == "&" || c == "|") {
+        p = substr(s, i - 1, 1)
+        if (c == "&" && d == ">") { w = w c d; i++; inw = 1; continue }
+        if (p == ">" || p == "<") { w = w c; inw = 1; continue }
+        sep = 1
+      }
+      if (sep || c == "" || c == " " || c == "\t") {
+        if (inw && isrm(w) && !rmend) rmend = i
+        w = ""; inw = 0
+        if (sep || c == "") {
+          if (rmend) O[++nout] = substr(s, rmend, i - rmend)
+          rmend = 0
+        }
+        continue
+      }
+      w = w c; inw = 1
+    }
+    if (q != "") whole = 1
+  }
+  if (!whole) {
+    for (k = 1; k <= nout; k++) print O[k]
+    exit
+  }
+  for (l = 1; l <= NR; l++) if (firstrm(L[l])) break
+  if (l > NR) exit
+  a = ""
+  for (l = 1; l <= NR; l++) {
+    s = L[l]; r = firstrm(s)
+    a = a " " (r ? after(s, r) : s)
+  }
+  print a
+}'
 
 # Every check, run on one copy of the command. block() exits the hook at once
 # and ask_human() only records its reason, so call this directly, never in a
@@ -290,11 +387,14 @@ check_copy() {
   # rm -rf with absolute paths or parent traversal — only allow inside known
   # build/output directories. Handles separated (`rm -r -f`) and long-form
   # (`rm --recursive --force`) flags as well as the contiguous `rm -rf` form.
-  if grep -qE '(^|[[:space:]])rm[[:space:]]' <<< "$cmd"; then
-    # Strip everything up to and including the last `rm` token on each line
-    # (the greedy `.*`), and judge what follows.
-    args="$(printf '%s' "$cmd" | sed -E 's/^(.*[[:space:]])?rm[[:space:]]+//')"
-    check_rm_args "$args"
+  if grep -q 'rm' <<< "$cmd"; then
+    # Judge the words each `rm` gets (see rm_args_end).
+    if ! args="$(printf '%s\n' "$cmd" | LC_ALL=C awk "$rm_args_end")"; then
+      block "could not read the rm arguments"
+    fi
+    while IFS= read -r word; do
+      check_rm_args "$word"
+    done <<< "$args"
   fi
   # The check above judges only the last `rm` on each line. So also split into
   # pieces at every newline, `;`, `&` and `|`, and judge the words after the
