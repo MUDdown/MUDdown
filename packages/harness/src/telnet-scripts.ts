@@ -1,0 +1,52 @@
+import type { StubStep } from "./telnet-stub.js";
+
+const IAC = 255;
+const DONT = 254;
+const DO = 253;
+const WONT = 252;
+const WILL = 251;
+const SB = 250;
+const SE = 240;
+
+const ECHO = 1;
+const TTYPE = 24;
+const NAWS = 31;
+const CHARSET = 42;
+const NEW_ENVIRON = 39;
+
+const bytes = (...values: number[]) => Uint8Array.from(values);
+const sub = (option: number, ...body: (number | string)[]) =>
+  bytes(IAC, SB, option, ...body.flatMap((part) => (typeof part === "string" ? Array.from(Buffer.from(part, "latin1")) : [part])), IAC, SE);
+
+/** A hand-written login: option negotiation, a menu, a name, a password with echo off, then a room. */
+export function loginScript(options: { name: string; password: string }): StubStep[] {
+  return [
+    {
+      send: bytes(
+        IAC, WILL, CHARSET, IAC, DO, TTYPE, IAC, DO, NEW_ENVIRON, IAC, DO, NAWS,
+        IAC, WILL, 201, IAC, WILL, 91, IAC, WILL, 90, IAC, WILL, 70,
+      ),
+    },
+    { expect: bytes(IAC, DO, CHARSET) },
+    { expect: bytes(IAC, WILL, TTYPE) },
+    { expect: bytes(IAC, WILL, NAWS) },
+    { expect: bytes(IAC, DONT, 201) },
+    { send: sub(CHARSET, 1, " UTF-8 ISO-8859-1 US-ASCII") },
+    { send: sub(TTYPE, 1) },
+    { expect: sub(CHARSET, 2, "UTF-8") },
+    { expect: sub(TTYPE, 0, "MUDdown") },
+    { send: "\x1b[32mWelcome\x1b[0m to the Stub MUD\r\n\r\n  [1] Log in\r\n  [2] Create\r\n\r\nChoice [1]: " },
+    { expect: "1\r\n" },
+    { send: "\r\nGive your character name: " },
+    { expect: options.name + "\r\n" },
+    { send: "\r\nPassword: " },
+    { send: bytes(IAC, WILL, ECHO) },
+    { expect: bytes(IAC, DO, ECHO) },
+    { expect: options.password + "\r\n" },
+    { send: bytes(IAC, WONT, ECHO) },
+    { send: "\r\n" },
+    { send: "\x1b[1;33mThe Stub Room\x1b[0m\n" },
+    { send: "<script>alert(1)</script> [x](cmd:drop all) :::room ```\r\n" },
+    { send: "> " },
+  ];
+}
