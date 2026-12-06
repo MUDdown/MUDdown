@@ -219,8 +219,32 @@ expect_dangerous block auto 'rm -rf dist/$X' 'expansion' # was allowed on main: 
 expect_dangerous block auto 'rm -rf dist/$(pwd)' 'expansion' # was allowed on main: the hook can't see what it expands to
 expect_dangerous block auto 'rm -rf dist/`pwd`' 'expansion' # was allowed on main: the hook can't see what it expands to
 expect_dangerous block auto $'rm -rf dist/$\'\\x2e\\x2e\'/x' 'expansion' # was allowed on main: the hook can't see what it expands to
+expect_dangerous block auto 'rm -rf dist/.{.,x}' 'brace expansion' # was allowed on main: brace expansion builds ..
+expect_dangerous block auto 'rm -rf dist/{.,}.' 'brace expansion' # was allowed on main: brace expansion builds ..
+expect_dangerous block auto 'rm -rf dist/{a,b}' 'brace expansion' # was allowed on main: the hook doesn't expand braces
 expect_dangerous allow auto 'rm -rf dist/a.b'
 expect_dangerous allow auto 'rm -rf node_modules/.cache'
+expect_dangerous block auto 'rm -rf dist <<< x src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist <<<x ; src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf dist \'\n\' src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist ${x:-;} src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist {a,src}' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist (src)' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist >&2 src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf dist\tsrc' 'rm -rf outside build directories'
+expect_dangerous allow auto 'rm -rf dist |& ls'
+expect_dangerous block auto $'rm \'\n\' -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm \'\n\' --recursive --force /' 'Refusing: rm -rf'
+expect_dangerous block auto $'rm -rf dist/"\n" src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf dist $\'\n\' src' 'rm -rf outside build directories'
+expect_dangerous block auto $'git -C . rm \'\n\' -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm $[1&1] -rf src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm dist $[0|0] -rf ~' 'Refusing: rm -rf'
+expect_dangerous block auto 'rm -rf -- dist -$[0|1] src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf dist "${x:-;}" src' 'rm -rf outside build directories'
+expect_dangerous block auto 'echo "x rm ;" -rf src' 'rm -rf outside build directories' # known false block: an rm inside quotes makes the hook judge every line whole
+expect_dangerous block auto $'echo \'a\nb\'\nrm -rf dist && ls' 'rm -rf outside build directories' # known false block: a quote that spans lines makes the hook judge every line whole
+expect_dangerous allow auto $'echo a\nrm -rf dist && ls\necho b'
 
 section "git reset --hard in either order"
 expect_dangerous block auto 'echo --hard | xargs git reset' 'git reset --hard' # was allowed by the per-copy check: --hard came before git reset
