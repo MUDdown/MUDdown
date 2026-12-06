@@ -137,7 +137,8 @@ mark_commits() {
 
 # A sign-off flag (-s, --signoff, or any short-flag bundle containing `s`,
 # such as -sm or -vs) or a `Signed-off-by:` trailer. Flags match only as
-# standalone words, so `--option-sm` or `--my-signoff-thing` don't count. The
+# standalone words, so `--option-sm` or `--my-signoff-thing` don't count; a
+# word ends at a blank, the end of a line, or a `;`, `&` or `|` (`-s;`). The
 # trailer is searched in the whole piece rather than a parsed message body,
 # which was brittle for heredocs and multi-line quoted messages.
 has_signoff() {
@@ -146,7 +147,7 @@ has_signoff() {
   case "$1" in
     *[[:space:]]-s[[:space:]]* | *[[:space:]]--signoff[[:space:]]*) return 0 ;;
   esac
-  grep -qE '(^|[[:space:]])(-[a-zA-Z]*s[a-zA-Z]*|--signoff)([[:space:]]|$)' <<< "$1" ||
+  grep -qE '(^|[[:space:]])(-[a-zA-Z]*s[a-zA-Z]*|--signoff)([[:space:]]|[;&|]|$)' <<< "$1" ||
     grep -qE 'Signed-off-by:[[:space:]]+.+<.+@.+>' <<< "$1"
 }
 

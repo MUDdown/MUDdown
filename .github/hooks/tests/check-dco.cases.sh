@@ -74,6 +74,12 @@ expect_dco block 'git add -s f && git commit -m x' 'without DCO sign-off'
 expect_dco block 'git commit -s -m a && git commit -m b && git commit -s -m c' 'without DCO sign-off'
 expect_dco allow 'git commit -s -m a && git commit -s -m b && git commit -s -m c'
 expect_dco block 'git commit -s -m a;git commit -m b' 'without DCO sign-off'
+expect_dco allow 'git commit -m a -s; git commit -m b -s'
+expect_dco allow 'git commit -m a -s&& git commit -m b --signoff'
+expect_dco allow 'git commit -m a -sm x| git commit -m b -s'
+expect_dco allow 'git commit -m a -s; git push' # was blocked on main: -s; did not count as a flag
+expect_dco block 'git commit -m a -s; git commit -m b' 'without DCO sign-off'
+expect_dco block 'git commit -m a --signoff-x; git commit -s -m b' 'without DCO sign-off'
 expect_dco block 'git commit -s -m a |& git commit -m b' 'without DCO sign-off'
 expect_dco block $'git commit -s -m a && git commit -s -m "b\n\nGenerated with Claude Code"' 'AI-attribution'
 run_hook check-dco.sh "$(payload - 'git commit -m x')"
