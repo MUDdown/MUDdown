@@ -17,8 +17,8 @@ describe("terminalSize", () => {
 describe("closeNotice", () => {
   it("says it could not connect", () => expect(closeNotice("example.com", { code: 1006, reason: "", opened: false })).toBe("Could not connect to example.com."));
   it("says it disconnected", () => expect(closeNotice("example.com", { code: 1000, reason: "", opened: true })).toBe("Disconnected from example.com."));
-  it("adds a short reason", () => {
-    expect(closeNotice("h", { code: 1011, reason: "x".repeat(200), opened: true })).toBe(`Disconnected from h. (1011: ${"x".repeat(120)})`);
+  it("quotes a short reason as the game's words", () => {
+    expect(closeNotice("h", { code: 1011, reason: "x".repeat(200), opened: true })).toBe(`Disconnected from h. The game said: "${"x".repeat(120)}"`);
   });
 });
 describe("addressProblemText", () => {

@@ -38,5 +38,5 @@ export function addressProblemText(reason: GameAddressProblem): string {
 export function closeNotice(host: string, info: { code: number; reason: string; opened: boolean }): string {
   if (!info.opened) return `Could not connect to ${host}.`;
   const base = `Disconnected from ${host}.`;
-  return info.reason === "" ? base : `${base} (${info.code}: ${info.reason.slice(0, 120)})`;
+  return info.reason === "" ? base : `${base} The game said: "${info.reason.slice(0, 120)}"`;
 }
