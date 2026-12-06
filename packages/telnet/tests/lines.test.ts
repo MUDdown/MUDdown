@@ -56,7 +56,7 @@ describe("LineAssembler", () => {
   });
   it("expands a tab to the next multiple of eight", () => {
     const a = new LineAssembler();
-    expect(a.push([t("abc"), { kind: "tab" }, t("d"), nl])).toEqual([{ kind: "line", runs: [{ text: "abc     d" }], replaces: false }]);
+    expect(a.push([t("abc"), { kind: "tab", style: undefined }, t("d"), nl])).toEqual([{ kind: "line", runs: [{ text: "abc     d" }], replaces: false }]);
   });
   it("breaks a line that never ends", () => {
     const a = new LineAssembler();
@@ -68,10 +68,16 @@ describe("LineAssembler", () => {
     const a = new LineAssembler();
     expect(a.push([{ kind: "bell" }, { kind: "osc", code: 67, data: "1" }])).toEqual([{ kind: "bell" }, { kind: "osc", code: 67, data: "1" }]);
   });
-  it("gives a tab the style of the last run, and unstyled on an empty line", () => {
+  it("pads a tab with no style after a reset", () => {
     const a = new LineAssembler();
-    expect(a.push([{ kind: "tab" }, t("ab", bold), { kind: "tab" }, nl])).toEqual([
-      { kind: "line", runs: [{ text: "        " }, { text: "ab      ", style: bold }], replaces: false },
+    expect(a.push([t("Score", { bg: { kind: "palette", index: 4 } }), { kind: "tab", style: undefined }, t("100"), nl])).toEqual([
+      { kind: "line", runs: [{ text: "Score", style: { bg: { kind: "palette", index: 4 } } }, { text: "   100" }], replaces: false },
+    ]);
+  });
+  it("pads a tab at the start of a line with the active style", () => {
+    const a = new LineAssembler();
+    expect(a.push([{ kind: "tab", style: bold }, t("ab", bold), nl])).toEqual([
+      { kind: "line", runs: [{ text: "        ab", style: bold }], replaces: false },
     ]);
   });
   it("never splits a surrogate pair at a limit break", () => {

@@ -25,10 +25,21 @@ describe("TolerantDecoder", () => {
   it("reads E0 followed by 80-9F (overlong) as Latin-1", () => expect(all(u8(0xe0, 0x9f, 0x80))).toBe("à\u009f\u0080"));
   it("reads F0 followed by 80-8F (overlong) as Latin-1", () => expect(all(u8(0xf0, 0x8f, 0x80, 0x80))).toBe("ð\u008f\u0080\u0080"));
   it("reads an encoded surrogate as Latin-1", () => expect(all(u8(0xed, 0xa0, 0x80))).toBe("í \u0080"));
-  it("reads code points above U+10FFFF as Latin-1", () => {
+  it("reads sequences above U+10FFFF and never-valid lead bytes as Latin-1", () => {
     expect(all(u8(0xf4, 0x90, 0x80, 0x80))).toBe("ô\u0090\u0080\u0080");
     expect(all(u8(0xf8))).toBe("ø");
     expect(all(u8(0xff))).toBe("ÿ");
+  });
+  it("starts in the given encoding and exposes it", () => {
+    const d = new TolerantDecoder("latin1");
+    expect(d.encoding).toBe("latin1");
+    expect(d.decode(u8(0xc3, 0xa9))).toBe("Ã©");
+  });
+  it("flush releases held bytes as Latin-1", () => {
+    const d = new TolerantDecoder();
+    expect(d.decode(u8(0xe9))).toBe("");
+    expect(d.flush()).toBe("é");
+    expect(d.decode(u8(0x41))).toBe("A");
   });
   it("does not hold a prefix that can no longer become valid", () => {
     const d = new TolerantDecoder();

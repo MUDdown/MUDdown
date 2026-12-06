@@ -62,7 +62,22 @@ describe("AnsiParser", () => {
     p.push(`${E}[3m`);
     expect(a).toEqual(text("a", { bold: true }));
   });
-  it("reports tab and bell", () => expect(parse("a\tb\x07")).toEqual([text("a"), { kind: "tab" }, text("b"), { kind: "bell" }]));
+  it("gives a tab the current style", () => {
+    expect(parse(`${E}[1m\t${E}[0m\t`)).toEqual([{ kind: "tab", style: { bold: true } }, { kind: "tab", style: undefined }]);
+  });
+  it("lets a control character end a bare escape", () => {
+    expect(parse("a\x1b\nb")).toEqual([text("a"), { kind: "newline" }, text("b")]);
+  });
+  it("lets a control character end a charset escape", () => {
+    expect(parse("a\x1b(\nb")).toEqual([text("a"), { kind: "newline" }, text("b")]);
+  });
+  it("clears the style on ESC c", () => {
+    expect(parse(`${E}[1mx${E}cy`)).toEqual([text("x", { bold: true }), text("y")]);
+  });
+  it("resets the style on a bare ESC [ m", () => {
+    expect(parse(`${E}[1mx${E}[my`)).toEqual([text("x", { bold: true }), text("y")]);
+  });
+  it("reports tab and bell", () => expect(parse("a\tb\x07")).toEqual([text("a"), { kind: "tab", style: undefined }, text("b"), { kind: "bell" }]));
   it("reports an OSC ended by ST or BEL and keeps the text it wraps", () => {
     expect(parse(`${E}]8;;https://example.com${E}\\link${E}]8;;\x07${E}]67;1${E}\\`)).toEqual([
       { kind: "osc", code: 8, data: ";https://example.com" }, text("link"),

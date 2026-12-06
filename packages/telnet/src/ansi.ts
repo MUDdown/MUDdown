@@ -6,7 +6,7 @@ export const MAX_CSI = 256;
 export type AnsiEvent =
   | { kind: "text"; text: string; style: TextStyle | undefined }
   | { kind: "newline" }
-  | { kind: "tab" }
+  | { kind: "tab"; style: TextStyle | undefined }
   | { kind: "bell" }
   | { kind: "osc"; code: number; data: string };
 
@@ -47,9 +47,9 @@ function rgbColor(r: string | undefined, g: string | undefined, b: string | unde
   return rn === undefined || gn === undefined || bn === undefined ? undefined : { kind: "rgb", r: rn, g: gn, b: bn };
 }
 
-/** Apply the parameters of one SGR sequence to a style; returns a new style. */
+/** Apply the parameters of one SGR sequence to a style; returns a new style, or undefined when none remain. */
 function applySgr(current: TextStyle | undefined, params: string): TextStyle | undefined {
-  const s: TextStyle = cloneStyle(current) ?? {};
+  let s: TextStyle = cloneStyle(current) ?? {};
   const groups = params.split(";").map((g) => g.split(":"));
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i] ?? [];
@@ -80,7 +80,7 @@ function applySgr(current: TextStyle | undefined, params: string): TextStyle | u
       continue;
     }
     if (code === 0) {
-      for (const k of Object.keys(s) as (keyof TextStyle)[]) delete s[k];
+      s = {};
     } else if (code === 1) s.bold = true;
     else if (code === 2) s.faint = true;
     else if (code === 22) { delete s.bold; delete s.faint; }
@@ -126,7 +126,7 @@ export class AnsiParser {
       const c = ch.charCodeAt(0);
       if (ch === ESC) this.state = "esc";
       else if (ch === "\n") { flush(); out.push({ kind: "newline" }); }
-      else if (ch === "\t") { flush(); out.push({ kind: "tab" }); }
+      else if (ch === "\t") { flush(); out.push({ kind: "tab", style: cloneStyle(this.style) }); }
       else if (ch === BEL) { flush(); out.push({ kind: "bell" }); }
       else if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return;
       else run += ch;
@@ -137,7 +137,14 @@ export class AnsiParser {
       if (ch === "[") this.state = "csi";
       else if (ch === "]") this.state = "osc";
       else if (ch === "(" || ch === ")" || ch === "*" || ch === "+") this.state = "skip";
-      else this.state = "ground";
+      else if (ch === "c") {
+        flush();
+        this.style = undefined;
+        this.state = "ground";
+      } else if (ch.charCodeAt(0) < 0x20 && ch !== ESC) {
+        this.state = "ground";
+        ground(ch);
+      } else this.state = "ground";
     };
 
     const finishOsc =(): void => {
@@ -160,6 +167,7 @@ export class AnsiParser {
           break;
         case "skip":
           this.state = "ground";
+          if (ch.charCodeAt(0) < 0x20 && ch !== ESC) ground(ch);
           break;
         case "csi": {
           const c = ch.charCodeAt(0);

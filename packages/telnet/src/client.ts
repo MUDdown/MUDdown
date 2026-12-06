@@ -22,14 +22,13 @@ export type ClientEvent =
 export class TelnetClient {
   private readonly parser = new TelnetParser();
   private readonly negotiator: Negotiator;
-  private readonly decoder = new TolerantDecoder();
+  private readonly decoder: TolerantDecoder;
   private readonly ansi = new AnsiParser();
   private readonly lines = new LineAssembler();
-  private encoding: Encoding;
 
   constructor(options: TelnetClientOptions) {
     this.negotiator = new Negotiator(options);
-    this.encoding = options.encoding ?? "utf-8";
+    this.decoder = new TolerantDecoder(options.encoding ?? "utf-8");
   }
 
   receive(chunk: Uint8Array): ClientEvent[] {
@@ -38,6 +37,7 @@ export class TelnetClient {
       if (event.kind === "data") {
         out.push(...this.lines.push(this.ansi.push(this.decoder.decode(event.bytes))));
       } else if (event.kind === "command" && (event.command === GA || event.command === EOR)) {
+        out.push(...this.lines.push(this.ansi.push(this.decoder.flush())));
         out.push(...this.lines.promptMark());
       } else {
         out.push(...this.fromEffects(this.negotiator.handle(event)));
@@ -51,7 +51,7 @@ export class TelnetClient {
   }
 
   sendLine(text: string): ClientEvent[] {
-    return [...this.lines.inputSent(), { kind: "send", bytes: encodeLine(text, this.encoding) }];
+    return [...this.lines.inputSent(), { kind: "send", bytes: encodeLine(text, this.decoder.encoding) }];
   }
 
   resize(cols: number, rows: number): ClientEvent[] {
@@ -63,7 +63,6 @@ export class TelnetClient {
     for (const effect of effects) {
       if (effect.kind === "charset") {
         this.decoder.setEncoding(effect.encoding);
-        this.encoding = effect.encoding;
       } else {
         out.push(effect);
       }

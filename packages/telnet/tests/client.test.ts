@@ -45,11 +45,29 @@ describe("TelnetClient", () => {
     expect(c.receive(bytes(IAC, WILL, 1)).filter((e) => e.kind === "echo")).toEqual([{ kind: "echo", hidden: true }]);
     expect(c.receive(bytes(IAC, WONT, 1)).filter((e) => e.kind === "echo")).toEqual([{ kind: "echo", hidden: false }]);
   });
-  it("reads Latin-1 before the charset is settled and UTF-8 after", () => {
+  it("reads UTF-8 and falls back to Latin-1 for invalid bytes, before and after the charset is settled", () => {
     const c = make();
     expect(shown(c.receive(bytes("caf", 0xe9, "\n")))).toEqual([{ kind: "line", runs: [{ text: "café" }], replaces: false }]);
     c.receive(bytes(IAC, WILL, 42, IAC, SB, 42, 1, " UTF-8 ISO-8859-1", IAC, SE));
     expect(shown(c.receive(bytes("caf", 0xc3, 0xa9, "\n")))).toEqual([{ kind: "line", runs: [{ text: "café" }], replaces: false }]);
+  });
+  it("reads bytes as Latin-1 once CHARSET accepts ISO-8859-1", () => {
+    const c = make();
+    c.receive(bytes(IAC, WILL, 42, IAC, SB, 42, 1, " ISO-8859-1", IAC, SE));
+    expect(shown(c.receive(bytes(0xc3, 0xa9, "\n")))).toEqual([{ kind: "line", runs: [{ text: "Ã©" }], replaces: false }]);
+  });
+  it("applies the encoding option to reading", () => {
+    const c = new TelnetClient({ clientName: "MUDdown", clientVersion: "0.1.0", terminalType: "XTERM-TRUECOLOR", secure: true, cols: 80, rows: 24, encoding: "latin1" });
+    expect(shown(c.receive(bytes(0xc3, 0xa9, "\n")))).toEqual([{ kind: "line", runs: [{ text: "Ã©" }], replaces: false }]);
+  });
+  it("releases a held Latin-1 byte before the prompt mark", () => {
+    const c = make();
+    expect(shown(c.receive(bytes("Entr", 0xe9, IAC, GA)))).toEqual([{ kind: "prompt", runs: [{ text: "Entré" }], replaces: false }]);
+    c.sendLine("x");
+    expect(shown(c.receive(bytes("\r\nok\r\n")))).toEqual([
+      { kind: "line", runs: [], replaces: false },
+      { kind: "line", runs: [{ text: "ok" }], replaces: false },
+    ]);
   });
   it("sends in the negotiated charset", () => {
     const c = make();

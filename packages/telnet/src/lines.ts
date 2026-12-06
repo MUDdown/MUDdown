@@ -3,6 +3,10 @@ import type { AnsiEvent } from "./ansi.js";
 
 export const MAX_LINE = 8192;
 
+/**
+ * `replaces: true` on a `prompt` means it supersedes the prompt already shown;
+ * on a `line` it means this line completes the prompt already shown.
+ */
 export type LineEvent =
   | { kind: "line"; runs: TextRun[]; replaces: boolean }
   | { kind: "prompt"; runs: TextRun[]; replaces: boolean }
@@ -52,8 +56,7 @@ export class LineAssembler {
           this.append(e.text, e.style, out);
           break;
         case "tab": {
-          const style = this.runs[this.runs.length - 1]?.style;
-          this.append(" ".repeat(8 - (this.length % 8)), style, out);
+          this.append(" ".repeat(8 - (this.length % 8)), e.style, out);
           break;
         }
         case "newline":
@@ -71,6 +74,7 @@ export class LineAssembler {
     return out;
   }
 
+  /** Called on GA/EOR from the server; `quiet()` is the caller's idle timer. */
   promptMark(): LineEvent[] {
     return this.prompt();
   }
