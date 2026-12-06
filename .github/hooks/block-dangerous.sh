@@ -211,7 +211,8 @@ check_rm_args() {
 # command, so `rm -rf dist && ls` judges only `-rf dist`; lines without an
 # `rm` print nothing. Quote state carries across lines. A separator inside
 # quotes, after a backslash or in a redirect (`2>&1`, `&>`, `>|`) does not end
-# the command. When the text can't be read that simply (a quote still open at
+# the command, and `$$` is read as one word (so `$$'` opens a plain quote, as in
+# bash). When the text can't be read that simply (a quote still open at
 # a line's end, the last `rm` inside quotes, or any `$(`, `$[`, `${`, backtick,
 # `(` or `{` outside single quotes), it prints what the plain last-rm cut gives
 # for every line, words after separators included, as before this cut.
@@ -238,6 +239,7 @@ END {
       if (q == "s") { if (c == "\047") q = ""; continue }
       if (c == "\\") { i++; continue }
       if (q == "a") { if (c == "\047") q = ""; continue }
+      if (c == "$" && d == "$") { i++; continue }
       if (c == "`" || (c == "$" && (d == "(" || d == "[" || d == "{"))) { whole = 1; break }
       if (q == "d") { if (c == "\"") q = ""; continue }
       if (c == "\047") { q = "s"; continue }

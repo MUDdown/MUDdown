@@ -242,6 +242,8 @@ expect_dangerous block auto 'rm $[1&1] -rf src' 'rm -rf outside build directorie
 expect_dangerous block auto 'rm dist $[0|0] -rf ~' 'Refusing: rm -rf'
 expect_dangerous block auto 'rm -rf -- dist -$[0|1] src' 'rm -rf outside build directories'
 expect_dangerous block auto 'rm -rf dist "${x:-;}" src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf -- dist -$$\'\\\'\';\\\' src' 'rm -rf outside build directories'
+expect_dangerous block auto $'rm -rf dist -$$\'\\\'\'|\\\' src' 'rm -rf outside build directories'
 expect_dangerous block auto 'echo "x rm ;" -rf src' 'rm -rf outside build directories' # known false block: an rm inside quotes makes the hook judge every line whole
 expect_dangerous block auto $'echo \'a\nb\'\nrm -rf dist && ls' 'rm -rf outside build directories' # known false block: a quote that spans lines makes the hook judge every line whole
 expect_dangerous allow auto $'echo a\nrm -rf dist && ls\necho b'
