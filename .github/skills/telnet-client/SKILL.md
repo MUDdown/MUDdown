@@ -14,7 +14,7 @@ The web client plays telnet games over a WebSocket relay (first target: StickMUD
 | Stage | File | Job |
 |-------|------|-----|
 | Telnet parser | `parser.ts` (`TelnetParser`) | Bytes to text, commands, option requests, subnegotiations; same result however the stream is chunked |
-| Negotiator | `negotiator.ts` (`Negotiator`) | Per-option state (RFC 1143), answers from a table; TTYPE/MTTS, NAWS, NEW-ENVIRON, CHARSET; ECHO and EOR (accepted when the game offers them) |
+| Negotiator | `negotiator.ts` (`Negotiator`) | Per-option on/off state; a repeat of the last request for an option is ignored (the client never asks first), answers from a table; TTYPE/MTTS, NAWS, NEW-ENVIRON, CHARSET; ECHO and EOR (accepted when the game offers them) |
 | Decoder | `decoder.ts` (`TolerantDecoder`, `encodeLine`) | Text bytes to strings in the negotiated encoding; tolerant of bad bytes |
 | Colour codes and lines | `ansi.ts` (`AnsiParser`), `lines.ts` (`LineAssembler`) | SGR to styled `TextRun`s; runs to lines and prompts |
 
