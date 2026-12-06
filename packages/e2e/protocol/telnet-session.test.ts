@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 
 type CloseInfo = { code: number; reason: string; opened: boolean };
 
-function play(url: string) {
+function play(stub: TelnetStub, url: string = stub.url) {
   let text = "";
   const messages: TerminalMessage[] = [];
   const hidden: boolean[] = [];
@@ -34,7 +34,7 @@ function play(url: string) {
           resolve();
         } else if (Date.now() - started > 3000) {
           clearInterval(timer);
-          reject(new Error(`timed out; received so far: ${JSON.stringify(text)}`));
+          reject(new Error(`timed out; received so far: ${JSON.stringify(text)}; stub problems: ${JSON.stringify(stub.problems())}`));
         }
       }, 10);
     });
@@ -56,7 +56,7 @@ async function withStub(
 
 it("logs in to the stub game by its text prompts", async () => {
   await withStub({ script: loginScript({ name: "hero", password: "s3cret" }) }, async (stub) => {
-    const game = play(stub.url);
+    const game = play(stub);
     try {
       await game.until(() => game.text().includes("Choice [1]: "));
       game.session.send("1");
@@ -90,7 +90,7 @@ it("logs in to the stub game by its text prompts", async () => {
 
 it("connects to an endpoint that selects no subprotocol", async () => {
   await withStub({ script: [{ send: "hello\r\n" }], subprotocol: "none" }, async (stub) => {
-    const game = play(stub.url);
+    const game = play(stub);
     try {
       await game.until(() => game.text().includes("hello"));
       expect(stub.connections()).toBe(2);
@@ -102,7 +102,7 @@ it("connects to an endpoint that selects no subprotocol", async () => {
 
 it("reports the close", async () => {
   await withStub({ script: [{ send: "bye\r\n" }, { close: 4000 }] }, async (stub) => {
-    const game = play(stub.url);
+    const game = play(stub);
     try {
       expect(await game.closed).toEqual({ code: 4000, reason: "", opened: true });
     } finally {
@@ -115,7 +115,7 @@ it("reports one failed close when nothing is listening", async () => {
   const stub = await startTelnetStub({ script: [] });
   const url = stub.url;
   await stub.stop();
-  const game = play(url);
+  const game = play(stub, url);
   try {
     expect((await game.closed).opened).toBe(false);
   } finally {
