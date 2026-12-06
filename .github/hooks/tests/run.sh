@@ -257,14 +257,27 @@ if [ -z "$HOOK_DIR_OVERRIDDEN" ]; then
   run_hook block-dangerous.sh "$(payload auto 'git reset --hard')"
   check "git reset --hard via .claude/hooks symlink" block "git reset --hard"
   HOOK_DIR="$saved_dir"
+fi
 
-  section "settings"
-  if jq -e '[.hooks.PreToolUse[].hooks[]] | length > 0 and all(.onFailure == "block")' "$REPO_ROOT/.claude/settings.json" >/dev/null 2>&1; then
-    PASSED=$((PASSED + 1))
-  else
-    FAILED=$((FAILED + 1))
-    echo "FAIL [settings] every PreToolUse hook in .claude/settings.json must set \"onFailure\": \"block\""
-  fi
+# Each PreToolUse hook in the repo's settings must block when it fails to run,
+# and its script must exist, since on Claude Code older than 2.1.295 a missing
+# script silently disables the hook.
+section "settings"
+settings_ok() {
+  if [ "$1" -eq 1 ]; then PASSED=$((PASSED + 1)); else FAILED=$((FAILED + 1)); echo "FAIL [settings] $2"; fi
+}
+if ! pre_hooks="$(jq -ce '.hooks.PreToolUse[].hooks[]' "$REPO_ROOT/.claude/settings.json" 2>/dev/null)"; then
+  settings_ok 0 ".claude/settings.json is missing, unreadable or has no PreToolUse hooks"
+else
+  while IFS= read -r h; do
+    cmd="$(printf '%s' "$h" | jq -r '.command // ""')"
+    path="${cmd//\$\{CLAUDE_PROJECT_DIR\}/$REPO_ROOT}"
+    path="${path//\$CLAUDE_PROJECT_DIR/$REPO_ROOT}"
+    [ "$(printf '%s' "$h" | jq -r '.onFailure // ""')" = block ]
+    settings_ok $((1 - $?)) "$cmd: must set \"onFailure\": \"block\""
+    [ -x "$path" ]
+    settings_ok $((1 - $?)) "$cmd: is not an executable file"
+  done <<< "$pre_hooks"
 fi
 
 if [ "$PASSED" -eq 0 ] && [ "$FAILED" -eq 0 ]; then
