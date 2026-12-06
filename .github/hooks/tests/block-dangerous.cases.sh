@@ -254,6 +254,7 @@ expect_dangerous block auto 'rm -rf dist|rm -rf dist/\; src' 'rm -rf outside bui
 expect_dangerous block auto 'rm -rf dist &&rm -rf dist/";" src' 'rm -rf outside build directories'
 expect_dangerous block auto 'rm -rf dist;rm "a;b" -rf src' 'rm -rf outside build directories'
 expect_dangerous block auto 'rm "a;b" -rf src && rm x' 'rm -rf outside build directories' # was allowed on main
+expect_dangerous block auto 'rm -rf dist/"a;b" src # rm -rf dist ;' 'rm -rf outside build directories: src'
 expect_dangerous block auto 'rm "a;b" -rf src ; rm x' 'rm -rf outside build directories' # was allowed on main
 expect_dangerous block auto 'rm -rf dist; \rm -rf src' 'rm -rf outside build directories'
 expect_dangerous block auto 'rm -rf dist && "rm" -rf src' 'rm -rf outside build directories'
