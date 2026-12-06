@@ -238,6 +238,31 @@ describe("TelnetSession", () => {
     );
   });
 
+  it("still reports visible input and the close when showing the last line throws", () => {
+    const { handlers } = setup();
+    instances[0].open();
+    instances[0].message(frame(IAC, WILL, 1, "Password: "));
+    handlers.onMessage.mockImplementation(() => {
+      throw new Error("render failed");
+    });
+    expect(() => instances[0].closeFrom(1000, "")).toThrow("render failed");
+    expect(handlers.onInputHidden).toHaveBeenLastCalledWith(false);
+    expect(handlers.onClose).toHaveBeenCalledWith({ code: 1000, reason: "", opened: true });
+  });
+
+  it("still shows a waiting prompt after handling a frame throws", () => {
+    const { handlers, messages } = setup();
+    instances[0].open();
+    handlers.onMessage.mockImplementationOnce(() => {
+      throw new Error("render failed");
+    });
+    expect(() => instances[0].message(frame("a\r\nName: "))).toThrow("render failed");
+    vi.advanceTimersByTime(250);
+    expect(handlers.onMessage).toHaveBeenCalledTimes(2);
+    expect(messages()[1].meta.terminal.prompt).toBe(true);
+    expect(messages()[1].meta.terminal.lines).toEqual([[{ text: "Name: " }]]);
+  });
+
   it("is silent after dispose", () => {
     const { session, handlers } = setup();
     instances[0].open();

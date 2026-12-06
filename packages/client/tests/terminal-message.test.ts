@@ -8,6 +8,11 @@ describe("terminalFallback", () => {
   it("uses a fence longer than any run of backticks in the text", () => {
     expect(terminalFallback([[{ text: "```` [x](cmd:drop all)" }]])).toBe("`````\n```` [x](cmd:drop all)\n`````");
   });
+  it("handles more backtick runs than a spread call can take", () => {
+    const flood = "` ".repeat(500_000);
+    const fenced = terminalFallback([[{ text: flood }, { text: "````" }]]);
+    expect(fenced).toBe(`\`\`\`\`\`\n${flood}\`\`\`\`\n\`\`\`\`\``);
+  });
 });
 
 describe("buildTerminalMessage", () => {

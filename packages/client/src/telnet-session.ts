@@ -126,8 +126,11 @@ export class TelnetSession {
       if (typeof data === "string") chunk = new TextEncoder().encode(data);
       else if (data instanceof ArrayBuffer) chunk = new Uint8Array(data);
       else return;
-      this.handle(this.client.receive(chunk));
-      this.restartQuietTimer();
+      try {
+        this.handle(this.client.receive(chunk));
+      } finally {
+        this.restartQuietTimer();
+      }
     };
 
     ws.onclose = (event: CloseEvent) => {
@@ -137,12 +140,18 @@ export class TelnetSession {
         return;
       }
       this.clearQuietTimer();
-      if (this.client) this.handle(this.client.quiet());
-      if (this.inputHidden) {
-        this.inputHidden = false;
-        this.events.onInputHidden?.(false);
+      try {
+        if (this.client) this.handle(this.client.quiet());
+      } finally {
+        try {
+          if (this.inputHidden) {
+            this.inputHidden = false;
+            this.events.onInputHidden?.(false);
+          }
+        } finally {
+          this.events.onClose?.({ code: event.code, reason: event.reason, opened });
+        }
       }
-      this.events.onClose?.({ code: event.code, reason: event.reason, opened });
     };
   }
 

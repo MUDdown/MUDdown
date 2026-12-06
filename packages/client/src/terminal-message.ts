@@ -2,7 +2,8 @@ import type { TerminalMessage, TextRun } from "@muddown/shared";
 
 export function terminalFallback(lines: TextRun[][]): string {
   const text = lines.map((line) => line.map((run) => run.text).join("")).join("\n");
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  let longest = 0;
+  for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
   const fence = "`".repeat(Math.max(3, longest + 1));
   return `${fence}\n${text}\n${fence}`;
 }
