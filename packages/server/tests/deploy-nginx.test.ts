@@ -26,11 +26,31 @@ describe("nginx policy for the connect page", () => {
     expect(headerLines(connect)).toEqual(siteHeaders);
   });
 
-  it("the site config serves /connect with the connect snippet", () => {
+  it.each(["location = /connect", "location ^~ /connect/"])(
+    "the site config serves %s with the connect snippet",
+    (location) => {
+      const conf = readSource("deploy/nginx/muddown.conf");
+      const escaped = location.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+      expect(conf).toMatch(
+        new RegExp(`${escaped} \\{[^}]*include snippets/muddown-security-headers-connect\\.conf;[^}]*\\}`),
+      );
+    },
+  );
+
+  it("the site config does not send other paths that start with /connect to the connect snippet", () => {
     const conf = readSource("deploy/nginx/muddown.conf");
-    expect(conf).toMatch(
-      /location \^~ \/connect \{[^}]*include snippets\/muddown-security-headers-connect\.conf;[^}]*\}/,
-    );
+    expect(conf).not.toMatch(/location \^~ \/connect \{/);
+  });
+
+  it("patch-nginx.sh checks the live site for the connect location instead of always reminding", () => {
+    const source = readSource("deploy/patch-nginx.sh");
+    expect(source).toMatch(/grep -q 'muddown-security-headers-connect\.conf' "\$TARGET_SITE"/);
+    expect(source).not.toContain('log "The /connect location must be merged into the live site config by hand');
+  });
+
+  it("setup.sh warns about /connect when the existing site config lacks it", () => {
+    const source = readSource("deploy/setup.sh");
+    expect(source).toMatch(/grep -q 'muddown-security-headers-connect\.conf' \/etc\/nginx\/sites-available\/muddown\.conf/);
   });
 
   it.each(["deploy/setup.sh", "deploy/patch-nginx.sh"])(

@@ -435,6 +435,10 @@ if [[ ! -f /etc/nginx/sites-available/muddown.conf ]]; then
 else
   echo "    muddown.conf already exists — skipping to preserve certbot SSL config."
   echo "    To update nginx locations, edit /etc/nginx/sites-available/muddown.conf manually."
+  if ! grep -q 'muddown-security-headers-connect.conf' /etc/nginx/sites-available/muddown.conf; then
+    echo "    WARNING: the /connect location is missing from /etc/nginx/sites-available/muddown.conf."
+    echo "             The connect page cannot reach any game until you merge it from ${NGINX_SRC}/muddown.conf."
+  fi
 fi
 ln -sf /etc/nginx/sites-available/muddown.conf /etc/nginx/sites-enabled/
 rm -f /etc/nginx/sites-enabled/default

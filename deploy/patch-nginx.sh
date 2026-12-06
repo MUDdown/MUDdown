@@ -198,10 +198,15 @@ fi
 log "Reloading nginx"
 systemctl reload nginx
 
+if ! grep -q 'muddown-security-headers-connect.conf' "$TARGET_SITE"; then
+  NEEDS_MANUAL_MERGE=1
+  log "The /connect location is missing from $TARGET_SITE, so the connect page cannot reach any game until it is merged by hand."
+  log "Take it from the candidate file: $TARGET_SITE_CANDIDATE"
+fi
+
 if [[ "$NEEDS_MANUAL_MERGE" -eq 1 ]]; then
   log "Completed snippet patch + reload. Site config merge still pending."
   exit 2
 fi
 
-log "The /connect location must be merged into the live site config by hand, because certbot edits that file."
 log "Done"
