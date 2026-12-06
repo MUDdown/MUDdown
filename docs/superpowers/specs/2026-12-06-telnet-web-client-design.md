@@ -142,7 +142,7 @@ Pure TypeScript. No DOM, no Node built-ins, no runtime dependencies, no timers o
 - *Colour and style (SGR).* Reset; bold, faint, italic, underline, blink, reverse, strike, overline and their off codes; the 16 colours and their bright forms for foreground and background; `38;5;n` and `48;5;n`; `38;2;r;g;b` and `48;2;r;g;b`; the colon-separated forms of all of these; default colour codes. Underline style variants (`4:2` and so on) are plain underline. Blink is accepted and shown as steady text. Conceal is ignored, so text is never hidden. Unknown codes are ignored. Style carries across lines until reset, as in a terminal.
 - *Other escape sequences.* Every other CSI sequence is consumed and dropped. An OSC sequence (ending in `BEL` or `ESC \`) is consumed and reported with its number and payload, so projects 2 and 3 can attach to OSC 67 and OSC 8; in this project nothing acts on them, and the text an OSC 8 link wraps shows as ordinary text. Limits: 64 KiB for an OSC payload, 256 bytes for a CSI sequence. A sequence over its limit is abandoned and dropped.
 - *Control characters.* `LF` ends a line. `CR` is dropped, which makes `CR LF`, `LF CR`, bare `LF` and `CR NUL` all one line end. `TAB` advances to the next multiple of eight columns. `BEL` is reported and otherwise ignored. All other control characters are dropped.
-- *Lines and prompts.* A complete line is emitted when it ends. Text with no line end is a prompt: it is emitted at once on `GA` or `EOR`, and otherwise when the session tells the stage that the connection has been quiet (see Layer 3). A prompt emitted on quiet is provisional: if more text arrives on the same line, the stage emits it again as a replacement for the earlier one. A line longer than 8,192 characters is broken.
+- *Lines and prompts.* A complete line is emitted when it ends. Text with no line end is a prompt: it is emitted at once on `GA` or `EOR`, and otherwise when the session tells the stage that the connection has been quiet (see Layer 3). A prompt emitted on quiet is provisional: if more text arrives on the same line, the stage emits it again as a replacement for the earlier one. Text still waiting when the player sends a line is emitted as a prompt first, so nothing the game sent is lost. A line longer than 8,192 characters is broken.
 
 The output of the package is a stream of lines and prompts, each a list of runs:
 
@@ -178,8 +178,8 @@ interface TerminalMessage {
   meta: {
     terminal: {
       lines: TextRun[][];
-      prompt?: true;          // the last line has no line end yet
-      replaces?: string;      // id of the terminal message this one supersedes
+      prompt?: true;          // a single line that has no line end yet
+      replaces?: string;      // id of the prompt message this one supersedes
     };
   };
 }
@@ -187,7 +187,7 @@ interface TerminalMessage {
 
 - `muddown` holds the lines as a Markdown fenced code block whose fence is longer than any run of backticks in the text, so that the field always holds valid, literal Markdown.
 - `ServerMessage` is not widened, so no other client's `switch` on message type changes. A new union covers "a message from either kind of session".
-- `replaces` exists for provisional prompts. It is the only kind of update in this project; general block updates are project 2.
+- A prompt always travels as a message of its own, holding exactly one line, so that `replaces` can name it without touching the complete lines around it. `replaces` exists for prompts that turn out to be the start of a longer line, and for a prompt whose line is later completed. It is the only kind of update in this project; general block updates are project 2.
 
 **A terminal message is rendered from `meta.terminal` and is never passed to `renderMuddown`.** That function has no fenced-code handling today: given the `muddown` field it would turn game text such as `[x](cmd:drop all)` into a working link. Fence support in the renderers belongs to project 2.
 
@@ -200,7 +200,7 @@ interface TerminalMessage {
 - Opens a WebSocket with binary frames, offering the subprotocols `telnet.mudstandards.org`, `telnet` and `binary` (the three `mudrelay` accepts; all mean a telnet stream in binary frames). Chrome fails a handshake when subprotocols were offered and the server chose none, so if the connection fails before it opens, the session tries once more offering no subprotocol. That keeps simple WebSocket-to-telnet endpoints usable from the address box. A text frame from the server is read as UTF-8 bytes of the same stream.
 - Feeds Layer 1 and sends what it asks to send.
 - Owns the quiet timer: 250 ms after the last bytes, it tells the line stage the connection is quiet.
-- Groups the lines from one incoming frame into one `TerminalMessage`, at most 200 lines each.
+- Groups the complete lines from one incoming frame into one `TerminalMessage`, at most 200 lines each. A prompt is sent as its own message.
 - Events: opened, message, input hidden or visible, closed (with the close code and reason), error. Methods: send a line, report a new size, dispose.
 - No automatic reconnect.
 
