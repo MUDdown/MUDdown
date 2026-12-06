@@ -390,6 +390,8 @@ Tie MUD rooms to GPS coordinates. Walk through your real neighborhood described 
 
 Hands-free play across every surface, with privacy defaults matching the rest of the project: local/on-device engines preferred, cloud engines opt-in and clearly labeled. Cross-cutting `cmd:` / `say` routing and room-derived grammar bias live in `packages/client` so all surfaces benefit. Sequenced after Phase 6 so the mobile app already has an Apple/Google-store presence to ship the on-device STT plumbing into; Expo's `expo-speech-recognition` and `whisper.rn` integrations work cleanly in store-distributed Expo builds (dev-client flavor, not Expo Go).
 
+This phase predates the owner's standards work and is superseded where it overlaps the Telnet Games track (Phase 12).
+
 **Shared groundwork (`packages/client`)**:
 - [ ] `SpeechInput` interface in `packages/client/src/speech.ts` — surface-agnostic contract (`start`, `stop`, `onPartial`, `onFinal`, `setGrammarHints`). Each surface provides its own implementation; the client just calls the interface.
 - [ ] Transcript routing helper: if the final transcript matches a known command (parsed via the existing command grammar), inject it verbatim; otherwise prefix with `say ` so dictation defaults to in-character speech rather than dropped input. Configurable per-user toggle.
@@ -439,6 +441,8 @@ Hands-free play across every surface, with privacy defaults matching the rest of
 ### Phase 8 — Standard MUD Protocols (GMCP / MCMP / MMP)
 
 Extend the telnet bridge so legacy MUD clients (Mudlet, MUSHclient, BeipMU, TinTin++) get the same structured affordances the web/desktop/mobile clients already enjoy via the JSON envelope. Three established community protocols cover the surface area; all three are layered or adjacent to telnet, none require changes to the upstream WebSocket wire format. The bridge translates MUDdown envelopes into these protocols on the way out.
+
+This phase predates the owner's standards work and is superseded where it overlaps the Telnet Games track (Phase 12).
 
 Reference material:
 - **GMCP** — Generic MUD Communication Protocol. Telnet option 201; OOB `Namespace.Submodule.Command <json>` packets with per-package negotiation via `Core.Supports.Set`. The *de facto* standard for structured state on telnet. See [Mudlet wiki: Supported Protocols](https://wiki.mudlet.org/w/Manual:Supported_Protocols#GMCP).
@@ -620,6 +624,17 @@ Implementation tasks:
 - [x] Add `Discord-Bridge.md` and the `Desktop-App.md` Rich Presence section to the `wiki-sync` subagent's awareness so future doc-impact mapping covers them
 - [x] Document the dual-activity edge case in `Discord-Bridge.md` and `Desktop-App.md` (cross-reference both pages; mention `discord_rich_presence` and DM-session flow) and keep this guidance in `wiki-sync` subagent awareness
 - [x] World-validator and spec-compliance subagents are unaffected — neither workstream changes the wire protocol or world tree
+
+### Phase 12 — Telnet Games in MUDdown Clients
+
+Let the MUDdown clients play any telnet game over a WebSocket relay, starting with StickMUD, and adopt the community standards (MTTS, MNES, OSC 67, OSC 8, GMCP, MCVP, MCMP) one project at a time. Design: [telnet web client spec](docs/superpowers/specs/2026-12-06-telnet-web-client-design.md). Plan for project 1: [telnet web client plan](docs/superpowers/plans/2026-12-06-telnet-web-client.md). Relay prerequisite: [StickMUD/mudrelay#1](https://github.com/StickMUD/mudrelay/issues/1). Skill: [`telnet-client`](.github/skills/telnet-client/SKILL.md).
+
+- [x] 1. Connect and play in coloured text — telnet core, TTYPE/MTTS, NAWS, NEW-ENVIRON/MNES, CHARSET, colour codes
+- [ ] 2. Markdown Text — OSC 67, the `MARKDOWN` capability, MUDdown's Markdown aligned with the standard's dialect, updating a block already on screen, the spec's section on terminal text
+- [ ] 3. Links — OSC 8 with its capability variables: `send:`, `prompt:`, web links, tooltips, menus, styles
+- [ ] 4. Sign-in and game data — GMCP, `Char.Login` 2, `gmcp:` links
+- [ ] 5. Vocabulary and media — MCVP (`Client.Vocabulary` 1), MCMP (`Client.Media` 2)
+- [ ] 6. Desktop, mobile and terminal apps — the same layers in the other clients
 
 ---
 
