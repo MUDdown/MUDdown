@@ -46,7 +46,7 @@ Source: `packages/server/src/auth.ts` — `SESSION_DURATION_MS` constant and `Se
 
 These never leave the browser. Source: `apps/website/src/pages/play.astro`.
 
-The Connect page (`apps/website/src/pages/connect.astro`) uses no localStorage keys. Its only network traffic is a direct WebSocket from the browser to the third-party game server the user chose.
+The Connect page (`apps/website/src/pages/connect.astro`) uses no localStorage keys. Beyond what the shared layout loads on every page (`/auth/me` and the fonts), its only network traffic is a direct WebSocket from the browser to the third-party game server the user chose.
 
 ## Compliance Tests
 

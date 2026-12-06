@@ -184,7 +184,7 @@ describe("connect page keeps sessions off MUDdown's servers", () => {
     expect(connectSource).not.toMatch(/fetch\(|XMLHttpRequest|sendBeacon/);
   });
 
-  it("never renders game text as markup", () => {
+  it("never parses game text as MUDdown", () => {
     expect(connectSource).not.toContain("renderMuddown");
   });
 
