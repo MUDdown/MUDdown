@@ -189,13 +189,15 @@ describe("muddown-harness CLI", () => {
     expect(result.stderr).not.toBe("");
   });
 
-  it("relay exits 2 with usage when --target is missing or malformed", async () => {
+  it("relay exits 2 with usage when --target is missing or malformed, or --port is invalid", async () => {
     const bad = [
       ["relay"],
       ["relay", "--target", "nohost"],
       ["relay", "--target", "h:0"],
       ["relay", "--target", "h:70000"],
       ["relay", "--target", "h:23", "--port", "x"],
+      ["relay", "--target", "fe80::1"],
+      ["relay", "--target", "[foo:23"],
     ];
     for (const args of bad) {
       const result = await run(args).done;

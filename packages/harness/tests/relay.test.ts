@@ -1,9 +1,10 @@
-import { createServer } from "node:net";
+import { lookup } from "node:dns";
+import { connect as tcpConnect, createServer, Socket as NetSocket } from "node:net";
 import type { Server, Socket } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { startRelay } from "../src/relay.js";
-import type { Relay } from "../src/relay.js";
+import { RELAY_CONNECT_TIMEOUT_MS, startRelay } from "../src/relay.js";
+import type { Relay, RelayOptions } from "../src/relay.js";
 
 const relays: Relay[] = [];
 const sockets: WebSocket[] = [];
@@ -39,8 +40,8 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-async function relayTo(targetPort: number): Promise<Relay> {
-  const relay = await startRelay({ targetHost: "localhost", targetPort });
+async function relayTo(targetPort: number, extra: Partial<RelayOptions> = {}): Promise<Relay> {
+  const relay = await startRelay({ targetHost: "localhost", targetPort, log: () => {}, ...extra });
   relays.push(relay);
   return relay;
 }
@@ -64,7 +65,10 @@ const closed = (ws: WebSocket) =>
 
 const nextMessage = (ws: WebSocket) =>
   new Promise<{ data: Buffer; isBinary: boolean }>((resolve) =>
-    ws.once("message", (data, isBinary) => resolve({ data: data as Buffer, isBinary })),
+    ws.once("message", (data, isBinary) => {
+      if (!Buffer.isBuffer(data)) throw new Error("expected a single binary frame");
+      resolve({ data, isBinary });
+    }),
   );
 
 describe("startRelay", () => {
@@ -104,7 +108,7 @@ describe("startRelay", () => {
     expect(ws.protocol).toBe("binary");
   });
 
-  it("selects no subprotocol when none offered is known", async () => {
+  it("selects no subprotocol when the client offers none", async () => {
     const relay = await relayTo(await echoServer());
     const ws = connect(relay.wsUrl);
     await opened(ws);
@@ -129,6 +133,62 @@ describe("startRelay", () => {
     const { code, reason } = await closed(ws);
     expect(code).toBe(1011);
     expect(reason).toContain("ECONNREFUSED");
+  });
+
+  it("logs a failed target with its host and port", async () => {
+    const port = await freePort();
+    const lines: string[] = [];
+    const relay = await relayTo(port, { log: (line) => lines.push(line) });
+    const ws = connect(relay.wsUrl);
+    await closed(ws);
+    expect(lines.some((line) => line.includes(`localhost:${port}`) && line.includes("ECONNREFUSED"))).toBe(true);
+  });
+
+  it("delivers the client's last input when it closes at once", async () => {
+    const received: Buffer[] = [];
+    const server = createServer((socket) => {
+      tcpSockets.push(socket);
+      socket.on("data", (d) => received.push(d));
+      socket.on("error", () => {});
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, "localhost", r));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const port = address.port;
+    // The TCP connect is still pending when the client's input and close arrive.
+    const slowConnect = () =>
+      tcpConnect({
+        host: "localhost",
+        port,
+        lookup: (host, options, done) => setTimeout(() => lookup(host, options, done), 100),
+      });
+    const relay = await relayTo(port, { createSocket: slowConnect });
+    const ws = connect(relay.wsUrl);
+    await opened(ws);
+    ws.send(Buffer.from("quit\r\n"));
+    ws.close(1000);
+    await new Promise<void>((resolve, reject) => {
+      const started = Date.now();
+      const timer = setInterval(() => {
+        if (Buffer.concat(received).toString() === "quit\r\n") {
+          clearInterval(timer);
+          resolve();
+        } else if (Date.now() - started > 3000) {
+          clearInterval(timer);
+          reject(new Error(`target received ${JSON.stringify(Buffer.concat(received).toString())}`));
+        }
+      }, 10);
+    });
+  });
+
+  it("times out a target that never answers, closing with 1011 ETIMEDOUT", async () => {
+    expect(RELAY_CONNECT_TIMEOUT_MS).toBe(10_000);
+    const relay = await relayTo(1, { connectTimeoutMs: 50, createSocket: () => new NetSocket() });
+    const ws = connect(relay.wsUrl);
+    const { code, reason } = await closed(ws);
+    expect(code).toBe(1011);
+    expect(reason).toContain("ETIMEDOUT");
   });
 
   it("destroys the TCP connection when the WebSocket closes", async () => {

@@ -8,6 +8,12 @@ export interface RelayOptions {
   targetHost: string;
   targetPort: number;
   port?: number;
+  /** How long to wait for the target to accept the connection. Default 10,000 ms. */
+  connectTimeoutMs?: number;
+  /** Where one-line diagnostics go. Default `console.error`. */
+  log?: (line: string) => void;
+  /** Opens the TCP connection to the target; tests replace it. Default `net.connect`. */
+  createSocket?: (host: string, port: number) => Socket;
 }
 
 export interface Relay {
@@ -15,7 +21,9 @@ export interface Relay {
   stop(): Promise<void>;
 }
 
+export const RELAY_CONNECT_TIMEOUT_MS = 10_000;
 const STOP_GRACE_MS = 1000;
+const END_GRACE_MS = 1000;
 
 function rawToBuffer(data: RawData): Buffer {
   if (Array.isArray(data)) return Buffer.concat(data);
@@ -28,11 +36,20 @@ function rawToBuffer(data: RawData): Buffer {
  * start-up; nothing in a request can change it.
  */
 export async function startRelay(options: RelayOptions): Promise<Relay> {
-  const { targetHost, targetPort, port = 0 } = options;
+  const {
+    targetHost,
+    targetPort,
+    port = 0,
+    connectTimeoutMs = RELAY_CONNECT_TIMEOUT_MS,
+    log = console.error,
+    createSocket = (host, targetPortNumber) => connect({ host, port: targetPortNumber }),
+  } = options;
+  const target = `${targetHost}:${targetPort}`;
   const open = new Set<WebSocket>();
   const tcpSockets = new Set<Socket>();
   let stopping: Promise<void> | undefined;
 
+  // Must stay loopback-only so the dev relay never becomes an open relay to the target game.
   const server = new WebSocketServer({ host: "localhost", port, handleProtocols: selectSubprotocol });
   await new Promise<void>((ready, fail) => {
     server.once("error", fail);
@@ -46,18 +63,26 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
 
   server.on("connection", (ws) => {
     open.add(ws);
-    const tcp = connect({ host: targetHost, port: targetPort });
+    const tcp = createSocket(targetHost, targetPort);
     tcpSockets.add(tcp);
     let failure: string | undefined;
+    const connectTimer = setTimeout(() => {
+      failure = "ETIMEDOUT";
+      tcp.destroy();
+    }, connectTimeoutMs);
+    tcp.once("connect", () => clearTimeout(connectTimer));
 
     ws.on("message", (data) => {
       tcp.write(rawToBuffer(data));
     });
     ws.on("close", () => {
       open.delete(ws);
-      tcp.destroy();
+      tcp.end();
+      const fallback = setTimeout(() => tcp.destroy(), END_GRACE_MS);
+      tcp.once("close", () => clearTimeout(fallback));
     });
-    ws.on("error", () => {
+    ws.on("error", (err) => {
+      log(`relay: ${target}: ${err.message}`);
       open.delete(ws);
       tcp.destroy();
       ws.terminate();
@@ -67,9 +92,11 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       ws.send(chunk, { binary: true });
     });
     tcp.on("error", (err: NodeJS.ErrnoException) => {
-      failure = err.code ?? "error";
+      failure ??= err.code ?? "error";
+      log(`relay: ${target}: ${err.message || err.code || "error"}`);
     });
     tcp.on("close", () => {
+      clearTimeout(connectTimer);
       tcpSockets.delete(tcp);
       if (failure === undefined) ws.close(1000);
       else ws.close(1011, `connection failed: ${failure}`);
