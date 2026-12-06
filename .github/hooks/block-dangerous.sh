@@ -172,6 +172,9 @@ check_rm_args() {
           block "rm -rf with parent traversal: $tok" ;;
         node_modules|dist|.turbo|coverage|.astro|.expo|build|out|target|.next|.nuxt|.svelte-kit|tmp|.tmp|.cache|node_modules/*|dist/*|.turbo/*|coverage/*|.astro/*|.expo/*|build/*|out/*|target/*|.next/*|.nuxt/*|.svelte-kit/*|tmp/*|.tmp/*|.cache/*)
           : ;; # safe build outputs
+        .superpowers/sdd/[!/]*)
+          # One plan's scratch workspace (git-ignored); never sdd/ itself.
+          ask_human "rm -rf of SDD scratch needs the human's approval." ;;
         *)
           # Anything else under the workspace is also blocked — too risky.
           block "rm -rf outside build directories: $tok" ;;

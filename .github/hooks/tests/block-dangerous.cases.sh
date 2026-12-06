@@ -132,6 +132,25 @@ expect_dangerous block auto 'rm -r -f src' 'rm -rf outside build directories'
 expect_dangerous block auto 'rm -Rf src' 'rm -rf outside build directories'
 expect_dangerous allow auto 'rm -r src'
 
+section "rm -rf of SDD scratch asks"
+expect_dangerous ask auto 'rm -rf .superpowers/sdd/2026-12-05-plan' # was blocked on main: only build directories were exempt
+expect_dangerous ask default 'rm -rf .superpowers/sdd/2026-12-05-plan/'
+expect_dangerous ask auto 'rm -rf .superpowers/sdd/a .superpowers/sdd/b'
+expect_dangerous ask auto 'rm -rf dist .superpowers/sdd/a'
+expect_dangerous block bypassPermissions 'rm -rf .superpowers/sdd/a' 'permission_mode=bypassPermissions'
+expect_dangerous block acceptEdits 'rm -rf .superpowers/sdd/a' 'permission_mode=acceptEdits'
+expect_dangerous block - 'rm -rf .superpowers/sdd/a' 'permission_mode=unset'
+expect_dangerous block auto 'rm -rf .superpowers/sdd' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf .superpowers/sdd/' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf .superpowers/sdd//' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf .superpowers' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf .superpowers/sdd/../../src' 'rm -rf with parent traversal'
+expect_dangerous block auto 'rm -rf /x/.superpowers/sdd/a' 'rm -rf with absolute path'
+expect_dangerous block auto 'rm -rf .superpowers/sdd/a src' 'rm -rf outside build directories'
+expect_dangerous block auto 'rm -rf .superpowers/sdd/a && npm publish' 'npm publish'
+expect_dangerous block auto 'rm -rf x/.superpowers/sdd/a' 'rm -rf outside build directories'
+expect_dangerous allow auto 'rm -r .superpowers/sdd/a'
+
 section "git reset --hard in either order"
 expect_dangerous block auto 'echo --hard | xargs git reset' 'git reset --hard' # was allowed by the per-copy check: --hard came before git reset
 expect_dangerous block auto 'echo --hard; git reset HEAD~1' 'git reset --hard' # blocked on main, which joined the copies
