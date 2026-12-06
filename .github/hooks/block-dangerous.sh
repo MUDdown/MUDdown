@@ -9,6 +9,9 @@
 #          prompt the human (see ask_human below).
 
 set -uo pipefail
+# No pathname expansion: the unquoted word loops below must judge the words as
+# written, not what a glob matches in the hook's own working directory.
+set -f
 # A closed stdout must surface as a failed write (handled where the ask
 # decision is printed), not as a SIGPIPE exit that Claude Code ignores.
 trap '' PIPE
@@ -148,7 +151,7 @@ ask_human() {
 # flag-like token (`-*`/`--*`) so all path arguments are inspected regardless
 # of flag layout. Calls block(), so never run it in a subshell or a pipeline.
 check_rm_args() {
-  local has_r=false has_f=false paths="" tok
+  local has_r=false has_f=false paths="" tok name
   for tok in $1; do
     case "$tok" in
       "") ;;
@@ -172,9 +175,17 @@ check_rm_args() {
           block "rm -rf with parent traversal: $tok" ;;
         node_modules|dist|.turbo|coverage|.astro|.expo|build|out|target|.next|.nuxt|.svelte-kit|tmp|.tmp|.cache|node_modules/*|dist/*|.turbo/*|coverage/*|.astro/*|.expo/*|build/*|out/*|target/*|.next/*|.nuxt/*|.svelte-kit/*|tmp/*|.tmp/*|.cache/*)
           : ;; # safe build outputs
-        .superpowers/sdd/[!/]*)
-          # One plan's scratch workspace (git-ignored); never sdd/ itself.
-          ask_human "rm -rf of SDD scratch needs the human's approval." ;;
+        .superpowers/sdd/?*)
+          # One plan's scratch workspace (git-ignored), named plainly: no
+          # glob, expansion, dot name or nested path, which could reach
+          # every plan or more.
+          name="${tok#.superpowers/sdd/}"
+          case "${name%/}" in
+            ""|.*|*[!A-Za-z0-9._-]*)
+              block "rm -rf of SDD scratch takes one plain plan name: $tok" ;;
+            *)
+              ask_human "rm -rf of SDD scratch needs the human's approval." ;;
+          esac ;;
         *)
           # Anything else under the workspace is also blocked — too risky.
           block "rm -rf outside build directories: $tok" ;;
