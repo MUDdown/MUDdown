@@ -356,3 +356,20 @@ export interface TextStyle {
 }
 
 export interface TextRun { text: string; style?: TextStyle }
+
+export interface TerminalMessage {
+  v: 1;
+  id: string;
+  type: "terminal";
+  timestamp: string;
+  muddown: string;            // the same text as a fenced code block
+  meta: {
+    terminal: {
+      lines: TextRun[][];
+      prompt?: true;          // a single line that has no line end yet
+      replaces?: string;      // id of the prompt message this one supersedes
+    };
+  };
+}
+
+export type SessionMessage = ServerMessage | TerminalMessage;

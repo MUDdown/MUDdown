@@ -19,3 +19,4 @@ export type {
   InlineStyles,
   BlockStyles,
 } from "./terminal-renderer.js";
+export { buildTerminalMessage, terminalFallback } from "./terminal-message.js";
