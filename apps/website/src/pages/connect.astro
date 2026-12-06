@@ -1,0 +1,310 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="Connect">
+  <section>
+    <div class="container">
+      <h2>Connect to a game</h2>
+    </div>
+
+    <div id="connect-chooser" class="container">
+      <ul id="connect-games" aria-label="Games" hidden></ul>
+
+      <label for="connect-address">Game address</label>
+      <div>
+        <input
+          id="connect-address"
+          type="text"
+          placeholder="wss://example.com/ws"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="connect-address-btn" type="button">Connect</button>
+      </div>
+      <div id="connect-address-error" role="alert"></div>
+      <p>MUDdown doesn't run this game. What you type, including passwords, goes to the address above.</p>
+    </div>
+
+    <div id="connect-session" hidden>
+      <div>
+        <span id="connect-status" role="status"></span>
+        <button id="connect-toggle" type="button">Disconnect</button>
+        <button id="connect-back" type="button" hidden>Choose another game</button>
+      </div>
+      <div id="connect-output" role="log" aria-live="polite" tabindex="0"></div>
+      <div id="connect-input-row">
+        <span id="connect-prompt" aria-hidden="true">&gt;</span>
+        <input
+          id="connect-input"
+          type="text"
+          aria-label="Game input"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </div>
+    </div>
+  </section>
+
+  <script>
+    import { CommandHistory, TelnetSession, parseGameAddress, renderTextRuns } from "@muddown/client";
+    import { MAX_SCROLLBACK_LINES, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
+    import { TELNET_GAMES } from "../data/telnet-games.ts";
+
+    interface Target {
+      url: string;
+      host: string;
+      label: string;
+      encoding?: "utf-8" | "latin1";
+    }
+
+    const chooser = document.getElementById("connect-chooser")!;
+    const gameList = document.getElementById("connect-games")!;
+    const address = document.querySelector<HTMLInputElement>("#connect-address")!;
+    const addressButton = document.getElementById("connect-address-btn")!;
+    const addressError = document.getElementById("connect-address-error")!;
+    const sessionView = document.getElementById("connect-session")!;
+    const status = document.getElementById("connect-status")!;
+    const toggle = document.getElementById("connect-toggle")!;
+    const back = document.getElementById("connect-back")!;
+    const output = document.getElementById("connect-output")!;
+    const input = document.querySelector<HTMLInputElement>("#connect-input")!;
+
+    let session: TelnetSession | null = null;
+    let target: Target | null = null;
+    let inputHidden = false;
+    let history = new CommandHistory();
+    let size = { cols: 0, rows: 0 };
+    const blocks = new Map<string, HTMLElement>();
+
+    // ── Choosing a game ─────────────────────────────────────────────
+
+    function choose(url: string, label: string | undefined, encoding: Target["encoding"]): void {
+      const parsed = parseGameAddress(url);
+      if (!parsed.ok) {
+        addressError.textContent = addressProblemText(parsed.reason);
+        return;
+      }
+      addressError.textContent = "";
+      history = new CommandHistory();
+      start({
+        url: parsed.url,
+        host: parsed.host,
+        label: label === undefined ? parsed.host : `${label} · ${parsed.host}`,
+        encoding,
+      });
+    }
+
+    const gameButtons = new Map<string, HTMLButtonElement>();
+    for (const game of TELNET_GAMES) {
+      const item = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = game.name;
+      const description = document.createElement("span");
+      description.textContent = game.description;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = `Connect to ${game.name}`;
+      button.addEventListener("click", () => choose(game.url, game.name, game.encoding));
+      item.append(name, " ", description, " ", button);
+      gameList.append(item);
+      gameButtons.set(game.id, button);
+    }
+    gameList.hidden = TELNET_GAMES.length === 0;
+
+    addressButton.addEventListener("click", () => choose(address.value, undefined, undefined));
+    address.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") choose(address.value, undefined, undefined);
+    });
+
+    const wanted = gameIdFromHash(location.hash);
+    if (wanted !== undefined) gameButtons.get(wanted)?.focus();
+
+    // ── Output ──────────────────────────────────────────────────────
+
+    /** Apply a change to the output, then trim scrollback and keep following the bottom if we were there. */
+    function update(change: () => void): void {
+      const following = output.scrollHeight - output.scrollTop - output.clientHeight <= 4;
+      change();
+      let lines = output.getElementsByClassName("term-line").length;
+      while (lines > MAX_SCROLLBACK_LINES && output.firstElementChild) {
+        const oldest = output.firstElementChild;
+        lines -= oldest.getElementsByClassName("term-line").length;
+        if (oldest instanceof HTMLElement && oldest.dataset.id !== undefined) blocks.delete(oldest.dataset.id);
+        oldest.remove();
+      }
+      if (following) output.scrollTop = output.scrollHeight;
+    }
+
+    function notice(text: string): void {
+      const row = document.createElement("div");
+      row.className = "client-notice";
+      row.textContent = text;
+      update(() => output.append(row));
+    }
+
+    function echo(text: string): void {
+      const span = document.createElement("span");
+      span.className = "term-echo";
+      span.textContent = text;
+      const last = output.lastElementChild;
+      update(() => {
+        if (last?.classList.contains("term-prompt")) {
+          const line = last.lastElementChild ?? last;
+          if (line.lastChild?.nodeName === "BR") line.lastChild.remove();
+          line.append(span);
+          return;
+        }
+        const block = document.createElement("div");
+        block.className = "term-block";
+        const line = document.createElement("div");
+        line.className = "term-line";
+        line.append(span);
+        block.append(line);
+        output.append(block);
+      });
+    }
+
+    function setStatus(state: string): void {
+      if (target) status.textContent = `${target.label} · ${state}`;
+    }
+
+    // ── Size ────────────────────────────────────────────────────────
+
+    function measure(): { cols: number; rows: number } {
+      const probe = document.createElement("span");
+      probe.setAttribute("aria-hidden", "true");
+      probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+      probe.textContent = "M";
+      output.append(probe);
+      const char = probe.getBoundingClientRect();
+      probe.remove();
+      const style = getComputedStyle(output);
+      const width = output.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const height = output.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      return terminalSize(width, height, char.width, char.height);
+    }
+
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+    new ResizeObserver(() => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (!session) return;
+        const next = measure();
+        if (next.cols === size.cols && next.rows === size.rows) return;
+        size = next;
+        session.resize(next.cols, next.rows);
+      }, 250);
+    }).observe(output);
+
+    // ── Session ─────────────────────────────────────────────────────
+
+    function setInputHidden(hidden: boolean): void {
+      inputHidden = hidden;
+      input.type = hidden ? "password" : "text";
+    }
+
+    function start(next: Target): void {
+      session?.dispose();
+      target = next;
+      chooser.hidden = true;
+      sessionView.hidden = false;
+      setInputHidden(false);
+      toggle.textContent = "Disconnect";
+      back.hidden = true;
+      notice(`Connecting to ${next.host}…`);
+      setStatus("Connecting…");
+      size = measure();
+
+      const current: TelnetSession = new TelnetSession(
+        { url: next.url, cols: size.cols, rows: size.rows, encoding: next.encoding },
+        {
+          onOpen: () => {
+            notice(`Connected to ${next.host}.`);
+            setStatus("Connected");
+          },
+          onMessage: (message) => {
+            const { lines, prompt, replaces } = message.meta.terminal;
+            const block = document.createElement("div");
+            block.className = prompt ? "term-block term-prompt" : "term-block";
+            block.dataset.id = message.id;
+            block.innerHTML = renderTextRuns(lines);
+            const old = replaces === undefined ? undefined : blocks.get(replaces);
+            blocks.set(message.id, block);
+            update(() => {
+              if (old && replaces !== undefined) {
+                blocks.delete(replaces);
+                old.replaceWith(block);
+              } else {
+                output.append(block);
+              }
+            });
+          },
+          onInputHidden: (hidden) => {
+            const wasHidden = inputHidden;
+            setInputHidden(hidden);
+            // The session reveals input as it closes; what was typed into the masked box goes.
+            if (wasHidden && !hidden && !current.connected) input.value = "";
+          },
+          onClose: (info) => end(info),
+        },
+      );
+      session = current;
+      current.connect();
+      input.focus();
+    }
+
+    function end(info: { code: number; reason: string; opened: boolean }): void {
+      session?.dispose();
+      session = null;
+      if (inputHidden) {
+        setInputHidden(false);
+        input.value = "";
+      }
+      if (target) notice(closeNotice(target.host, info));
+      setStatus("Disconnected");
+      toggle.textContent = "Reconnect";
+      back.hidden = false;
+    }
+
+    toggle.addEventListener("click", () => {
+      if (session) end({ code: 1000, reason: "", opened: true });
+      else if (target) start(target);
+    });
+
+    back.addEventListener("click", () => {
+      session?.dispose();
+      session = null;
+      target = null;
+      output.replaceChildren();
+      blocks.clear();
+      input.value = "";
+      setInputHidden(false);
+      status.textContent = "";
+      sessionView.hidden = true;
+      chooser.hidden = false;
+      address.focus();
+    });
+
+    // ── Input ───────────────────────────────────────────────────────
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const value = input.value;
+        const hidden = inputHidden;
+        if (!session?.send(value)) return;
+        input.value = "";
+        if (hidden) return;
+        history.push(value);
+        echo(value);
+      } else if (e.key === "ArrowUp" && !inputHidden) {
+        e.preventDefault();
+        const previous = history.up();
+        if (previous !== null) input.value = previous;
+      } else if (e.key === "ArrowDown" && !inputHidden) {
+        e.preventDefault();
+        input.value = history.down() ?? "";
+      }
+    });
+  </script>
+</Base>

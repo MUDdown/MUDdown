@@ -1130,7 +1130,8 @@ body:has(.play-section) footer {
 /* ── Connect page (telnet games) ────────────── */
 
 #connect-chooser { padding: 1rem; }
-#connect-games { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1rem; }
+#connect-games { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1rem; list-style: none; padding: 0; }
+#connect-games[hidden], #connect-session[hidden] { display: none; }
 #connect-address { width: 100%; max-width: 32rem; }
 #connect-address-btn { margin-left: 0.5rem; }
 #connect-address-error { color: var(--red); margin-top: 0.5rem; }
@@ -1140,8 +1141,8 @@ body:has(.play-section) footer {
   border-top: 1px solid #2a3444;
   font-family: var(--font-mono);
   font-size: 0.9rem;
-  flex: 1;
-  min-height: 0;
+  height: 75vh;
+  min-height: 18rem;
   overflow: hidden;
   display: flex;
   flex-direction: column;
