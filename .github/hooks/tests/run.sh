@@ -275,7 +275,7 @@ else
     path="${path//\$CLAUDE_PROJECT_DIR/$REPO_ROOT}"
     [ "$(printf '%s' "$h" | jq -r '.onFailure // ""')" = block ]
     settings_ok $((1 - $?)) "$cmd: must set \"onFailure\": \"block\""
-    [ -x "$path" ]
+    [ -f "$path" ] && [ -x "$path" ]
     settings_ok $((1 - $?)) "$cmd: is not an executable file"
   done <<< "$pre_hooks"
 fi
