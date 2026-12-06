@@ -163,7 +163,7 @@ expect_dangerous block auto 'rm -rf .superpowers/sdd/a*' 'one plain plan name'
 expect_dangerous block auto 'rm -rf .superpowers/sdd/?' 'one plain plan name'
 expect_dangerous block auto 'rm -rf .superpowers/sdd/[a-z]*' 'one plain plan name'
 expect_dangerous block auto 'rm -rf .superpowers/sdd/.' 'one plain plan name'
-expect_dangerous block auto 'rm -rf .superpowers/sdd/.*' 'one plain plan name'
+expect_dangerous block auto 'rm -rf .superpowers/sdd/.*' 'parent traversal'
 expect_dangerous block auto 'rm -rf .superpowers/sdd/.x' 'one plain plan name'
 expect_dangerous block auto 'rm -rf .superpowers/sdd/$X' 'one plain plan name'
 expect_dangerous block auto 'rm -rf .superpowers/sdd/$(echo)' 'one plain plan name'
@@ -172,6 +172,17 @@ expect_dangerous block auto 'rm -rf .superpowers/sdd/~' 'one plain plan name'
 expect_dangerous block auto 'rm -rf .superpowers/sdd/a/b' 'one plain plan name'
 expect_dangerous block auto 'rm -rf .superpowers/sdd/a//' 'one plain plan name'
 expect_dangerous block auto 'rm -rf .superpowers/sdd/a/*' 'one plain plan name'
+
+section "rm -rf: a dot glob may match .."
+expect_dangerous block auto 'rm -rf node_modules/.?/*' 'parent traversal'
+expect_dangerous block auto 'rm -rf dist/.*/src' 'parent traversal'
+expect_dangerous block auto 'rm -rf tmp/.[.]/x' 'parent traversal'
+expect_dangerous block auto 'rm -rf dist/.*' 'parent traversal'
+expect_dangerous block auto 'rm -rf .?' 'parent traversal'
+expect_dangerous block auto 'rm -rf .superpowers/sdd/.?' 'parent traversal'
+expect_dangerous allow auto 'rm -rf dist/*'
+expect_dangerous allow auto 'rm -rf node_modules/.cache'
+expect_dangerous allow auto 'rm -rf dist/a.*'
 
 section "git reset --hard in either order"
 expect_dangerous block auto 'echo --hard | xargs git reset' 'git reset --hard' # was allowed by the per-copy check: --hard came before git reset

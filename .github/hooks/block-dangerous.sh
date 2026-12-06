@@ -171,7 +171,9 @@ check_rm_args() {
       case "$tok" in
         /|/*|"~"|"~/"*|"${HOME:-/}"*)
           block "rm -rf with absolute path: $tok" ;;
-        *..*)
+        *..*|.[*?[]*|*/.[*?[]*)
+          # A component that starts with `.` and a glob (`.?`, `.*`, `.[.]`)
+          # matches `..` in bash before 5.2; globs are not expanded here.
           block "rm -rf with parent traversal: $tok" ;;
         node_modules|dist|.turbo|coverage|.astro|.expo|build|out|target|.next|.nuxt|.svelte-kit|tmp|.tmp|.cache|node_modules/*|dist/*|.turbo/*|coverage/*|.astro/*|.expo/*|build/*|out/*|target/*|.next/*|.nuxt/*|.svelte-kit/*|tmp/*|.tmp/*|.cache/*)
           : ;; # safe build outputs
