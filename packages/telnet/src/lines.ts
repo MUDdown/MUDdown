@@ -1,0 +1,133 @@
+import type { Color, TextRun, TextStyle } from "@muddown/shared";
+import type { AnsiEvent } from "./ansi.js";
+
+export const MAX_LINE = 8192;
+
+export type LineEvent =
+  | { kind: "line"; runs: TextRun[]; replaces: boolean }
+  | { kind: "prompt"; runs: TextRun[]; replaces: boolean }
+  | { kind: "bell" }
+  | { kind: "osc"; code: number; data: string };
+
+function colorEqual(a: Color | undefined, b: Color | undefined): boolean {
+  if (!a || !b) return a === b;
+  if (a.kind === "palette") return b.kind === "palette" && a.index === b.index;
+  return b.kind === "rgb" && a.r === b.r && a.g === b.g && a.b === b.b;
+}
+
+function styleEqual(a: TextStyle | undefined, b: TextStyle | undefined): boolean {
+  if (!a || !b) return a === b;
+  return (
+    colorEqual(a.fg, b.fg) &&
+    colorEqual(a.bg, b.bg) &&
+    a.bold === b.bold &&
+    a.faint === b.faint &&
+    a.italic === b.italic &&
+    a.underline === b.underline &&
+    a.strike === b.strike &&
+    a.overline === b.overline &&
+    a.inverse === b.inverse
+  );
+}
+
+function isHigh(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLow(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+export class LineAssembler {
+  private runs: TextRun[] = [];
+  private length = 0;
+  private changed = false;
+  private shown = false;
+
+  push(events: AnsiEvent[]): LineEvent[] {
+    const out: LineEvent[] = [];
+    for (const e of events) {
+      switch (e.kind) {
+        case "text":
+          this.append(e.text, e.style, out);
+          break;
+        case "tab": {
+          const style = this.runs[this.runs.length - 1]?.style;
+          this.append(" ".repeat(8 - (this.length % 8)), style, out);
+          break;
+        }
+        case "newline":
+          out.push(this.emit("line"));
+          this.clear();
+          break;
+        case "bell":
+          out.push({ kind: "bell" });
+          break;
+        case "osc":
+          out.push({ kind: "osc", code: e.code, data: e.data });
+          break;
+      }
+    }
+    return out;
+  }
+
+  promptMark(): LineEvent[] {
+    return this.prompt();
+  }
+
+  quiet(): LineEvent[] {
+    return this.prompt();
+  }
+
+  inputSent(): LineEvent[] {
+    const out = this.prompt();
+    this.clear();
+    return out;
+  }
+
+  private prompt(): LineEvent[] {
+    if (this.length === 0 || !this.changed) return [];
+    const ev = this.emit("prompt");
+    this.changed = false;
+    this.shown = true;
+    return [ev];
+  }
+
+  private emit(kind: "line" | "prompt"): LineEvent {
+    const runs = this.runs.map((r) => (r.style ? { text: r.text, style: r.style } : { text: r.text }));
+    return { kind, runs, replaces: this.shown };
+  }
+
+  private clear(): void {
+    this.runs = [];
+    this.length = 0;
+    this.changed = false;
+    this.shown = false;
+  }
+
+  private append(text: string, style: TextStyle | undefined, out: LineEvent[]): void {
+    let rest = text;
+    while (rest.length > 0) {
+      const room = MAX_LINE - this.length;
+      let cut = rest.length;
+      if (cut > room) {
+        cut = room;
+        if (cut > 0 && isHigh(rest.charCodeAt(cut - 1)) && isLow(rest.charCodeAt(cut))) cut--;
+      }
+      if (cut > 0) this.addRun(rest.slice(0, cut), style);
+      rest = rest.slice(cut);
+      if (rest.length > 0 || this.length >= MAX_LINE) {
+        out.push(this.emit("line"));
+        this.clear();
+      }
+    }
+  }
+
+  private addRun(text: string, style: TextStyle | undefined): void {
+    const last = this.runs[this.runs.length - 1];
+    if (last && styleEqual(last.style, style)) last.text += text;
+    else this.runs.push(style ? { text, style } : { text });
+    this.length += text.length;
+    this.changed = true;
+  }
+}
