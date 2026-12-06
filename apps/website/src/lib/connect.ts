@@ -1,0 +1,42 @@
+import type { GameAddressProblem } from "@muddown/client";
+
+export const MAX_SCROLLBACK_LINES = 5000;
+
+const GAME_HASH = /^#game=([a-z0-9-]{1,40})$/;
+
+export function gameIdFromHash(hash: string): string | undefined {
+  return GAME_HASH.exec(hash)?.[1];
+}
+
+export function terminalSize(
+  widthPx: number,
+  heightPx: number,
+  charWidthPx: number,
+  lineHeightPx: number,
+): { cols: number; rows: number } {
+  if (!(charWidthPx > 0) || !(lineHeightPx > 0) || !Number.isFinite(charWidthPx) || !Number.isFinite(lineHeightPx)) {
+    return { cols: 80, rows: 24 };
+  }
+  return {
+    cols: Math.max(20, Math.floor(widthPx / charWidthPx)),
+    rows: Math.max(10, Math.floor(heightPx / lineHeightPx)),
+  };
+}
+
+const ADDRESS_PROBLEMS: Record<GameAddressProblem, string> = {
+  empty: "Enter a game address.",
+  "not-a-url": "That is not a valid address.",
+  scheme: "The address must start with wss://.",
+  insecure: "Only wss:// addresses can be used.",
+  credentials: "The address must not contain a username or password.",
+};
+
+export function addressProblemText(reason: GameAddressProblem): string {
+  return ADDRESS_PROBLEMS[reason];
+}
+
+export function closeNotice(host: string, info: { code: number; reason: string; opened: boolean }): string {
+  if (!info.opened) return `Could not connect to ${host}.`;
+  const base = `Disconnected from ${host}.`;
+  return info.reason === "" ? base : `${base} (${info.code}: ${info.reason.slice(0, 120)})`;
+}
