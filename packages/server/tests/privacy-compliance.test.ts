@@ -170,3 +170,25 @@ describe("only documented cookies are set", () => {
     }
   });
 });
+
+// ── Connect Page ─────────────────────────────────────────────────────────────
+
+describe("connect page keeps sessions off MUDdown's servers", () => {
+  const connectSource = readSource("apps/website/src/pages/connect.astro");
+
+  it("stores nothing", () => {
+    expect(connectSource).not.toMatch(/localStorage|sessionStorage|document\.cookie/);
+  });
+
+  it("makes no requests of its own", () => {
+    expect(connectSource).not.toMatch(/fetch\(|XMLHttpRequest|sendBeacon/);
+  });
+
+  it("never renders game text as markup", () => {
+    expect(connectSource).not.toContain("renderMuddown");
+  });
+
+  it("the policy describes the page", () => {
+    expect(readSource("apps/website/src/pages/privacy.astro")).toContain("Connecting to Other Games");
+  });
+});

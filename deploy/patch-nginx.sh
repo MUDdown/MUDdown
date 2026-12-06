@@ -18,6 +18,7 @@ Default behavior:
   - Always sync snippets:
       /etc/nginx/snippets/muddown-proxy.conf
       /etc/nginx/snippets/muddown-security-headers.conf
+      /etc/nginx/snippets/muddown-security-headers-connect.conf
       /etc/nginx/conf.d/muddown-tls-key-exchange.conf
   - If site config exists and differs, write candidate to:
       /etc/nginx/sites-available/muddown.conf.repo-new
@@ -106,6 +107,7 @@ SOURCE_DIR="$REPO_ROOT/deploy/nginx"
 SOURCE_SITE="$SOURCE_DIR/muddown.conf"
 SOURCE_PROXY="$SOURCE_DIR/muddown-proxy.conf"
 SOURCE_HEADERS="$SOURCE_DIR/security-headers.conf"
+SOURCE_HEADERS_CONNECT="$SOURCE_DIR/security-headers-connect.conf"
 SOURCE_TLS="$SOURCE_DIR/tls-key-exchange.conf"
 
 TARGET_SNIPPETS_DIR="/etc/nginx/snippets"
@@ -116,6 +118,7 @@ TARGET_SITE="$TARGET_SITES_AVAILABLE/muddown.conf"
 TARGET_SITE_CANDIDATE="$TARGET_SITES_AVAILABLE/muddown.conf.repo-new"
 TARGET_PROXY="$TARGET_SNIPPETS_DIR/muddown-proxy.conf"
 TARGET_HEADERS="$TARGET_SNIPPETS_DIR/muddown-security-headers.conf"
+TARGET_HEADERS_CONNECT="$TARGET_SNIPPETS_DIR/muddown-security-headers-connect.conf"
 TARGET_TLS="$TARGET_CONFD_DIR/muddown-tls-key-exchange.conf"
 STAMP="$(date +%Y%m%dT%H%M%S)"
 
@@ -142,6 +145,7 @@ mkdir -p "$TARGET_SNIPPETS_DIR" "$TARGET_SITES_AVAILABLE" "$TARGET_SITES_ENABLED
 log "Syncing nginx snippets from $SOURCE_DIR"
 copy_with_backup "$SOURCE_PROXY" "$TARGET_PROXY" "$STAMP"
 copy_with_backup "$SOURCE_HEADERS" "$TARGET_HEADERS" "$STAMP"
+copy_with_backup "$SOURCE_HEADERS_CONNECT" "$TARGET_HEADERS_CONNECT" "$STAMP"
 copy_with_backup "$SOURCE_TLS" "$TARGET_TLS" "$STAMP"
 
 NEEDS_MANUAL_MERGE=0
@@ -199,4 +203,5 @@ if [[ "$NEEDS_MANUAL_MERGE" -eq 1 ]]; then
   exit 2
 fi
 
+log "The /connect location must be merged into the live site config by hand, because certbot edits that file."
 log "Done"

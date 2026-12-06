@@ -418,6 +418,7 @@ fi
 
 # Always safe to copy snippets (certbot doesn't modify these)
 cp "${NGINX_SRC}/security-headers.conf" /etc/nginx/snippets/muddown-security-headers.conf
+cp "${NGINX_SRC}/security-headers-connect.conf" /etc/nginx/snippets/muddown-security-headers-connect.conf
 [[ -f "${NGINX_SRC}/muddown-proxy.conf" ]] && cp "${NGINX_SRC}/muddown-proxy.conf" /etc/nginx/snippets/muddown-proxy.conf
 # http-wide TLS key exchange groups (hybrid post-quantum first); conf.d so it
 # also covers the HTTPS server block certbot adds later.
@@ -445,6 +446,7 @@ if ! nginx -t; then
   echo "ERROR: nginx config test failed!" >&2
   echo "       Check: /etc/nginx/sites-available/muddown.conf" >&2
   echo "       Check: /etc/nginx/snippets/muddown-security-headers.conf" >&2
+  echo "       Check: /etc/nginx/snippets/muddown-security-headers-connect.conf" >&2
   echo "       Rolled back $TLS_CONF" >&2
   echo "       Fix the config and run: nginx -t && systemctl reload nginx" >&2
   exit 1
