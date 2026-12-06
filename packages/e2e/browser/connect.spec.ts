@@ -123,7 +123,7 @@ test("returns hidden input to visible and empties it when the connection drops",
       { send: "Password: " },
       { send: Uint8Array.from([255, 251, 1]) },
       { expect: Uint8Array.from([255, 253, 1]) },
-      { wait: 300 },
+      { wait: 1500 },
       { close: 1000 },
     ],
   });
