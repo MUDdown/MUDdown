@@ -248,7 +248,7 @@ A new page, separate from `/play`, which is built around MUDdown accounts and ch
 │   [2] Create a new character                              │
 │                                                           │
 │ Choice [1]: 1                                             │
-│ Give your character name: yourname                        │
+│ Character name: yourname                        │
 │ Password:                                                 │
 ├───────────────────────────────────────────────────────────┤
 │ > [••••••••                                             ] │

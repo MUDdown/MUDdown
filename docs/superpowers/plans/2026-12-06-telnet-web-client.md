@@ -1101,7 +1101,7 @@ export function loginScript(options: { name: string; password: string }): StubSt
   3. send `IAC SB 42 1 " UTF-8 ISO-8859-1 US-ASCII" IAC SE`, then `IAC SB 24 1 IAC SE`
   4. expect `IAC SB 42 2 "UTF-8" IAC SE`; expect `IAC SB 24 0 "MUDdown" IAC SE`
   5. send `"\x1b[32mWelcome\x1b[0m to the Stub MUD\r\n\r\n  [1] Log in\r\n  [2] Create\r\n\r\nChoice [1]: "`
-  6. expect `"1\r\n"`; send `"\r\nGive your character name: "`; expect `name + "\r\n"`
+  6. expect `"1\r\n"`; send `"\r\nCharacter name: "`; expect `name + "\r\n"`
   7. send `"\r\nPassword: "`, then `IAC WILL 1`; expect `IAC DO 1`; expect `password + "\r\n"`; send `IAC WONT 1`, then `"\r\n"`
   8. send `"\x1b[1;33mThe Stub Room\x1b[0m\n"` (bare `LF`), then `"<script>alert(1)</script> [x](cmd:drop all) :::room ```\r\n"`, then `"> "`
 
@@ -1147,7 +1147,7 @@ export function loginScript(options: { name: string; password: string }): StubSt
 
 - [ ] **Step 1: Write the tests.** A helper `play(stub)` creates a `TelnetSession` on `stub.url` (80 by 24, `quietMs: 50`), collects every message's lines as joined text into `text`, the messages into `messages`, hidden-input changes into `hidden`, and the close info into a promise; and offers `until(predicate)` that polls every 10 ms and rejects after 3 s with the collected text in the message.
 
-  - *logs in to the stub game by its text prompts*: with `loginScript({ name: "hero", password: "s3cret" })` — wait for text containing `Choice [1]: `, send `1`; wait for `Give your character name: `, send `hero`; wait for `Password: ` and for `hidden` to end with `true`, send `s3cret`; wait for `The Stub Room`. Then: `stub.problems()` is `[]`; `hidden` equals `[true, false]`; some message has a run with text `Welcome` and style `{ fg: { kind: "palette", index: 2 } }`; some message has a run `The Stub Room` with style `{ bold: true, fg: { kind: "palette", index: 3 } }`; the last message has `prompt: true` and lines `[[{ text: "> " }]]`; the collected text contains the literal `<script>alert(1)</script> [x](cmd:drop all) :::room` ; every message's `type` is `"terminal"`.
+  - *logs in to the stub game by its text prompts*: with `loginScript({ name: "hero", password: "s3cret" })` — wait for text containing `Choice [1]: `, send `1`; wait for `Character name: `, send `hero`; wait for `Password: ` and for `hidden` to end with `true`, send `s3cret`; wait for `The Stub Room`. Then: `stub.problems()` is `[]`; `hidden` equals `[true, false]`; some message has a run with text `Welcome` and style `{ fg: { kind: "palette", index: 2 } }`; some message has a run `The Stub Room` with style `{ bold: true, fg: { kind: "palette", index: 3 } }`; the last message has `prompt: true` and lines `[[{ text: "> " }]]`; the collected text contains the literal `<script>alert(1)</script> [x](cmd:drop all) :::room` ; every message's `type` is `"terminal"`.
   - *connects to an endpoint that selects no subprotocol*: stub with `subprotocol: "none"` and script `[{ send: "hello\r\n" }]`; the session receives `hello`; `stub.connections()` is 2 (the attempt the client rejected, then the retry). This relies on Node's global `WebSocket` refusing a reply with no subprotocol, as browsers do; if the Node version in CI behaves differently the count shows it, and the answer is to find out why, not to change the number.
   - *reports the close*: script `[{ send: "bye\r\n" }, { close: 4000 }]`; the close info is `{ code: 4000, reason: "", opened: true }`.
   - *reports one failed close when nothing is listening*: start a stub, take its `url`, stop it, then connect; the close info has `opened: false`.
@@ -1284,7 +1284,7 @@ Behaviour:
   3. *plays through a login*: stub with `loginScript({ name: "hero", password: "s3cret" })`. Fill the stub's `url`, click `Connect`. Then, in order:
      - `#connect-status` contains `Connected` and the stub's host;
      - the log contains `Welcome to the Stub MUD`; `#connect-output .fg-2` has text `Welcome`;
-     - the log contains `Choice [1]:`; type `1`, Enter; the log contains `Give your character name:`; type `hero`, Enter;
+     - the log contains `Choice [1]:`; type `1`, Enter; the log contains `Character name:`; type `hero`, Enter;
      - the log contains `Password:`; `#connect-input` has `type="password"`; type `s3cret`, Enter;
      - the log contains `The Stub Room`; `#connect-input` has `type="text"`;
      - `#connect-output` does not contain `s3cret`; pressing ArrowUp puts `hero` in the box, not `s3cret`;
