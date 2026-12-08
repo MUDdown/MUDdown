@@ -1,5 +1,5 @@
-import { markdownScript, MD_OFF, MD_ON, mdOn, startTelnetStub } from "@muddown/harness";
-import type { StubStep } from "@muddown/harness";
+import { markdownScript, MD_OFF, MD_ON, mdChange, mdOn, startTelnetStub } from "@muddown/harness";
+import type { StubStep, TelnetStub } from "@muddown/harness";
 import type { Page } from "@playwright/test";
 import { FIXTURE_WORLD } from "../fixture-world.js";
 import { expect, test, useBrowserServer } from "./fixtures.js";
@@ -10,7 +10,7 @@ useBrowserServer({ worldDir: FIXTURE_WORLD });
 const IAC_GA = Uint8Array.from([255, 249]);
 
 /** Opens /connect, connects to a stub playing `steps` after the MARKDOWN negotiation, runs `body`, and stops the stub. */
-async function play(page: Page, steps: StubStep[], body: () => Promise<void>): Promise<void> {
+async function play(page: Page, steps: StubStep[], body: (stub: TelnetStub) => Promise<void>): Promise<void> {
   const stub = await startTelnetStub({ script: markdownScript(steps) });
   try {
     const [authMe] = await Promise.all([
@@ -20,7 +20,7 @@ async function play(page: Page, steps: StubStep[], body: () => Promise<void>): P
     await authMe.finished();
     await page.locator("#connect-address").fill(stub.url);
     await page.getByRole("button", { name: "Connect", exact: true }).click();
-    await body();
+    await body(stub);
     expect(stub.problems()).toEqual([]);
   } finally {
     await stub.stop();
@@ -151,5 +151,135 @@ test("keeps at most 5,000 lines of Markdown", async ({ page }) => {
     const kept = await output.locator(".md-line, .term-line").count();
     expect(kept).toBeLessThanOrEqual(5000);
     await expect(output).not.toContainText("paragraph 0001");
+  });
+});
+
+test("changes a mark without redrawing the message", async ({ page }) => {
+  await play(page, [
+    { send: mdOn("id=job:mark=busy") + "You start work on the blade.\r\n" + MD_OFF },
+    // The change waits for the test to have seen the first mark.
+    { expect: "next\r\n", timeout: 10_000 },
+    { send: mdChange("id=job:mark=error") },
+  ], async () => {
+    const log = page.getByRole("log");
+    await expect(log.getByRole("img", { name: "Status: busy" })).toBeVisible();
+    const block = log.locator(".md-block");
+    const before = await block.elementHandle();
+    const text = await block.textContent();
+    const input = page.locator("#connect-input");
+    await input.fill("next");
+    await input.press("Enter");
+    await expect(log.getByRole("img", { name: "Status: error" })).toBeVisible();
+    await expect(log.getByRole("img", { name: "Status: busy" })).toHaveCount(0);
+    await expect(log.locator(".md-mark")).toHaveCount(1);
+    await expect(block).toHaveAttribute("data-mark", "error");
+    await expect(log.locator(".md-mark")).toHaveAttribute("title", "error");
+    const after = await block.elementHandle();
+    expect(await page.evaluate(([a, b]) => a === b, [before, after])).toBe(true);
+    expect(await block.textContent()).toBe(text);
+  });
+});
+
+test("ticks a task when the game says so, and not when it is clicked", async ({ page }) => {
+  const message = mdOn("id=c") + "- [ ] feed the cat\r\n- [ ] water the plants\r\n" + MD_OFF + mdChange("id=c:check=1");
+  await play(page, [{ send: message }], async (stub) => {
+    const log = page.getByRole("log");
+    const boxes = log.locator(".md-box");
+    await expect(boxes.nth(0)).toHaveAttribute("aria-label", "done");
+    await expect(boxes.nth(0)).toHaveAttribute("data-state", "done");
+    await expect(boxes.nth(1)).toHaveAttribute("aria-label", "not done");
+    await expect(page.locator("#connect-announce")).toHaveText("Task done: feed the cat");
+    await expect(log.locator("#connect-announce")).toHaveCount(0);
+
+    const before = stub.received().length;
+    await boxes.nth(1).click();
+    // A line typed after the click reaches the game with nothing ahead of it.
+    const input = page.locator("#connect-input");
+    await input.fill("look");
+    await input.press("Enter");
+    await expect.poll(() => stub.received().length).toBe(before + "look\r\n".length);
+    await expect(boxes.nth(1)).toHaveAttribute("aria-label", "not done");
+    await expect(boxes.nth(1)).toHaveAttribute("data-state", "open");
+  });
+});
+
+test("joins marks that follow one another, and breaks the line at anything else", async ({ page }) => {
+  const message =
+    mdOn("mark=info") + "Tam tells you: the forge is free.\r\n" + MD_OFF +
+    mdOn("mark=busy") + "You start work on the blade.\r\n" + MD_OFF +
+    mdOn("mark=ff8800") + "The coals glow.\r\n" + MD_OFF +
+    "A crow lands on the roof.\r\n" +
+    mdOn("mark=ok") + "The blade is done.\r\n" + MD_OFF;
+  await play(page, [{ send: message }], async () => {
+    const output = page.locator("#connect-output");
+    await expect(output).toContainText("The blade is done.");
+    const marked = output.locator(".md-block[data-mark]");
+    await expect(marked).toHaveCount(4);
+    await expect(output.locator(".md-block[data-mark] + .md-block[data-mark]")).toHaveText([
+      "You start work on the blade.",
+      "The coals glow.",
+    ]);
+    expect(await marked.nth(1).evaluate((el) => getComputedStyle(el, "::before").content)).not.toBe("none");
+    expect(await marked.nth(3).evaluate((el) => el.matches(".md-block[data-mark] + .md-block[data-mark]"))).toBe(false);
+    // A colour the game chose is named only as a mark.
+    await expect(marked.nth(2)).toHaveAttribute("data-mark", "custom");
+    expect(await marked.nth(2).evaluate((el) => el.style.getPropertyValue("--mark"))).toBe("#ff8800");
+    await expect(marked.nth(2).getByRole("img", { name: "Status: marked" })).toHaveCount(1);
+  });
+});
+
+test("ignores changes for messages it does not show", async ({ page }) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  const plain = Array.from({ length: 5200 }, (_, i) => `later line ${i + 1}\r\n`);
+  const frames: StubStep[] = [{ send: mdOn("id=old") + "The old news.\r\n" + MD_OFF }];
+  for (let i = 0; i < plain.length; i += 400) frames.push({ send: plain.slice(i, i + 400).join("") });
+  frames.push({ send: mdOn("id=c") + "- [ ] feed the cat\r\n" + MD_OFF });
+  frames.push({ send: mdChange("id=nope:mark=ok") + mdChange("id=c:check=9") + mdChange("id=old:mark=ok") + "the end\r\n" });
+  await play(page, frames, async () => {
+    const output = page.locator("#connect-output");
+    await expect(output).toContainText("the end");
+    await expect(output).not.toContainText("The old news.");
+    await expect(output.locator(".md-mark")).toHaveCount(0);
+    await expect(output.locator(".md-box")).toHaveAttribute("aria-label", "not done");
+    expect(errors).toEqual([]);
+  });
+});
+
+test("never shifts text when a mark arrives", async ({ page }) => {
+  await play(page, [
+    { send: "A plain line.\r\n" },
+    { expect: "go\r\n", timeout: 10_000 },
+    { send: mdOn("mark=ok") + "The blade is done.\r\n" + MD_OFF + "Another plain line.\r\n" },
+  ], async () => {
+    const output = page.locator("#connect-output");
+    const left = (text: string) => output.locator(".term-line, .md-body", { hasText: text }).evaluate((el) => el.getBoundingClientRect().x);
+    await expect(output).toContainText("A plain line.");
+    const before = await left("A plain line.");
+    const input = page.locator("#connect-input");
+    await input.fill("go");
+    await input.press("Enter");
+    await expect(output.getByRole("img", { name: "Status: ok" })).toBeVisible();
+    await expect(output).toContainText("Another plain line.");
+    expect(await left("A plain line.")).toBe(before);
+    expect(await left("The blade is done.")).toBe(before);
+    expect(await left("Another plain line.")).toBe(before);
+  });
+});
+
+test("gives marks roles and names, and keeps busy still for reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await play(page, [{ send: mdOn("id=job:mark=busy") + "Work goes on.\r\n" + MD_OFF }], async () => {
+    const log = page.getByRole("log");
+    await expect(page.locator("#connect-output")).toHaveAttribute("role", "log");
+    const mark = log.getByRole("img", { name: "Status: busy" });
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveAttribute("title", "busy");
+    expect(await mark.textContent()).toBe("");
+    await expect(page.getByRole("status").and(page.locator("#connect-announce"))).toHaveCount(1);
+    const animation = () => mark.evaluate((el) => getComputedStyle(el).animationName);
+    expect(await animation()).toBe("none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    expect(await animation()).not.toBe("none");
   });
 });

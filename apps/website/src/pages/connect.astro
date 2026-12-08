@@ -32,6 +32,7 @@ import Base from "../layouts/Base.astro";
         <button id="connect-back" type="button" hidden>Choose another game</button>
       </div>
       <div id="connect-output" role="log" aria-live="polite" tabindex="0"></div>
+      <div id="connect-announce" class="visually-hidden" role="status"></div>
       <div id="connect-input-row">
         <span id="connect-prompt" aria-hidden="true">&gt;</span>
         <input
@@ -48,7 +49,7 @@ import Base from "../layouts/Base.astro";
   <script>
     import { CommandHistory, MarkdownTranscript, TelnetSession, parseGameAddress, renderTextRuns } from "@muddown/client";
     import { MAX_SCROLLBACK_LINES, SCROLLBACK_LINE, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
-    import { applySteps } from "../lib/markdown-dom.ts";
+    import { applySteps, setMark } from "../lib/markdown-dom.ts";
     import type { BlockCursor } from "../lib/markdown-dom.ts";
     import { TELNET_GAMES } from "../data/telnet-games.ts";
 
@@ -70,6 +71,7 @@ import Base from "../layouts/Base.astro";
     const back = document.getElementById("connect-back")!;
     const output = document.getElementById("connect-output")!;
     const input = document.querySelector<HTMLInputElement>("#connect-input")!;
+    const announcer = document.getElementById("connect-announce")!;
 
     let session: TelnetSession | null = null;
     let target: Target | null = null;
@@ -81,6 +83,8 @@ import Base from "../layouts/Base.astro";
     let transcript = new MarkdownTranscript({ links: "none" });
     /** The cursor of the block each Markdown message's latest part went to, by the message's id. */
     const cursors = new Map<string, BlockCursor>();
+    /** The first block of each Markdown message still on screen, which holds its mark, by the message's id. */
+    const firsts = new Map<string, HTMLElement>();
 
     // ── Choosing a game ─────────────────────────────────────────────
 
@@ -140,7 +144,10 @@ import Base from "../layouts/Base.astro";
       while (lines > MAX_SCROLLBACK_LINES && output.firstElementChild) {
         const oldest = output.firstElementChild;
         lines -= oldest.querySelectorAll(SCROLLBACK_LINE).length;
-        if (oldest instanceof HTMLElement && oldest.dataset.id !== undefined) blocks.delete(oldest.dataset.id);
+        if (oldest instanceof HTMLElement && oldest.dataset.id !== undefined) {
+          blocks.delete(oldest.dataset.id);
+          if (firsts.get(oldest.dataset.id) === oldest) firsts.delete(oldest.dataset.id);
+        }
         // A message whose latest block scrolls away can no longer be added to.
         for (const [id, cursor] of cursors) {
           if (!oldest.contains(cursor.root)) continue;
@@ -256,6 +263,10 @@ import Base from "../layouts/Base.astro";
                   const body = document.createElement("div");
                   body.className = "md-body";
                   block.append(body);
+                  if (part.first) {
+                    firsts.set(part.message, block);
+                    if (part.mark !== undefined) setMark(block, part.mark);
+                  }
                   output.append(block);
                   cursor = { root: body, open: [] };
                   cursors.set(part.message, cursor);
@@ -264,7 +275,30 @@ import Base from "../layouts/Base.astro";
               });
               return;
             }
-            // An update changes a message already shown; the page does not draw changes yet.
+            if (message.type === "update") {
+              // A change redraws a mark or a task box of a message still on screen, and nothing else.
+              const change = transcript.change(message);
+              if (change === null) return;
+              const own = [...output.querySelectorAll<HTMLElement>(".md-block")].filter((block) => block.dataset.id === change.message);
+              if (own.length === 0) return;
+              // The mark sits beside the message's first line; once that block has scrolled away there is nothing to redraw.
+              const first = firsts.get(change.message);
+              if (change.mark !== undefined && first !== undefined) setMark(first, change.mark);
+              const said: string[] = [];
+              for (const { task, done } of change.tasks) {
+                for (const block of own) {
+                  const item = block.querySelector(`[data-task="${task}"] > .md-item-text`);
+                  const box = item?.querySelector(":scope > .md-box");
+                  if (!item || !box) continue;
+                  box.setAttribute("data-state", done ? "done" : "open");
+                  box.setAttribute("aria-label", done ? "done" : "not done");
+                  said.push(`${done ? "Task done" : "Task not done"}: ${item.textContent ?? ""}`);
+                  break;
+                }
+              }
+              if (said.length > 0) announcer.textContent = said.join(". ");
+              return;
+            }
             if (message.type !== "terminal") return;
             const { lines, prompt, replaces } = message.meta.terminal;
             const block = document.createElement("div");
@@ -322,6 +356,8 @@ import Base from "../layouts/Base.astro";
       output.replaceChildren();
       blocks.clear();
       cursors.clear();
+      firsts.clear();
+      announcer.textContent = "";
       transcript = new MarkdownTranscript({ links: "none" });
       input.value = "";
       setInputHidden(false);

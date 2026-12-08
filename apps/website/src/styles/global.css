@@ -26,6 +26,25 @@
   --conformance-interactive-fg: #8ab4f8;
   --conformance-full-bg: #1a3a2a;
   --conformance-full-fg: #6fcf97;
+  /* Message marks on /connect. Each also has a spoken name, so colour never carries the meaning alone. */
+  --mark-neutral: var(--text-dim);
+  --mark-ok: var(--green);
+  --mark-info: var(--accent);
+  --mark-warn: var(--yellow);
+  --mark-error: var(--red);
+  --mark-busy: var(--purple);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1259,7 +1278,57 @@ body:has(.play-section) footer {
   --md-rule: color-mix(in srgb, var(--text) 55%, var(--bg-surface));
   /* Shading behind striped rows: a tint, so the text on it keeps its contrast. */
   --md-stripe: color-mix(in srgb, var(--text) 9%, var(--bg-surface));
+  position: relative;
   margin: 0.2rem 0;
+}
+
+/* A message's mark: a dot in the gutter beside its first line. The gutter is the 1.25rem left of the block. */
+#connect-output .md-block[data-mark="neutral"] { --mark: var(--mark-neutral); }
+#connect-output .md-block[data-mark="ok"] { --mark: var(--mark-ok); }
+#connect-output .md-block[data-mark="info"] { --mark: var(--mark-info); }
+#connect-output .md-block[data-mark="warn"] { --mark: var(--mark-warn); }
+#connect-output .md-block[data-mark="error"] { --mark: var(--mark-error); }
+#connect-output .md-block[data-mark="busy"] { --mark: var(--mark-busy); }
+#connect-output .md-mark {
+  position: absolute;
+  z-index: 1;
+  left: -0.925rem;
+  top: calc(0.75em - 0.3rem);
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background-color: var(--mark, var(--mark-neutral));
+}
+/* Work in progress: a ring that pulses, and keeps still when the system asks for reduced motion. */
+#connect-output .md-block[data-mark="busy"] > .md-mark {
+  background-color: var(--bg-surface);
+  border: 0.14rem solid var(--mark);
+  animation: md-mark-pulse 1.6s ease-in-out infinite;
+}
+@keyframes md-mark-pulse {
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #connect-output .md-block[data-mark="busy"] > .md-mark { animation: none; }
+}
+/* Marked messages that follow one another are joined by a line from dot to dot; anything between breaks it. */
+#connect-output .md-block[data-mark] + .md-block[data-mark]::before,
+#connect-output .md-block[data-mark]:has(+ .md-block[data-mark])::after {
+  content: "";
+  position: absolute;
+  left: calc(-0.625rem - 1px);
+  width: 2px;
+  background-color: var(--md-rule);
+}
+/* From the bottom of the block above, across the margin between them, to this block's dot. */
+#connect-output .md-block[data-mark] + .md-block[data-mark]::before {
+  top: -0.2rem;
+  height: calc(0.2rem + 0.75em);
+}
+/* From this block's dot to its bottom. */
+#connect-output .md-block[data-mark]:has(+ .md-block[data-mark])::after {
+  top: 0.75em;
+  bottom: 0;
 }
 #connect-output .md-body {
   font-family: var(--font-body);
