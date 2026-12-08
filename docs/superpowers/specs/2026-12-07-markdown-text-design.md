@@ -2,7 +2,7 @@
 
 **Project 2 of 6 in Phase 12: text a game marks as Markdown**
 
-Date: 2026-12-07. Status: draft, awaiting the owner's approval.
+Date: 2026-12-07. Status: approved by the owner on 2026-12-07.
 
 ## Intent
 
