@@ -110,14 +110,21 @@ function applySgr(current: TextStyle | undefined, params: string): TextStyle | u
 export class AnsiParser {
   private state: State = "ground";
   private style: TextStyle | undefined = undefined;
+  /** The address of the open OSC 8 link; an SGR reset leaves it, an OSC 8 with an empty address ends it. */
+  private link: string | undefined = undefined;
   private buf = "";
+
+  private runStyle(): TextStyle | undefined {
+    const s = cloneStyle(this.style);
+    return this.link === undefined ? s : { ...s, link: this.link };
+  }
 
   push(text: string): AnsiEvent[] {
     const out: AnsiEvent[] = [];
     let run = "";
     const flush = (): void => {
       if (run) {
-        out.push({ kind: "text", text: run, style: cloneStyle(this.style) });
+        out.push({ kind: "text", text: run, style: this.runStyle() });
         run = "";
       }
     };
@@ -126,7 +133,7 @@ export class AnsiParser {
       const c = ch.charCodeAt(0);
       if (ch === ESC) this.state = "esc";
       else if (ch === "\n") { flush(); out.push({ kind: "newline" }); }
-      else if (ch === "\t") { flush(); out.push({ kind: "tab", style: cloneStyle(this.style) }); }
+      else if (ch === "\t") { flush(); out.push({ kind: "tab", style: this.runStyle() }); }
       else if (ch === BEL) { flush(); out.push({ kind: "bell" }); }
       else if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return;
       else run += ch;
@@ -153,7 +160,13 @@ export class AnsiParser {
       this.state = "ground";
       if (m) {
         flush();
-        out.push({ kind: "osc", code: Number(m[1]), data: m[2] ?? "" });
+        const code = Number(m[1]);
+        const data = m[2] ?? "";
+        if (code === 8) {
+          const sep = data.indexOf(";");
+          if (sep >= 0) this.link = data.slice(sep + 1) || undefined;
+        }
+        out.push({ kind: "osc", code, data });
       }
     };
 
@@ -189,7 +202,7 @@ export class AnsiParser {
         case "osc":
           if (ch === BEL) finishOsc();
           else if (ch === ESC) this.state = "oscEsc";
-          else if (this.buf.length >= MAX_OSC) {
+          else if (ch === "\n" || this.buf.length >= MAX_OSC) {
             this.buf = "";
             this.state = "ground";
             ground(ch);

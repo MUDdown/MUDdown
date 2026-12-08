@@ -11,7 +11,7 @@ export type LineEvent =
   | { kind: "line"; runs: TextRun[]; replaces: boolean }
   | { kind: "prompt"; runs: TextRun[]; replaces: boolean }
   | { kind: "bell" }
-  | { kind: "osc"; code: number; data: string };
+  | { kind: "osc"; code: number; data: string; lineStart: boolean }; // lineStart: no character of the current line has arrived
 
 function colorEqual(a: Color | undefined, b: Color | undefined): boolean {
   if (!a || !b) return a === b;
@@ -30,7 +30,8 @@ function styleEqual(a: TextStyle | undefined, b: TextStyle | undefined): boolean
     a.underline === b.underline &&
     a.strike === b.strike &&
     a.overline === b.overline &&
-    a.inverse === b.inverse
+    a.inverse === b.inverse &&
+    a.link === b.link
   );
 }
 
@@ -67,7 +68,7 @@ export class LineAssembler {
           out.push({ kind: "bell" });
           break;
         case "osc":
-          out.push({ kind: "osc", code: e.code, data: e.data });
+          out.push({ kind: "osc", code: e.code, data: e.data, lineStart: this.length === 0 });
           break;
       }
     }
@@ -87,6 +88,11 @@ export class LineAssembler {
     const out = this.prompt();
     this.clear();
     return out;
+  }
+
+  /** The prompt just shown is final: forget the unfinished line, so what follows starts a new one. */
+  cut(): void {
+    this.clear();
   }
 
   private prompt(): LineEvent[] {

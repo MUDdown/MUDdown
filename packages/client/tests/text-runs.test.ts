@@ -37,4 +37,9 @@ describe("renderTextRuns", () => {
     expect(line({ text: "x", style: { fg: { kind: "palette", index: 999 }, bg: { kind: "palette", index: 2 }, inverse: true } }))
       .toBe('<div class="term-line"><span class="fg-2 term-inverse">x</span></div>');
   });
+  it("never draws an OSC 8 address", () => {
+    const html = renderTextRuns([[{ text: "x", style: { link: "javascript:alert(1)" } }]]);
+    expect(html).not.toContain("javascript");
+    expect(html).not.toContain("<a");
+  });
 });

@@ -94,7 +94,7 @@ describe("TelnetClient", () => {
   it("passes OSC through and keeps the wrapped text", () => {
     const events = make().receive(bytes("\x1b]8;;https://example.com\x1b\\go\x1b]8;;\x1b\\\n"));
     expect(events.filter((e) => e.kind === "osc")).toHaveLength(2);
-    expect(shown(events)).toEqual([{ kind: "line", runs: [{ text: "go" }], replaces: false }]);
+    expect(shown(events)).toEqual([{ kind: "line", runs: [{ text: "go", style: { link: "https://example.com" } }], replaces: false }]);
   });
   it("gives the same lines when a frame boundary falls anywhere", () => {
     const stream = bytes(IAC, WILL, 1, "a\x1b[1;31mb", 0xc3, 0xa9, "\x1b[0m\r\n", IAC, WONT, 1, "> ", IAC, GA);
