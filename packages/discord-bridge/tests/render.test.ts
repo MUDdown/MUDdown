@@ -314,6 +314,11 @@ describe("extractGameLinks", () => {
     expect(decodeLinkCustomId(links[0]!.customId)).toBe("go north");
   });
 
+  it("reads a command link written between angle brackets", () => {
+    expect(extractGameLinks('- ["Tell me more"](<cmd:talk crier more>)')).toEqual(extractGameLinks('- ["Tell me more"](cmd:talk crier more)'));
+    expect(extractGameLinks("[x](<cmd:attack goblin>)")).toHaveLength(1);
+  });
+
   it("matches labels containing escaped closing brackets", () => {
     const links = extractGameLinks("[label\\]](go:north)");
     expect(links).toHaveLength(1);
