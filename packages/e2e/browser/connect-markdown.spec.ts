@@ -203,6 +203,23 @@ test("ticks a task when the game says so, and not when it is clicked", async ({ 
   });
 });
 
+test("announces a task only when its state changes", async ({ page }) => {
+  const message = mdOn("id=c") + "- [ ] feed the cat\r\n" + MD_OFF + mdChange("id=c:check=1");
+  await play(page, [{ send: message }, { expect: "again\r\n" }, { send: mdChange("id=c:check=1") + "the end\r\n" }], async () => {
+    const announcer = page.locator("#connect-announce");
+    await expect(announcer).toHaveText("Task done: feed the cat");
+    await announcer.evaluate((el) => {
+      el.textContent = "";
+    });
+    const input = page.locator("#connect-input");
+    await input.fill("again");
+    await input.press("Enter");
+    await expect(page.locator("#connect-output")).toContainText("the end");
+    await expect(announcer).toHaveText("");
+    await expect(page.getByRole("log").locator(".md-box")).toHaveAttribute("data-state", "done");
+  });
+});
+
 test("joins marks that follow one another, and breaks the line at anything else", async ({ page }) => {
   const message =
     mdOn("mark=info") + "Tam tells you: the forge is free.\r\n" + MD_OFF +

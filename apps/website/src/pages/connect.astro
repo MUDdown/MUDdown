@@ -290,6 +290,8 @@ import Base from "../layouts/Base.astro";
                   const item = block.querySelector(`[data-task="${task}"] > .md-item-text`);
                   const box = item?.querySelector(":scope > .md-box");
                   if (!item || !box) continue;
+                  // A check the box already shows changes nothing, and is not announced again.
+                  if (box.getAttribute("data-state") === (done ? "done" : "open")) break;
                   box.setAttribute("data-state", done ? "done" : "open");
                   box.setAttribute("aria-label", done ? "done" : "not done");
                   said.push(`${done ? "Task done" : "Task not done"}: ${item.textContent ?? ""}`);
