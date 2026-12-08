@@ -46,8 +46,10 @@ import Base from "../layouts/Base.astro";
   </section>
 
   <script>
-    import { CommandHistory, TelnetSession, parseGameAddress, renderTextRuns } from "@muddown/client";
-    import { MAX_SCROLLBACK_LINES, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
+    import { CommandHistory, MarkdownTranscript, TelnetSession, parseGameAddress, renderTextRuns } from "@muddown/client";
+    import { MAX_SCROLLBACK_LINES, SCROLLBACK_LINE, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
+    import { applySteps } from "../lib/markdown-dom.ts";
+    import type { BlockCursor } from "../lib/markdown-dom.ts";
     import { TELNET_GAMES } from "../data/telnet-games.ts";
 
     interface Target {
@@ -75,6 +77,10 @@ import Base from "../layouts/Base.astro";
     let history = new CommandHistory();
     let size = { cols: 0, rows: 0 };
     const blocks = new Map<string, HTMLElement>();
+    // A telnet game's links are never made live.
+    let transcript = new MarkdownTranscript({ links: "none" });
+    /** The cursor of the block each Markdown message's latest part went to, by the message's id. */
+    const cursors = new Map<string, BlockCursor>();
 
     // ── Choosing a game ─────────────────────────────────────────────
 
@@ -130,11 +136,17 @@ import Base from "../layouts/Base.astro";
     function update(change: () => void): void {
       const following = output.scrollHeight - output.scrollTop - output.clientHeight <= 4;
       change();
-      let lines = output.getElementsByClassName("term-line").length;
+      let lines = output.querySelectorAll(SCROLLBACK_LINE).length;
       while (lines > MAX_SCROLLBACK_LINES && output.firstElementChild) {
         const oldest = output.firstElementChild;
-        lines -= oldest.getElementsByClassName("term-line").length;
+        lines -= oldest.querySelectorAll(SCROLLBACK_LINE).length;
         if (oldest instanceof HTMLElement && oldest.dataset.id !== undefined) blocks.delete(oldest.dataset.id);
+        // A message whose latest block scrolls away can no longer be added to.
+        for (const [id, cursor] of cursors) {
+          if (!oldest.contains(cursor.root)) continue;
+          cursors.delete(id);
+          transcript.forget(id);
+        }
         oldest.remove();
       }
       if (following) output.scrollTop = output.scrollHeight;
@@ -145,6 +157,7 @@ import Base from "../layouts/Base.astro";
       row.className = "client-notice";
       row.textContent = text;
       update(() => output.append(row));
+      transcript.shown("other");
     }
 
     function echo(text: string): void {
@@ -169,6 +182,7 @@ import Base from "../layouts/Base.astro";
         block.append(line);
         output.append(block);
       });
+      transcript.shown("other");
     }
 
     function setStatus(state: string): void {
@@ -223,13 +237,34 @@ import Base from "../layouts/Base.astro";
       size = measure();
 
       const current: TelnetSession = new TelnetSession(
-        { url: next.url, cols: size.cols, rows: size.rows, encoding: next.encoding },
+        { url: next.url, cols: size.cols, rows: size.rows, encoding: next.encoding, markdown: true },
         {
           onOpen: () => {
             notice(`Connected to ${next.host}.`);
             setStatus("Connected");
           },
           onMessage: (message) => {
+            if (message.type === "narrative") {
+              const part = transcript.part(message);
+              update(() => {
+                // A part goes into the block of the part before it, or starts a new block.
+                let cursor = part.sameBlock ? cursors.get(part.message) : undefined;
+                if (cursor === undefined) {
+                  const block = document.createElement("div");
+                  block.className = "md-block";
+                  block.dataset.id = part.message;
+                  const body = document.createElement("div");
+                  body.className = "md-body";
+                  block.append(body);
+                  output.append(block);
+                  cursor = { root: body, open: [] };
+                  cursors.set(part.message, cursor);
+                }
+                applySteps(cursor, part.steps);
+              });
+              return;
+            }
+            // An update changes a message already shown; the page does not draw changes yet.
             if (message.type !== "terminal") return;
             const { lines, prompt, replaces } = message.meta.terminal;
             const block = document.createElement("div");
@@ -246,6 +281,7 @@ import Base from "../layouts/Base.astro";
                 output.append(block);
               }
             });
+            transcript.shown(prompt ? "prompt" : "other");
           },
           onInputHidden: (hidden) => {
             const wasHidden = inputHidden;
@@ -285,6 +321,8 @@ import Base from "../layouts/Base.astro";
       target = null;
       output.replaceChildren();
       blocks.clear();
+      cursors.clear();
+      transcript = new MarkdownTranscript({ links: "none" });
       input.value = "";
       setInputHidden(false);
       status.textContent = "";

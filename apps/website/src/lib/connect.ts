@@ -1,6 +1,8 @@
 import type { GameAddressProblem } from "@muddown/client";
 
 export const MAX_SCROLLBACK_LINES = 5000;
+/** The elements that count as lines of scrollback: terminal lines and Markdown lines. */
+export const SCROLLBACK_LINE = ".term-line, .md-line";
 
 const GAME_HASH = /^#game=([a-z0-9-]{1,40})$/;
 
