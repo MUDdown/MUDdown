@@ -3,8 +3,9 @@ import { TelnetClient } from "../src/client.js";
 import type { ClientEvent } from "../src/client.js";
 import { DO, DONT, EOR, GA, IAC, SB, SE, WILL, WONT } from "../src/constants.js";
 
+const utf8 = new TextEncoder();
 const bytes = (...parts: (number | string)[]): Uint8Array =>
-  Uint8Array.from(parts.flatMap((p) => (typeof p === "number" ? [p] : [...p].map((c) => c.charCodeAt(0)))));
+  Uint8Array.from(parts.flatMap((p) => (typeof p === "number" ? [p] : [...utf8.encode(p)])));
 const make = () => new TelnetClient({ clientName: "MUDdown", clientVersion: "0.1.0", terminalType: "XTERM-TRUECOLOR", secure: true, cols: 80, rows: 24 });
 const sent = (events: ClientEvent[]) => events.flatMap((e) => (e.kind === "send" ? [...e.bytes] : []));
 const shown = (events: ClientEvent[]) => events.filter((e) => e.kind === "line" || e.kind === "prompt");
@@ -103,5 +104,109 @@ describe("TelnetClient", () => {
       const c = make();
       expect(shown([...c.receive(stream.subarray(0, i)), ...c.receive(stream.subarray(i))]), `cut at ${i}`).toEqual(whole);
     }
+  });
+});
+
+describe("TelnetClient with Markdown", () => {
+  const ON = "\x1b]67;1\x1b\\";
+  const OFF = "\x1b]67;0\x1b\\";
+  const options = { clientName: "MUDdown", clientVersion: "0.1.0", terminalType: "XTERM-TRUECOLOR", secure: false, cols: 80, rows: 24 };
+  const markdown = () => new TelnetClient({ ...options, markdown: true });
+
+  it("reports MARKDOWN as 1 only when the option is on", () => {
+    const ask = bytes(IAC, DO, 39, IAC, SB, 39, 1, 3, "MARKDOWN", IAC, SE);
+    const reply = (value: string) => [...bytes(IAC, WILL, 39, IAC, SB, 39, 0, 3, "MARKDOWN", 1, value, IAC, SE)];
+    expect(sent(markdown().receive(ask))).toEqual(reply("1"));
+    expect(sent(new TelnetClient(options).receive(ask))).toEqual(reply("0"));
+  });
+  it("replaces a line shown after the quiet wait while Markdown is off", () => {
+    const client = markdown();
+    client.receive(bytes("Ente"));
+    expect(client.quiet()).toMatchObject([{ kind: "prompt" }]);
+    expect(client.receive(bytes("r name\n"))).toMatchObject([{ kind: "line", runs: [{ text: "Enter name" }], replaces: true }]);
+  });
+  it("keeps a line shown after the quiet wait as a prompt while Markdown is on", () => {
+    const client = markdown();
+    client.receive(bytes(`${ON}| a |\n|---|\n> `));
+    expect(client.quiet()).toMatchObject([{ kind: "prompt", runs: [{ text: "> " }], replaces: false }]);
+    expect(client.receive(bytes("| 2 |\n"))).toEqual([{ kind: "markdown-line", message: 0, text: "| 2 |", ranges: [] }]);
+  });
+  it("starts a new line after a GA prompt while Markdown is on", () => {
+    const client = markdown();
+    expect(client.receive(bytes(`${ON}> `, IAC, GA))).toEqual([
+      { kind: "markdown-open", message: 0 },
+      { kind: "prompt", runs: [{ text: "> " }], replaces: false },
+    ]);
+    expect(client.receive(bytes("x\n"))).toEqual([{ kind: "markdown-line", message: 0, text: "x", ranges: [] }]);
+  });
+  it("starts a new line after a plain GA prompt, so an on sequence after it opens the message at once", () => {
+    const client = markdown();
+    expect(client.receive(bytes("> ", IAC, GA))).toEqual([{ kind: "prompt", runs: [{ text: "> " }], replaces: false }]);
+    expect(client.receive(bytes(`${ON}# T\n`))).toEqual([
+      { kind: "markdown-open", message: 0 },
+      { kind: "markdown-line", message: 0, text: "# T", ranges: [] },
+    ]);
+  });
+  it("starts a new line on GA even when the quiet wait already showed the prompt", () => {
+    const client = markdown();
+    client.receive(bytes("> "));
+    expect(client.quiet()).toEqual([{ kind: "prompt", runs: [{ text: "> " }], replaces: false }]);
+    expect(client.receive(bytes(IAC, GA))).toEqual([]);
+    expect(client.receive(bytes(`${ON}# T\n`))).toEqual([
+      { kind: "markdown-open", message: 0 },
+      { kind: "markdown-line", message: 0, text: "# T", ranges: [] },
+    ]);
+  });
+  it("applies an on sequence waiting in a plain prompt once input is sent", () => {
+    const client = markdown();
+    expect(client.receive(bytes(`> ${ON}`))).toEqual([]);
+    expect(client.sendLine("look")).toEqual([
+      { kind: "prompt", runs: [{ text: "> " }], replaces: false },
+      { kind: "markdown-open", message: 0 },
+      { kind: "send", bytes: bytes("look\r\n") },
+    ]);
+    expect(client.receive(bytes("*a*\n"))).toEqual([{ kind: "markdown-line", message: 0, text: "*a*", ranges: [] }]);
+  });
+  it("keeps project 1's prompts when the option is off", () => {
+    const client = new TelnetClient(options);
+    expect(client.receive(bytes(`> ${ON}`, IAC, GA))).toEqual([{ kind: "prompt", runs: [{ text: "> " }], replaces: false }]);
+    expect(client.receive(bytes("x\n"))).toEqual([{ kind: "line", runs: [{ text: "> x" }], replaces: true }]);
+  });
+  it("gives the same events however the stream is split", () => {
+    const stream = bytes(
+      `a\n\x1b]67;1;id=j:mark=busy\x1b\\# Tïtle \x1b[31m**x**\x1b[0m\n- [ ] one\n\x1b]67;0\n> `,
+      IAC, GA,
+      `\x1b]67;2;id=j:check=1\x1b\\\x1b]67;0\x1b\\é\n`,
+    );
+    const whole = markdown().receive(stream);
+    expect(whole).toEqual([
+      { kind: "line", runs: [{ text: "a" }], replaces: false },
+      { kind: "markdown-open", message: 0, name: "j", mark: "busy" },
+      {
+        kind: "markdown-line",
+        message: 0,
+        text: "# Tïtle **x**",
+        ranges: [{ start: 8, length: 5, style: { fg: { kind: "palette", index: 1 } } }],
+      },
+      { kind: "markdown-line", message: 0, text: "- [ ] one", ranges: [] },
+      { kind: "markdown-line", message: 0, text: "", ranges: [] },
+      { kind: "prompt", runs: [{ text: "> " }], replaces: false },
+      { kind: "markdown-change", message: 0, check: 1 },
+      { kind: "markdown-close", message: 0 },
+      { kind: "line", runs: [{ text: "é" }], replaces: false },
+    ]);
+    for (let cut = 1; cut < stream.length; cut++) {
+      const client = markdown();
+      expect([...client.receive(stream.slice(0, cut)), ...client.receive(stream.slice(cut))], `cut at ${cut}`).toEqual(whole);
+    }
+  });
+  it("shows every line of an unclosed message as plain once Markdown is off", () => {
+    expect(markdown().receive(bytes(`${ON}\`\`\`\ncode\n${OFF}plain\n`))).toEqual([
+      { kind: "markdown-open", message: 0 },
+      { kind: "markdown-line", message: 0, text: "```", ranges: [] },
+      { kind: "markdown-line", message: 0, text: "code", ranges: [] },
+      { kind: "markdown-close", message: 0 },
+      { kind: "line", runs: [{ text: "plain" }], replaces: false },
+    ]);
   });
 });

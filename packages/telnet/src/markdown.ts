@@ -119,8 +119,11 @@ export class MarkdownTracker {
         const seq = parseMarkdownSequence(e.data);
         if (seq === null) continue;
         if (seq.kind === "change") this.change(seq, out);
-        else if (e.lineStart) this.switch(seq, out);
-        else this.waiting.push(seq);
+        else if (e.lineStart) {
+          // The line the waiting sequences belonged to is gone; they come first.
+          out.push(...this.lineEnded());
+          this.switch(seq, out);
+        } else this.waiting.push(seq);
       } else if (e.kind === "line") {
         out.push(this.message === undefined ? e : markdownLine(this.message, e.runs));
         out.push(...this.lineEnded());

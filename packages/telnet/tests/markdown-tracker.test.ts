@@ -262,6 +262,28 @@ describe("MarkdownTracker", () => {
     ]);
   });
 
+  it("applies sequences still waiting before one at the start of a line, when the line was cleared without lineEnded", () => {
+    const ansi = new AnsiParser();
+    const lines = new LineAssembler();
+    const tracker = new MarkdownTracker({ enabled: true });
+    expect(tracker.push(lines.push(ansi.push(`abc ${ON}`)))).toEqual([]);
+    lines.cut();
+    expect(tracker.push(lines.push(ansi.push(`${OFF}x\n`)))).toEqual([
+      { kind: "markdown-open", message: 0 },
+      { kind: "markdown-close", message: 0 },
+      { kind: "line", runs: [{ text: "x" }], replaces: false },
+    ]);
+  });
+
+  it("opens the message right after the first part of a plain line broken at the length limit", () => {
+    const events = run(`${"a".repeat(10)}${ON}${"b".repeat(8190)}\n`);
+    expect(events).toEqual([
+      { kind: "line", runs: [{ text: "a".repeat(10) + "b".repeat(8182) }], replaces: false },
+      { kind: "markdown-open", message: 0 },
+      { kind: "markdown-line", message: 0, text: "b".repeat(8), ranges: [] },
+    ]);
+  });
+
   it("returns nothing from lineEnded when turned off", () => {
     const tracker = new MarkdownTracker({ enabled: false });
     tracker.push(new LineAssembler().push(new AnsiParser().push(`abc ${ON}`)));
