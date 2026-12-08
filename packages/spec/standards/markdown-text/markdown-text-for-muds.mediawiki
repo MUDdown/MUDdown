@@ -1,0 +1,860 @@
+= Markdown Text for MUDs =
+
+== A Standard for Formatted Game Text: Headings, Lists, Tables, Links and Collapsible Sections ==
+
+<div style="border:1px solid #c33; border-left:6px solid #c33; background:#fff0f0; padding:0.6em 1em; margin:1em 0;">
+'''This standard is a draft.'''
+
+* It is published for discussion and may change before it is final. No client implements it yet.
+* Please do not ship a game or a client that depends on it until this notice is removed.
+* Comments are welcome in the MUDstandards channel of the MUD Discord server. The [[#Open Questions|open questions]] are a good place to start.
+</div>
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''At a glance'''
+
+* A game server turns Markdown on with one escape sequence, sends lines of Markdown, and turns it off with another. The client shows headings, lists, tables, quotes, code blocks, links and collapsible sections where the markup was.
+* The Markdown here is a subset, read one line at a time. A client shows as typed anything outside it, and [[#What Is Not Markdown Here|What Is Not Markdown Here]] lists what is left out.
+* A client says it can do this with the telnet NEW-ENVIRON variable <code>MARKDOWN</code> or the GMCP package <code>Client.Markdown</code>. A server sends the sequences only to a client that said so. Every other client gets what it gets today.
+* This memo is version 1. The capability signals carry that number, so a later version can add to the dialect.
+* Color still comes from ANSI codes, which work inside Markdown as they do outside it. Links follow the [[Special:MyLanguage/Standards:OSC_8_Hyperlinks|OSC 8 hyperlink standard]].
+* Please discuss this standard in the MUDstandards channel of the MUD Discord server, and see the [[#Open Questions|open questions]] below.
+</div>
+
+== Status of this Memo ==
+
+This memo describes how a game server sends Markdown that a MUD client renders as formatted text. It defines one escape sequence, two ways for a client to report support, and the Markdown a client must understand. Any client or server can implement it from this memo alone and check the result against the [[#Test Vectors|test vectors]]. This is a draft, and no client implements it yet.
+
+== Overview and Rationale ==
+
+Games format help files, score sheets, news, boards and room descriptions by hand, with spaces, rows of dashes and ANSI color, for a screen of fixed-width characters. Many clients can now draw more than that: prose in a proportional font, headings in larger type, tables whose columns fit the window, on a phone or in a browser as well as on a desktop. A game has had no way to ask for any of it.
+
+Markdown is a way to write that formatting which game authors already know, and which still reads as plain text. This standard uses CommonMark with the tables, strikethrough and task lists of GitHub Flavored Markdown, narrowed so that a client can tell what each line is as it arrives. The result is a subset. Text that is correct Markdown elsewhere can fall outside it, and a client shows that text as typed.
+
+The design follows three rules:
+
+* '''Text stays text.''' A Markdown line is still a line of game text. With its markup taken out, it is what a player's triggers match, what a log keeps and what a screen reader says. A collapsed section hides nothing from them.
+* '''Each line stands on its own.''' A MUD sends lines, and a client shows each one as it arrives. A client decides what a line is from that line and the lines before it. The one exception is the header row of a table, which needs the row after it.
+* '''The client owns the look.''' The game says what the text is (a heading, an item in a list, a row of a table) and what color it has. Fonts, sizes, spacing and the way a table fits the window belong to the client. A game may give [[#Table Hints|hints]] for a table, and the client decides what to do with them.
+
+== Conventions ==
+
+The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as described in [https://datatracker.ietf.org/doc/html/rfc2119 RFC 2119].
+
+In the sequences below, <code>ESC</code> is the byte <code>0x1B</code> and <code>BEL</code> is <code>0x07</code>. Spaces inside a sequence are there for reading and are not sent.
+
+{| class="wikitable"
+! Term !! Meaning
+|-
+| Line || Text from the server up to and including a newline. A carriage return before the newline is not part of the text.
+|-
+| Prompt || Text the server ends with a telnet Go Ahead or End of Record in place of a newline.
+|-
+| Markdown line || A line the client reads as Markdown. [[#Marking Markdown Text|Marking Markdown Text]] says which lines those are.
+|-
+| Message || The Markdown lines from one sequence that turns Markdown on to the sequence that next turns it off or on.
+|-
+| Mark || A status a server gives a message, which a client may draw as a colored dot beside it.
+|-
+| Section || Lines a player can fold away under a one-line summary.
+|-
+| Content text || The text of a Markdown line with its markup removed. It holds nothing the client adds, such as a bullet or the padding of a table.
+|-
+| Link, activate, window || As the [[Special:MyLanguage/Standards:OSC_8_Hyperlinks|OSC 8 hyperlink standard]] defines them. A player activates a link with a click, or with Enter or Space while it has keyboard focus.
+|}
+
+== Marking Markdown Text ==
+
+Three sequences share one form. The first field says what the sequence does, and the optional second field holds parameters.
+
+ ESC ] 67 ; 1 ST                        Markdown on
+ ESC ] 67 ; 1 ; parameters ST           Markdown on, with parameters
+ ESC ] 67 ; 0 ST                        Markdown off
+ ESC ] 67 ; 2 ; parameters ST           Change a message's mark or a task's box
+
+* <code>ST</code> is the string terminator, <code>ESC \</code>. A client MUST also accept <code>BEL</code> as the terminator.
+* A client reads the whole number before the first <code>;</code>, and acts only on 67. OSC 6, 66 and 68 are other sequences: 66 is kitty's text sizing and 68 is MSLP.
+* Parameters are <code>name=value</code> pairs separated by <code>:</code>, in any order, such as <code>id=craft7:mark=busy</code>. A name or value holds only letters, digits, <code>_</code> and <code>-</code>. If a name appears twice, the last one counts.
+* A client MUST ignore a parameter whose name it does not know, and MUST ignore a whole sequence whose first field it does not know. Later versions of this standard may add to both. A client also ignores a parameter whose value breaks the rules for it, such as an <code>id</code> with a character outside its set, and keeps the sequence's other parameters.
+* Servers MUST NOT put a line break inside a sequence. A client SHOULD abandon a sequence that has no terminator by the end of the line it started on, and show none of it. A client MUST accept a sequence of this standard of up to 256 bytes, counted from its <code>ESC</code> through its terminator, and ignores one longer than it accepts. OSC 8 sequences keep the larger limit of their own standard.
+
+=== Which Lines Are Markdown ===
+
+* A line is a Markdown line if Markdown is on when the line's first character arrives. An on sequence sent before any character of a line makes that line a Markdown line.
+* A sequence in the middle of a line takes effect from the next line. Text that follows an off sequence on a Markdown line is still part of that Markdown line. After an on sequence in the middle of a Markdown line, the rest of that line stays in the message it began in, and the new message starts with the next line. Servers SHOULD send both sequences at the start of a line.
+* Escape sequences are not characters of a line. An SGR sequence before an on sequence does not put that on sequence in the middle of the line.
+* A prompt is never a Markdown line. The client shows it as sent, and reads the lines after it as if the prompt had not been there, except that a prompt ends a [[#Tables|table]]. A <code>&gt;</code> prompt stays a prompt while Markdown is on.
+* While Markdown is on, a server MUST end each prompt with Go Ahead or End of Record, or turn Markdown off before the prompt. A client cannot otherwise tell a prompt from the start of a line.
+* Many clients show an unfinished line after a short wait. A client MAY treat a line it has shown that way as a prompt. It then reads the text that arrives afterwards as a line of its own.
+* Text sent while Markdown is off is ordinary game text. The client shows it exactly as it does today.
+
+=== Messages ===
+
+* Each on sequence starts a message. The message ends at the next off sequence, at the next on sequence, or when the connection closes.
+* An on sequence sent while Markdown is on ends the current message and starts a new one. A game that leaves Markdown on for a whole session uses this to divide its output into messages.
+* The end of a message ends everything open in it: a code block, a list, a table and every collapsible section.
+* An off sequence sent while Markdown is off does nothing. Markdown is off when a connection opens.
+* A server MAY bracket single messages, such as one help file, or leave Markdown on from login to quit.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Example: a room description'''
+
+<pre>
+ESC ] 67 ; 1 ST
+## The Rusty Anchor
+A low room that smells of tar. **Old Tam** polishes a glass.
+
+- [north](send:north) to the quay
+- [up](send:up) to the rooms
+ESC ] 67 ; 0 ST
+</pre>
+
+A client that renders Markdown shows a heading, a paragraph with a name in bold, a blank line, and a list of two links that send <code>north</code> and <code>up</code>.
+</div>
+
+== Capability Negotiation ==
+
+A client reports that it renders Markdown in either of two ways. A server MUST accept either one.
+
+'''Telnet NEW-ENVIRON.''' The client reports support as a NEW-ENVIRON user variable ([https://datatracker.ietf.org/doc/html/rfc1572 RFC 1572]), <code>MARKDOWN</code>. The server asks with <code>SEND</code>, naming the variable, or with a <code>USERVAR</code> that has no name to ask for every user variable. The client answers with <code>IS</code>. The value is the version of this standard the client reads, as a whole number, or <code>"0"</code> if it does not render Markdown or the player has turned it off. This memo is version 1, so a client that implements it answers <code>"1"</code>.
+
+ IAC SB NEW-ENVIRON SEND USERVAR "MARKDOWN" IAC SE
+ IAC SB NEW-ENVIRON IS USERVAR "MARKDOWN" VAL "1" IAC SE
+
+'''GMCP.''' The client advertises the package <code>Client.Markdown</code>, with the same version number, in a <code>Core.Supports.Set</code> or <code>Core.Supports.Add</code> message, and withdraws it with <code>Core.Supports.Remove</code>. The package has no messages of its own.
+
+ Core.Supports.Set ["Char 1", "Client.Markdown 1", ...]
+ Core.Supports.Remove ["Client.Markdown"]
+
+'''Send only what the client reports.''' A server MUST NOT send the sequences of [[#Marking Markdown Text|Marking Markdown Text]] to a client that has not reported support. Some clients print an escape sequence they do not know as text on the player's screen.
+
+'''Report changes at once.''' When support changes during a session, for example because the player turns Markdown off, the client MUST send <code>INFO</code> for <code>MARKDOWN</code> if the server has asked about it, and <code>Core.Supports.Remove</code> or <code>Core.Supports.Add</code> if it advertised the package. RFC 1572 gives <code>INFO</code> the same syntax as <code>IS</code>:
+
+ IAC SB NEW-ENVIRON INFO USERVAR "MARKDOWN" VAL "0" IAC SE
+
+A server MUST stop sending the sequences when a client withdraws support, and SHOULD act on the change without waiting for a reconnect.
+
+'''Turning Markdown off.''' A client MAY let the player turn Markdown off. While it is off, the client MUST still consume any sequence of this standard that arrives, without showing it, and shows the text around it as sent.
+
+* A client MAY use both ways. It MUST then keep them in agreement.
+* Both signals carry one number, the version of this standard. In GMCP it is the module version, as in <code>Client.Media 2</code> and <code>Char.Login 2</code>.
+* A server MUST treat any version of 1 or more as support, and MUST NOT look for the exact value <code>"1"</code> or the exact text <code>Client.Markdown 1</code>. When a client reports a version the server does not know yet, the server writes for the highest version it does know.
+* The version goes up only when the dialect gains markup. A later version MUST NOT change what any markup of version 1 means. It MAY give a meaning to markup that version 1 shows as typed, so a server that needs a character shown as typed [[#Escapes|escapes]] it.
+* A server MUST NOT send markup of a later version to a client that reports an earlier one. That client would show it as typed.
+* A new parameter or a new sequence needs no new version, because a client ignores the ones it does not know. A feature that an older client could not ignore safely, or that a player must be able to refuse, will get a variable of its own, as the features of the [[Special:MyLanguage/Standards:OSC_8_Hyperlinks|OSC 8 standard]] did.
+* A server cannot set a client's variable through NEW-ENVIRON. A client learns that a game uses Markdown when the first sequence arrives.
+
+== The Dialect ==
+
+The dialect is [https://spec.commonmark.org/ CommonMark] with the tables, strikethrough and task lists of [https://github.github.com/gfm/ GitHub Flavored Markdown], read one line at a time. The rules in this section are the standard. Where a stock Markdown parser would read a line differently, this section governs, and [[#Differences from a Stock Parser|Differences from a Stock Parser]] lists each case.
+
+A client SHOULD support at least 8 levels of block quote, 8 levels of list, 4 levels of collapsible section, 64 columns in a table and 8192 characters in a line, and servers MUST NOT send more. A client that receives more than it supports shows the lines it cannot place as paragraphs. It MUST NOT drop text. It still counts section lines beyond its limit, so that each closing line closes the section its opening line opened.
+
+=== Line Rules ===
+
+A client reads each Markdown line by these rules, in order. Rules 3 and 4 prepare the line. The first of the other rules that fits says what the line is. A line that rule 5, 6 or 7 does not accept goes on to the rules after it.
+
+# Inside an open code block, the line closes the block or is a line of code. See [[#Code|Code]].
+# A line that is empty or holds only spaces and tabs is a blank line.
+# Leading spaces are counted and dropped, and trailing spaces are dropped. A leading tab counts as four spaces, and a tab serves wherever these rules ask for a space after a marker.
+# Each <code>&gt;</code> at the start adds a level of block quote. One space after a <code>&gt;</code> belongs to that marker. The text after the last marker is then read from rule 2 again, with its own leading spaces counted, and rules 5 to 7 are skipped for it. If nothing is left, the line is a blank line in the quote.
+# A line that is exactly <code>&lt;details&gt;</code>, <code>&lt;details open&gt;</code> or <code>&lt;/details&gt;</code>, or a <code>&lt;summary&gt;</code> line, belongs to a collapsible section, if the rules for [[#Collapsible Sections|sections]] make it one.
+# A line that starts with three or more backticks or tildes opens a code block, if the rules for [[#Code|code]] make it one.
+# A line that starts with <code>|</code> is a row of a table, if the rules for [[#Tables|tables]] make it one.
+# A line of one to six <code>#</code> followed by a space or the end of the line is a heading.
+# A line of three or more <code>-</code>, <code>*</code> or <code>_</code> is a rule.
+# A line that starts with a list marker, a space and some text is a list item.
+# A line indented at least as far as the text of an open list item continues that item.
+# Any other line is a paragraph.
+
+These follow from reading each line on its own:
+
+* Every newline is a line break. Two lines of text are two paragraphs, and the client shows one under the other. This is the "breaks" option of parsers such as marked and markdown-it.
+* A heading, list item, quote or rule may come straight after a paragraph, with no blank line between them.
+* A line of text does not join the list item or quote above it unless it is indented or marked as one. There is no lazy continuation.
+* Markup inside a line does not reach across a newline. Emphasis, a code span or a link that is not closed on its own line is shown as typed.
+* Leading spaces mean nothing outside a list. Four leading spaces do not make a code block.
+* A line of text followed by a line of dashes is a paragraph and a rule. There are no setext headings.
+
+Text whose columns must line up, such as a map, ASCII art or a score sheet drawn with spaces, MUST be sent in a code block or with Markdown off. A client MAY draw paragraphs in a proportional font.
+
+=== Headings ===
+
+A heading is one to six <code>#</code>, then a space, then the heading's text. The number of <code>#</code> is the level. A run of <code>#</code> at the end of the line, with a space before it, is dropped. A <code>#</code> followed by any character but a space, or seven or more, starts a paragraph. A line of one to six <code>#</code> and nothing else is an empty heading, and so is <code>## ##</code>, whose closing run leaves no text.
+
+<pre>
+# Help: Combat
+## Wimpy ##
+#hashtag
+</pre>
+
+A level 1 heading "Help: Combat", a level 2 heading "Wimpy", and a paragraph "#hashtag".
+
+=== Emphasis ===
+
+{| class="wikitable"
+! Sent !! Shown
+|-
+| <code><nowiki>*text*</nowiki></code> or <code><nowiki>_text_</nowiki></code> || Italic
+|-
+| <code><nowiki>**text**</nowiki></code> or <code><nowiki>__text__</nowiki></code> || Bold
+|-
+| <code><nowiki>~~text~~</nowiki></code> || Struck through
+|}
+
+* The markers open and close as CommonMark's emphasis rules say ([https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis section 6.2]), applied to one line. Two cases matter most in game text. A marker with a space on its inner side does not open or close, so <code><nowiki>5 * 3 * 2</nowiki></code> has no italics. An underscore inside a word does neither, so <code>snake_case_name</code> has none.
+* Strikethrough takes two tildes on each side, which open and close as two stars do. A single tilde is shown as typed.
+* Styles combine by nesting, to any depth, and each marker closes in the reverse of the order it opened. The table below shows the common cases.
+* A marker that is never closed on its line is shown as typed.
+* Underline, overline, reverse and blink are not Markdown. A game sets them with ANSI codes, as it does color, and they combine with every Markdown style. Two underscores make bold, as on GitHub, so <code><nowiki>__*text*__</nowiki></code> is bold italic and not underlined.
+
+{| class="wikitable"
+! Sent !! Shown
+|-
+| <code><nowiki>***text***</nowiki></code> || Bold italic
+|-
+| <code><nowiki>**bold and *bold italic* together**</nowiki></code> || Bold throughout, with the middle words also italic
+|-
+| <code><nowiki>~~**text**~~</nowiki></code> || Bold, struck through
+|-
+| <code><nowiki>~~***text***~~</nowiki></code> || Bold italic, struck through
+|-
+| <code><nowiki>**`look north`**</nowiki></code> || A code span in bold
+|-
+| <code><nowiki>[**north** gate](send:north)</nowiki></code> || A link whose first word is bold
+|-
+| <code>ESC[4m<nowiki>***text***</nowiki>ESC[24m</code> || Bold italic, underlined
+|-
+| <code>ESC[4;31m<nowiki>**text**</nowiki>ESC[0m</code> || Bold, underlined and red
+|}
+
+=== Code ===
+
+'''A code span''' is text between backticks on one line: <code><nowiki>`look north`</nowiki></code>. Nothing inside it is read as Markdown. To put a backtick inside, open and close the span with two backticks. One space is dropped from each end when both ends have one. A backtick that is never closed on its line is shown as typed.
+
+'''A code block''' opens with a line of three or more backticks or three or more tildes, and closes with a line of the same character at least as long. The closing line may be indented and may end in spaces. It holds nothing else.
+
+<pre>
+```
+    N
+  W + E     The map keeps its spacing.
+    S
+```
+</pre>
+
+* Text after the opening characters is the block's language, such as <code>lua</code>. A client MAY use it to color the code and MAY ignore it. A line that opens with backticks and has a backtick later on it is a paragraph. After tildes, the language may hold any characters.
+* Every line between the two is a line of code, shown as sent, in a fixed-width font. Markdown is not read inside a code block. ANSI color is.
+* If the opening line was indented, up to that many leading spaces are dropped from each line of code.
+* The opening and closing lines are not shown.
+* A code block left open ends with its message.
+* A code block is not recognized inside a block quote. It ends any list above it.
+
+=== Lists ===
+
+{| class="wikitable"
+! Sent !! Shown
+|-
+| <code>- text</code>, <code>* text</code> or <code>+ text</code> || A bulleted item
+|-
+| <code>1. text</code> or <code>1) text</code> || A numbered item. The number is one to nine digits.
+|-
+| <code>- [ ] text</code> || A task not yet done
+|-
+| <code>- [x] text</code> or <code>- [X] text</code> || A task done
+|}
+
+* A marker needs a space and some text after it. A <code>-</code> or <code>1.</code> alone on a line is a paragraph. A task's box needs a space and some text after it too, or the brackets are the item's text.
+* The client shows a numbered item's own number and does not renumber items. A task's box may follow a number as well as a bullet. Servers SHOULD indent with spaces, not tabs.
+* An item's text starts one space after its marker: two columns in from the marker for <code>-</code>, three for <code>1.</code>, four for <code>10.</code>. Further spaces there are dropped, and a task's box is part of the text.
+* The client keeps the open items, outermost first. When an item or a line of text arrives indented N spaces, the client first closes every open item whose text starts beyond column N. An item then nests inside the deepest item still open, or is at the first level if none is. A line of text continues the deepest item still open, on a new line. If none is open, it is a paragraph.
+* A heading, a rule, a table, a code block and a line of a collapsible section close every open item, however far they are indented. So does a line at another level of block quote: a list inside a quote and a list outside it are never one list. A blank line closes nothing.
+* An item holds text with inline markup. A quote, heading, code block or further list marker is not read at the start of an item's text.
+* A server can tick or clear a task's box after it has sent the task, and a task whose text holds a link can be activated by its box. See [[#Changing a Task|Changing a Task]].
+
+<pre>
+- Weapons
+  - a rusty sword
+    (wielded)
+  - a bow
+- Armor
+</pre>
+
+"Weapons" and "Armor" at the first level. "a rusty sword" and "a bow" at the second, with "(wielded)" continuing the sword's item.
+
+=== Block Quotes ===
+
+A <code>&gt;</code> at the start of a line puts the line in a block quote, and each further <code>&gt;</code> adds a level. One space after each <code>&gt;</code> belongs to it, so <code>&gt;&gt; text</code> and <code>&gt; &gt; text</code> are the same. Spaces beyond that one indent what follows, as they do outside a quote. The rest of the line may be a paragraph, a heading, a rule, a list item or the continuation of one. With nothing after the markers, it is a blank line in the quote. Code blocks, tables and collapsible sections are not read inside a quote.
+
+<pre>
+> Gandalf tells you:
+> > Fly, you fools!
+</pre>
+
+=== Rules ===
+
+A rule is three or more <code>-</code>, three or more <code>*</code> or three or more <code>_</code> on a line, all the same character, with nothing else but spaces between or after them. The client draws a line across the text. The rows of dashes many games already send become rules.
+
+<pre>
+---
+* * *
+--------------------------------
+</pre>
+
+Two characters are not enough, and <code>--</code> is a paragraph.
+
+=== Tables ===
+
+<pre>
+| Item         | Qty | Price |
+|:-------------|:---:|------:|
+| rusty sword  |  1  |    12 |
+| healing herb |  3  |     4 |
+</pre>
+
+* Every row starts with <code>|</code>. A <code>|</code> at the end of a row is optional. Cells are separated by <code>|</code>, and spaces around a cell's text are dropped.
+* The first row is the header. The second is the delimiter row, whose cells hold only hyphens, with an optional colon at either end. It MUST have as many cells as the header.
+* A row that is not part of a table is tried as a header. If the next line is a delimiter row with as many cells, a table starts there. If the next line is anything else, the row is a paragraph, and a next line that starts with <code><nowiki>|</nowiki></code> is tried as a header in its turn.
+* A colon sets a column's alignment: <code>:---</code> left, <code>:---:</code> centered, <code>---:</code> right. With no colon the client chooses.
+* Rows follow until a line that does not start with <code><nowiki>|</nowiki></code>, which ends the table. A blank line ends it too, and so does a prompt. A row still waiting for its delimiter row when a prompt arrives or its message ends is a paragraph.
+* A row with fewer cells than the header gets empty cells at its end. Cells beyond the header's count are dropped.
+* A cell holds text with inline markup. To put a <code>|</code> in a cell, write <code>\|</code>, also inside a code span.
+* The delimiter row is not shown as a row. The client sizes the columns.
+* A header row with no text in any cell gives the table no header. A client SHOULD NOT draw that row. The delimiter row still sets each column's alignment. A cell that holds only escape sequences, such as a color change, is empty.
+* The first cell of a row is the first one sent. A client that lays a table out from right to left puts the first column on the right.
+* A table is not recognized inside a block quote. It ends any list above it.
+
+A client cannot know a table's column widths until its last row arrives. A client MAY hold a table's rows back until the table ends, and SHOULD then show them when a prompt arrives or a short time passes with no further row.
+
+==== Table Hints ====
+
+A server MAY say how it would like the tables of a message drawn, with parameters on the sequence that turns Markdown on:
+
+ ESC ] 67 ; 1 ; grid=cols : stripes=rows ST
+
+{| class="wikitable"
+! Parameter !! Values !! Meaning
+|-
+| <code>grid</code> || <code>none</code>, <code>rows</code>, <code>cols</code>, <code>all</code> || Lines between rows, between columns, between both, or no lines.
+|-
+| <code>stripes</code> || <code>none</code>, <code>rows</code> || With <code>rows</code>, every second row below the header is shaded.
+|-
+| <code>rowheaders</code> || <code>1</code> || The first cell of each row below the header names that row, as a header cell names its column.
+|}
+
+* The parameters apply to every table in the message. To draw two tables differently, send them in two messages.
+* <code>grid</code> and <code>stripes</code> are hints. A client MAY follow them, MAY ignore them, and MAY let the player overrule them. With a parameter left out, or with a value the client does not know, the client draws the table as it chooses.
+* The client chooses the colors of the lines and the shading. A server sets the color of text with SGR, as anywhere else.
+* <code>rowheaders</code> says what the first column is. A client SHOULD pass that on to assistive technology, as [[#Accessibility|Accessibility]] describes, and MAY draw the column as it draws the header row.
+* The parameters change nothing in the content text, and nothing a trigger or a log gets.
+* The parameters have no meaning on the other sequences, and no capability variable is needed.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Example: a score sheet'''
+
+<pre>
+ESC ] 67 ; 1 ; rowheaders=1 : stripes=rows ST
+| | |
+|:--|--:|
+| Strength | 18 |
+| Dexterity | 14 |
+| Wisdom | 9 |
+ESC ] 67 ; 0 ST
+</pre>
+
+A client shows three rows with no header above them, the second one shaded, and the names drawn like a header. A screen reader says "Strength, 18". A client that knows none of the parameters shows the same three rows in its usual way.
+</div>
+
+=== Links ===
+
+{| class="wikitable"
+! Sent !! Shown
+|-
+| <code><nowiki>[the quay](send:north)</nowiki></code> || "the quay" as a link
+|-
+| <code><nowiki>[the quay](send:north "Walk north")</nowiki></code> || The same, with a tooltip
+|-
+| <code><nowiki>[look](<send:look at tam>)</nowiki></code> || A destination that holds spaces
+|-
+| <code><nowiki><https://example.com></nowiki></code> || The address as a link to itself
+|-
+| <code><nowiki>https://example.com/map</nowiki></code> || The same, with no brackets
+|-
+| <code><nowiki>[the iron door](local: "It needs a silver key")</nowiki></code> || A note: text with a tooltip and nothing to activate
+|}
+
+* A destination ends at the first space, and its parentheses must balance. Written between <code>&lt;</code> and <code>&gt;</code>, it runs to the <code>&gt;</code> and may hold spaces. A title is written after the destination, in double or single quotes. A title in parentheses is not read, and the link is shown as typed.
+* A client treats a destination exactly as it treats the URI of an OSC 8 hyperlink under the [[Special:MyLanguage/Standards:OSC_8_Hyperlinks|OSC 8 hyperlink standard]]. The schemes, the <code>config</code> and <code>preset</code> parameters, the capability variables and the security rules are that standard's. A destination with no scheme, or with the <code>preset:</code> scheme, is not a link there and is not one here.
+* A server MUST NOT send a scheme or a configuration member in a Markdown link unless the client reports its variable as <code>"1"</code>, exactly as for an OSC 8 link.
+
+{| class="wikitable"
+! In a Markdown link !! The client reports
+|-
+| <code>send:</code>, <code>prompt:</code>, <code>gmcp:</code>, <code>local:</code> || <code>OSC_HYPERLINKS_SEND</code>, <code>OSC_HYPERLINKS_PROMPT</code>, <code>OSC_HYPERLINKS_GMCP</code>, <code>OSC_HYPERLINKS_LOCAL</code>
+|-
+| Web, mail and <code>telnet:</code> addresses || <code>OSC_HYPERLINKS</code>
+|-
+| A title || <code>OSC_HYPERLINKS_TOOLTIP</code>
+|-
+| <code>?config=</code> and <code>?preset=</code> || The variable of each member, and <code>OSC_HYPERLINKS_PRESETS</code>
+|}
+
+* A link whose scheme the client does not support is shown as its text, with no action. A Markdown line has no MXP to fall back on, so for such a client a server sends the text with no link, or sends that message with Markdown off.
+* A title is the link's tooltip. The client shows it as plain text, and only if it reports <code>OSC_HYPERLINKS_TOOLTIP</code>. A tooltip in the link's configuration takes its place.
+* The client takes a destination as written, once backslash escapes are removed. Percent-decoding belongs to the OSC 8 standard's rules for each scheme, and a <code>?</code> inside a command is sent as <code>%3F</code>, as that standard requires.
+* A destination that carries <code>config</code> MUST be percent-encoded in full, with <code>(</code> and <code>)</code> sent as <code>%28</code> and <code>%29</code>. Unencoded JSON holds spaces, quotes and parentheses that end a Markdown destination early. A link with a long configuration is easier to send as an OSC 8 link, which may appear on a Markdown line.
+* A destination counts toward the length of its line. A client that accepts lines of 8192 characters has room for a URI of 4096, the length the OSC 8 standard asks a client to accept.
+* An OSC 8 link shows as its surrounding text unless its style says otherwise. A Markdown link with no style in its configuration is shown as a link, in the client's own way, as Markdown renderers do.
+* Where the OSC 8 standard hides a link by replacing its text with spaces, so that a line keeps its place, a client that draws proportional text MAY close the gap.
+* The text of a link may hold emphasis and code spans. It cannot hold another link.
+* Between <code>&lt;</code> and <code>&gt;</code>, only an address starting <code>http://</code>, <code>https://</code> or <code>mailto:</code> is a link. With no brackets, only <code>http://</code> and <code>https://</code> are. A bare address runs to the next space or <code>&lt;</code>. Characters are then taken off its end, one at a time, for as long as the last one is <code>.</code>, <code>,</code>, <code>:</code>, <code>;</code>, <code>!</code>, <code>?</code>, <code>*</code>, <code>_</code> or <code>~</code>, or is a <code>)</code> while the address holds more <code>)</code> than <code>(</code>.
+* A link that is not closed on its line is shown as typed. So is a reference-style link such as <code><nowiki>[text][1]</nowiki></code>.
+
+=== Images ===
+
+A client does not load images. <code><nowiki>![a map of the quay](https://example.com/quay.png)</nowiki></code> is shown as the text "a map of the quay", as a link to the address.
+
+=== Escapes ===
+
+A backslash before a punctuation character shows that character as typed: <code>\*</code> is a star and <code>\#</code> a hash. A backslash before anything else, or at the end of a line, is shown as a backslash. Escapes are not read inside code spans or code blocks.
+
+=== What Is Not Markdown Here ===
+
+These parts of CommonMark and GitHub Flavored Markdown are left out. A client shows each as typed.
+
+* Raw HTML, apart from the three lines of a [[#Collapsible Sections|collapsible section]]. <code>&lt;b&gt;</code> is shown as the four characters.
+* Entities. <code>&amp;amp;</code> is shown as the five characters.
+* Setext headings, which underline a line of text with <code>===</code> or <code>---</code>.
+* Code blocks made by indenting four spaces.
+* Reference-style links and link definitions.
+* Footnotes, math and alerts.
+* Links made from a bare <code>www.</code> address or a bare mail address.
+
+=== Differences from a Stock Parser ===
+
+A server that also shows its Markdown on a web page, or a client built on a stock parser, needs to know where this dialect differs from CommonMark and GitHub Flavored Markdown with line breaks turned on. Each row names the test vectors that show it.
+
+{| class="wikitable"
+! Text !! This standard !! A stock parser !! To render the same in both !! Vector
+<!-- DIFFERENCES-ROWS -->
+|-
+| A line indented four spaces || A paragraph || A code block || Use a fenced code block for code, and do not indent paragraphs || <code>lines-four-spaces-not-code</code>
+|-
+| A line of text, then <code>---</code> || A paragraph and a rule || A level 2 heading || Put a blank line before a rule, and write headings with <code>#</code> || <code>heading-text-then-dashes</code>
+|-
+| A line of text, then <code>===</code> || Two paragraphs || A level 1 heading || Write headings with <code>#</code> || <code>heading-text-then-equals</code>
+|-
+| <code>~text~</code> || Shown as typed || Struck through || Use two tildes || <code>emphasis-single-tilde</code>
+|-
+| Emphasis, a code span or a link opened on one line and closed on the next || Shown as typed on both lines || Styled across the line break || Close every marker on the line that opens it || <code>emphasis-not-across-lines</code>
+|-
+| A fenced code block or a table inside a block quote || Paragraphs in the quote || A code block or table in the quote || Send code blocks and tables outside quotes || <code>code-fence-in-quote</code>, <code>table-in-quote</code>
+|-
+| A fenced code block, heading, rule or table indented under a list item || The block, after the list || The block, inside the item || The block shows either way. Do not rely on the nesting, and put a blank line after it || <code>code-fence-after-list</code>, <code>list-heading-ends-list</code>
+|-
+| Numbered items whose numbers do not count up by one || Each number as sent || Counted up from the first number || Number items in order || <code>list-numbers-as-sent</code>
+|-
+| A numbered item not numbered 1, straight after a paragraph || A list item || Part of the paragraph || Put a blank line before a list || <code>list-ordered-after-paragraph</code>
+|-
+| A line of text straight after a list item or quoted line, indented less than the item's text or not marked as quoted || A paragraph, or the continuation of an outer item it is indented to || Part of the item or quote above it || Put a blank line after a list or quote, and indent a continuation to its item's text || <code>list-ends-at-unindented-line</code>, <code>list-continuation-closes-nested</code>, <code>list-ends-at-quote</code>, <code>quote-ends-at-unmarked-line</code>
+|-
+| A list marker alone on a line || A paragraph || An empty list item || Do not send empty items || <code>list-marker-alone</code>
+|-
+| A heading, quote, list or code block marker straight after a list marker || The item's text, as typed || A heading, quote, list or code block inside the item || Keep items to text || <code>list-heading-in-item</code>, <code>list-marker-in-item</code>
+|-
+| A line of text straight after a table's last row || A paragraph after the table || One more row of the table || Put a blank line after a table || <code>table-ends-at-other-line</code>
+|-
+| Table rows with no <code><nowiki>|</nowiki></code> at the start || Paragraphs || A table || Start every row with <code><nowiki>|</nowiki></code> || <code>table-no-leading-pipe</code>
+|-
+| A link title in parentheses, <code><nowiki>[a](send:a (Tip))</nowiki></code> || Shown as typed || A link with a title || Put titles in quotes || <code>link-parenthesized-title</code>
+|-
+| A link definition, <code><nowiki>[1]: https://example.com</nowiki></code> || A paragraph, with the address a link || Hidden, and used by reference-style links || Write every link inline || <code>link-reference-definition</code>
+|-
+| An image, <code><nowiki>![alt](address)</nowiki></code> || The alt text as a link to the address || The picture || Write alt text that stands in for the picture || <code>link-image</code>
+|-
+| A bare <code>www.</code> address or a bare mail address || Shown as typed || A link || Write the address with <code>https://</code>, or as an inline link || <code>link-www-not-linked</code>
+|-
+| <code><nowiki><tam@example.com></nowiki></code> || Shown as typed || A mail link || Write <code><nowiki><mailto:tam@example.com></nowiki></code> || <code>link-email-brackets-not-linked</code>
+|-
+| <code><nowiki><send:look></nowiki></code>, or any scheme but http, https and mailto between angle brackets || Shown as typed || A link || Write <code><nowiki>[look](send:look)</nowiki></code> || <code>link-other-scheme-brackets</code>
+|-
+| Raw HTML, such as <code><nowiki><b></nowiki></code>, or an MXP tag || Shown as typed || Passed through as HTML || Use Markdown, and escape a literal <code>&lt;</code> as <code>\&lt;</code> || <code>literal-html-tag</code>, <code>literal-mxp-tag</code>
+|-
+| An entity, such as <code>&amp;amp;</code> || Shown as typed || Decoded to its character || Send the character itself, and escape a literal <code>&amp;</code> before a name as <code>\&amp;</code> || <code>literal-entity</code>
+|-
+| A backslash at the end of a line || Shown as a backslash || A line break, with the backslash removed || Do not end a line with a backslash || <code>literal-trailing-backslash</code>
+|}
+
+== Color and Other Escape Sequences ==
+
+* ANSI SGR sequences work on a Markdown line exactly as on any other line. A color or style a sequence turns on stays on across lines, and past the end of the message, until a sequence turns it off. This is how a game sets color, underline, overline, reverse and blink.
+* A client takes escape sequences out of a line before it reads the line as Markdown. A sequence never splits a Markdown marker or hides one. With a color sequence between the two opening stars, <code><nowiki>*</nowiki>ESC[31m<nowiki>*red**</nowiki></code> is still bold, and red.
+* Markdown bold makes text bold and nothing else. It MUST NOT brighten a color.
+* SGR sequences also work inside code spans and code blocks, where Markdown is not read. A map in a code block keeps its colors.
+* OSC 8 hyperlinks MAY appear on a Markdown line. An OSC 8 link left open carries across lines and past the end of a message, as color does, until its own sequence ends it.
+* A server MUST NOT put a Markdown link inside an OSC 8 link, or an OSC 8 link inside a Markdown link. A character has one link. Where the text of a Markdown link is covered in whole or in part by an OSC 8 link, the client makes no Markdown link, and shows its markup as typed.
+* A client MUST NOT interpret MXP on a Markdown line. There, <code>&lt;</code>, <code>&gt;</code> and <code>&amp;</code> are ordinary characters, and a server MUST NOT send MXP tags. The client decides this at a line's first character, as it does for Markdown, so MXP is also not interpreted on a prompt that begins while Markdown is on.
+
+== Message Marks ==
+
+A server MAY give a message a mark. A client that draws marks shows a dot beside the message's first line and joins the dots of marked messages that follow one another with a line. A combat round might carry <code>error</code>, a channel message <code>info</code>, and a crafting job <code>busy</code> until it finishes.
+
+ ESC ] 67 ; 1 ; mark=ok ST
+
+{| class="wikitable"
+! Value !! Meaning
+|-
+| <code>neutral</code> || Nothing to report. A quiet color.
+|-
+| <code>ok</code> || Success.
+|-
+| <code>info</code> || Information.
+|-
+| <code>warn</code> || A warning.
+|-
+| <code>error</code> || Failure or danger.
+|-
+| <code>busy</code> || Work in progress. A client MAY animate it, and MUST NOT if the player's system asks for reduced motion.
+|-
+| Six hexadecimal digits, such as <code>ff8800</code> || A color the game chooses.
+|-
+| <code>none</code> || No mark. On an on sequence it is the same as leaving the parameter out. In a change it removes the mark.
+|}
+
+* A mark tells the client how to show a message. The values are a closed set, so a client can choose a color and a spoken name for each one.
+* A game could start a line with a colored emoji to the same end. A mark stays out of the text: triggers, logs and screen readers get the line without it, and the client draws it in the colors of its own theme.
+* The client chooses the color of each named value.
+* On an on sequence, a client treats a value it does not know as <code>none</code>.
+* Marked messages are joined only while they follow one another. A message with no mark, a prompt or ordinary game text between two marked messages breaks the line.
+* A client that does not draw marks ignores the parameter. No capability variable is needed.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Example: an evening at the forge'''
+
+<pre>
+ESC ] 67 ; 1 ; mark=info ST
+Tam tells you: the forge is free.
+ESC ] 67 ; 1 ; id=craft7 : mark=busy ST
+You start work on the blade.
+The steel glows white.
+ESC ] 67 ; 1 ; mark=warn ST
+Your hammer is nearly worn out.
+ESC ] 67 ; 0 ST
+A cold wind blows in from the north.
+ESC ] 67 ; 1 ; mark=ok ST
+You sweep the forge clean.
+ESC ] 67 ; 0 ST
+</pre>
+
+One client might draw it like this:
+
+ <span style="color:#36c">●</span> Tam tells you: the forge is free.
+ <span style="color:#777">○</span> You start work on the blade.
+ <span style="color:#999">│</span> The steel glows white.
+ <span style="color:#b70">●</span> Your hammer is nearly worn out.
+ A cold wind blows in from the north.
+ <span style="color:#282">●</span> You sweep the forge clean.
+
+The first three messages follow one another, so their marks are joined. The line about the wind has no mark and breaks the line, and the last mark stands alone. This client keeps the room beside the text for marked messages only, so the line about the wind starts at the edge, as plain game text and prompts do. Here <code>info</code> is blue, <code>busy</code> is a ring, <code>warn</code> is amber and <code>ok</code> is green. Those choices, and the shape of the marks, are this client's own.
+
+When the job fails, the server sends <code>ESC ] 67 ; 2 ; id=craft7 : mark=error ST</code>, and the ring beside "You start work on the blade." becomes a red dot. No text changes.
+</div>
+
+=== Changing a Mark ===
+
+A server names a message with <code>id</code>, and changes its mark later with a sequence whose first field is <code>2</code>:
+
+ ESC ] 67 ; 1 ; id=craft7 : mark=busy ST
+ You start work on the blade.
+ ESC ] 67 ; 0 ST
+   ... later ...
+ ESC ] 67 ; 2 ; id=craft7 : mark=ok ST
+
+* An <code>id</code> is 1 to 32 characters from <code>A-Z</code>, <code>a-z</code>, <code>0-9</code>, <code>_</code> and <code>-</code>. The server chooses it, and it has meaning only on this connection.
+* The change sequence carries no text. A server MAY send it whether Markdown is on or off, and it leaves that state as it was.
+* An <code>id</code> names the most recent message that used it.
+* A client MUST ignore a change for an <code>id</code> it does not know, or one whose message it no longer keeps, and a change that lacks <code>id</code>. It ignores a <code>mark</code> whose value it does not know, and keeps the sequence's other parameters.
+* A change sets a mark or a [[#Changing a Task|task's box]]. This standard has no way to replace a message's text.
+* A client that draws marks MUST apply changes. A server can then rely on a <code>busy</code> mark being resolved wherever it is shown.
+* A client SHOULD keep at least the 64 most recent ids.
+
+== Changing a Task ==
+
+A server can tick or clear a task's box after it has sent the task. It names the message with <code>id</code>, as it does to [[#Changing a Mark|change a mark]], and names the task by its place in that message:
+
+ ESC ] 67 ; 1 ; id=chores ST
+ - [ ] Feed the cat
+ - [ ] Water the plants
+ ESC ] 67 ; 0 ST
+   ... later ...
+ ESC ] 67 ; 2 ; id=chores : check=1 ST
+
+{| class="wikitable"
+! Parameter !! What it does
+|-
+| <code>check=N</code> || The Nth task of the message becomes a task done.
+|-
+| <code>uncheck=N</code> || The Nth task of the message becomes a task not yet done.
+|}
+
+* A client counts the tasks of a message from 1, in the order the server sent them. Every task counts: a nested task, a numbered one, and one inside a block quote or a collapsible section, folded or not. A line the dialect does not read as a task does not count, such as <code>- [ ]</code> with no text after it.
+* N is a whole number from 1 to 9999, written in digits only.
+* The rules for <code>id</code> and for the change sequence in [[#Changing a Mark|Changing a Mark]] apply. A server MAY send the change whether Markdown is on or off.
+* A change sequence MAY carry <code>check</code>, <code>uncheck</code> and <code>mark</code> together. If <code>check</code> and <code>uncheck</code> name the same task, the client ignores both.
+* A client MUST ignore <code>check</code> or <code>uncheck</code> when the message has no task of that number yet, or when the client no longer keeps that task's line. It keeps the sequence's other parameters.
+* Only the box changes. The task's text, its number and its place in the list stay as sent.
+* A client that reports support MUST apply these changes, in every view where it shows the task. A server can then send a change and need not send the list again.
+* A client MUST NOT change a box on its own, for example when the player clicks it. The box changes when the server says so, which tells the player that the game accepted the action.
+* The client does not run the player's triggers on the line again, and a log already written keeps the old box. A script that reads the task afterwards gets its new state.
+
+=== A Task With a Link ===
+
+A player can act on a task when its text holds a [[#Links|link]]:
+
+ - [ ] [Feed the cat](<send:feed cat>)
+
+* A client shows and activates the link as it does any other.
+* A client SHOULD let the box activate the first link in the task's text. A click on the box then does what a click on that link does, under the same [[Special:MyLanguage/Standards:OSC_8_Hyperlinks#Security|OSC 8 rules]], and the box shows that link's pointer and hint.
+* The box of a task with no link does nothing when clicked.
+* The box is not a Tab stop of its own, since a player using the keyboard reaches the link.
+* The link's command does not change with the box. A game that lets a player clear a task again gives the link a command that works both ways, such as <code>chores toggle 1</code>.
+* A server MUST NOT rely on the box alone. In a client that does not treat the box as the link, the player activates the link's text.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Example: chores at the inn'''
+
+<pre>
+ESC ] 67 ; 1 ; id=chores ST
+## Chores
+- [ ] [Feed the cat](<send:feed cat>)
+- [ ] [Water the plants](<send:water plants>)
+- [x] Sweep the hearth
+ESC ] 67 ; 0 ST
+</pre>
+
+The player clicks the box beside "Feed the cat", and the client sends <code>feed cat</code>. The server answers "The cat purrs." and sends <code>ESC ] 67 ; 2 ; id=chores : check=1 ST</code>. The first box is ticked where it stands, and no line is sent twice.
+
+If the cat has run off, the server says so and sends no change. The box stays empty.
+
+When the player waters the plants, every task is done, and the server marks the whole message in the same sequence: <code>ESC ] 67 ; 2 ; id=chores : check=2 : mark=ok ST</code>.
+</div>
+
+== Collapsible Sections ==
+
+A section is a run of lines a player can fold away under one line of summary. The syntax is the <code>&lt;details&gt;</code> element as GitHub renders it, written as whole lines.
+
+<pre>
+&lt;details&gt;
+&lt;summary&gt;**3 new** messages on the board&lt;/summary&gt;
+
+- Tam: selling a bow
+- Mira: looking for a healer
+- Jord: the bridge is out
+&lt;/details&gt;
+</pre>
+
+* A line that is exactly <code>&lt;details&gt;</code> opens a section that starts folded. A line that is exactly <code>&lt;details open&gt;</code> opens one that starts unfolded. A line that is exactly <code>&lt;/details&gt;</code> closes the innermost open section. Leading and trailing spaces are allowed, and nothing else.
+* The line straight after the opening line gives the summary, if it has the form <code>&lt;summary&gt;</code>, text, <code>&lt;/summary&gt;</code>. The text holds inline markup. With no such line the summary is empty, and the client shows a label of its own.
+* A section holds any Markdown lines, and other sections. The end of a message closes every section still open.
+* None of the four lines is recognized inside a block quote. A <code>&lt;summary&gt;</code> line anywhere else, a <code>&lt;/details&gt;</code> with no section open, or one of these with other text on its line is a paragraph, shown as typed.
+* Folding changes only what the player sees. A client MUST treat every line of a folded section as it treats any other line it receives: its scripts and triggers get the line, its log keeps it, and it stays in the scrollback.
+* How a section starts is the server's suggestion. A client SHOULD follow it, and MAY let the player choose to start every section unfolded, or every section folded. A server MUST NOT rely on a section's lines being hidden from the player.
+* A client MAY also fold text the server did not mark as a section, such as a long run of lines the player has asked it to shorten. A section inside that text keeps its own state.
+* A client that cannot fold shows the summary as a line of its own, with the section's lines under it.
+* The same text folds on GitHub and in stock parsers that pass HTML through, if a blank line follows the summary line, as in the example.
+
+== Accessibility ==
+
+* A client knows which lines are headings, list items and table rows. It SHOULD pass that on to assistive technology where the platform allows, so that a screen reader can say "heading level 2" and move between headings.
+* A client reads out content text, never Markdown's markers. A player hears "Bob waves", with no stars.
+* Links are found, activated and announced as the [[Special:MyLanguage/Standards:OSC_8_Hyperlinks#Accessibility|Accessibility section of the OSC 8 standard]] describes, whichever way they were written.
+* A client SHOULD read a table one row at a time, each cell after the text of its column's header: "Item: rusty sword, Qty: 1, Price: 12". A cell whose column has no header text is read alone. It SHOULD NOT read the delimiter row, a header row with no text, or the lines and shading it draws.
+* With <code>rowheaders=1</code>, a client SHOULD read the first cell of a row first and alone, as the name of the row: "rusty sword, Qty: 1, Price: 12". Where the platform has a table to navigate, it SHOULD present that cell as the header of its row.
+* A summary is a Tab stop, announced as a button with its state, collapsed or expanded. Enter or Space on it folds or unfolds the section. Links inside a folded section are not Tab stops until it is unfolded.
+* For a folded section, a client reads the summary and says that the section is collapsed. It reads the section's lines when the player unfolds it. A client MAY offer any player the choice to start every section unfolded, which saves a screen reader user from unfolding each one to hear it.
+* A mark has a name. A client that draws marks SHOULD make the name available to a screen reader, and MUST NOT rely on the dot's color alone. A server MUST NOT use a mark as the only sign of something the player needs to know. The text MUST say it too.
+* A client says whether a task is done along with its text, such as "not checked, Feed the cat". It MUST NOT leave that to the shape of the box alone.
+* When a change ticks or clears a task, a client SHOULD announce the task and its new state to a screen reader, such as "checked, Feed the cat". A player who cannot see the box has no other way to learn that it changed.
+* Servers SHOULD keep tables narrow. A table of many columns is slow to hear and hard to fit on a phone.
+
+== Security ==
+
+Markdown comes from the game server, and often carries text that another player wrote. Clients MUST treat it as untrusted input.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Servers: strip ESC from player text'''
+
+Strip the ESC character (<code>0x1B</code>) from anything a player typed before showing it to another player, as the OSC 8 standard already asks. Otherwise one player can turn Markdown on in another player's client, end a message, change a mark or tick a task.
+</div>
+
+'''Clients:'''
+
+* '''Treat every destination as an OSC 8 URI.''' The [[Special:MyLanguage/Standards:OSC_8_Hyperlinks#Security|security rules of the OSC 8 standard]] apply in full. A Markdown link can do nothing an OSC 8 link cannot.
+* '''Show the target, and show it honestly.''' With no title and no tooltip, show the command or address a link carries, by that standard's rules for text that says where a link goes.
+* '''A task's box is its link.''' Activating a box does what activating the task's first link does, after the same checks. A change sequence only redraws a box and sends nothing to the game.
+* '''Load nothing.''' Do not fetch an image or anything else from an address in the text.
+* '''Show a title as plain text.''' A title is server text, as a tooltip is.
+* '''Set limits''' on the length of a line and of a sequence, the size of a table, the depth of nesting and the number of rows held back. Show text beyond a limit as paragraphs.
+* '''Give folded lines to scripts and logs.''' A section that stays hidden from them hides text from the player's own tools. See [[#Collapsible Sections|Collapsible Sections]].
+* '''Report capability changes''' at once.
+
+'''Servers:'''
+
+* '''Make links in player text harmless.''' While Markdown is on, text a player wrote is read as Markdown, and a link written by one player and activated by another sends a command. Before sending such text, a server MUST escape <code>[</code> and <code>&lt;</code> with a backslash, or take the links out.
+* '''Escape lines that change what follows.''' In the same text, a server MUST escape a line that would open a code block or open or close a collapsible section, so that a player cannot turn what follows into code or fold it away.
+* '''Decide what players may style.''' Whether players may use emphasis, headings and lists in what they say is for the game to decide. A server that does not want it escapes Markdown's punctuation in player text, or sends that text with Markdown off.
+* '''Keep a fallback.''' A player can turn Markdown off mid-session, and the text must still read well without it.
+
+== Guidance for Servers ==
+
+Add Markdown in steps:
+
+# '''Detect support.''' Treat a client as supporting Markdown when it reports <code>MARKDOWN</code> as 1 or more, or advertises the <code>Client.Markdown</code> package with a version of 1 or more. Read the number, and do not compare the whole text. Watch for <code>INFO</code> and <code>Core.Supports.Remove</code>, since a player can turn Markdown off.
+# '''Keep what you have for everyone else.''' Render to ANSI or plain text as before for a client that has not reported support.
+# '''Start with single messages.''' Bracket a help file, a board post or a score sheet with the on and off sequences. Leave Markdown off for everything else until the game's ordinary text has been checked.
+# '''Keep to this dialect.''' A client shows reference-style links, raw HTML, emphasis that runs across a line break and blocks nested in a list item as typed, though a stock parser reads them as markup. Check the game's text against [[#Differences from a Stock Parser|Differences from a Stock Parser]] and the [[#Test Vectors|test vectors]]. Do the same for text that a tool or a language model wrote.
+# '''Send aligned text in a code block.''' A map, a banner or columns padded with spaces lose their alignment in a proportional font. Put them in a code block, or send them with Markdown off.
+# '''Escape ordinary text sent while Markdown is on.''' An emote that starts with <code>*</code> and a space becomes a list item. A line of dashes becomes a rule. A line that starts with <code>#</code> and a space becomes a heading, and one that starts with <code>&gt;</code> a quote. Put a backslash before the character, as in <code>\* Bob waves</code>.
+# '''Use tables for tables.''' Send a row for each line and let the client fit the columns. Do not pad cells to line them up. For a sheet of names and values, send a header row of empty cells and <code>rowheaders=1</code>.
+# '''Send color as you do now.''' ANSI codes work on a Markdown line. Underline, reverse and blink come from them too.
+# '''Add marks and sections where they help.''' A client that draws no marks shows the message without one, and a client that cannot fold shows a section's lines under its summary. Do not count on a section staying folded: a client may start it unfolded, and the player can unfold it.
+# '''Let players tick tasks.''' Give the list's message an <code>id</code> and put a command link in each task. Send a [[#Changing a Task|change]] when a task's state changes. Send the list again only when the tasks themselves change.
+
+* To convert a game's own markup, map bold and italic to Markdown, map every other effect and all color to SGR, and map command links to <code><nowiki>[label](<send:command> "hint")</nowiki></code> for a client that reports <code>OSC_HYPERLINKS_SEND</code>.
+* Do not wrap paragraphs to a column. The client wraps them to its window.
+* Print a sign-in address as the address itself, and do not hide it behind a label. [[Special:MyLanguage/Standards:GMCP_Authentication|Char.Login]] asks a server to print the URL as the fallback for every client, and a bare <code>https://</code> address is a link on a Markdown line as it stands.
+
+=== Advertise Support for Markdown ===
+
+Consider advertising your game's support to MUD lists via the Mud Server Status Protocol, [[Special:MyLanguage/Manual:Supported_Protocols#MSSP|MSSP]], by providing an MSSP variable of "MARKDOWN" whose value is the highest version the game writes, "1" for this memo.
+
+== Guidance for Clients ==
+
+Implement in levels, and report support once the first two are finished:
+
+# '''Sequences and inline styles.''' Parse the three sequences. Read Markdown lines for emphasis, code spans, links and escapes, and take the markers out of the text that scripts and logs get. Follow the [[#Security|security rules]].
+# '''Blocks, in whatever the client can draw.''' Headings, lists, quotes, rules, code blocks, tables and sections. A client with a fixed grid of characters can show all of them: a heading in bold, an item behind a bullet and its indent, a quote behind a bar, a table with its cells padded to the widest in each column, and a section's lines under its summary.
+# '''A rich view.''' Proportional type for paragraphs, larger type for headings, fixed-width type for code and for text sent with Markdown off, tables whose columns fit the window, and sections that fold.
+# '''Marks.''' Draw the dot and the line, and apply changes to them.
+# '''Screen readers and the keyboard.''' Follow [[#Accessibility|Accessibility]], and let the player fold a section and follow a link without a mouse.
+
+* Text sent with Markdown off keeps its fixed-width font in every view. Games rely on its alignment.
+* Decide what a line is before running the player's triggers on it, and give triggers the content text. A trigger written for <code>Bob waves</code> then still matches when the game sends <code><nowiki>**Bob** waves</nowiki></code>.
+* Keep the kind, levels and cell boundaries of each line beside its text. A view can then be redrawn, resized or switched without reading the Markdown again.
+* Number each task within its message as its line is read, and keep the number beside the line. A [[#Changing a Task|change]] can then find the task after the list has wrapped or scrolled. Apply changes from the first level on, because a server relies on them wherever a client reports support.
+* [[#Table Hints|Table hints]] can come last. A table is complete without them, and a client with a fixed grid of characters MAY ignore <code>grid</code> and <code>stripes</code>.
+* Run the [[#Test Vectors|test vectors]].
+
+=== Notes for Web Client Developers ===
+
+A stock parser such as [https://marked.js.org/ marked] or [https://github.com/markdown-it/markdown-it markdown-it] reads a whole document, and this dialect is read a line at a time. A client can still build on one:
+
+* Turn on GitHub Flavored Markdown and the <code>breaks</code> option.
+* Turn off indented code blocks, setext headings, reference links, raw HTML, entities, and autolinks other than <code>http</code>, <code>https</code> and <code>mailto</code>.
+* Handle the sequences, messages, marks and the three section lines before the parser sees the text.
+* Take SGR and OSC 8 sequences out first, and put their styles back on the characters that remain.
+* Check every row of [[#Differences from a Stock Parser|Differences from a Stock Parser]] against the test vectors.
+
+== Test Vectors ==
+
+The file <code>markdown-test-vectors.json</code> accompanies this standard. Each vector holds the bytes a server sends and what a client must make of them: each line's kind (paragraph, heading, list item and so on), its levels, its content text, the styled ranges and links in that text, the cells of a table row, and each message's mark and table hints. The vectors say nothing about appearance. The file <code>VECTORS.md</code> describes the format. The vectors are for version 1.
+
+A vector marked <code>same</code> gives the result a stock parser gives. One marked <code>differs</code> shows a row of [[#Differences from a Stock Parser|Differences from a Stock Parser]]. Where this memo and a vector disagree, please report it as an error in the standard.
+
+== Quick Reference ==
+
+The sequences, the capability signals and every construct of the dialect:
+
+ ESC ] 67 ; 1 ST                          Markdown on
+ ESC ] 67 ; 1 ; id=NAME : mark=VALUE ST   Markdown on, for a named and marked message
+ ESC ] 67 ; 1 ; grid=VALUE : stripes=VALUE : rowheaders=1 ST
+                                          Markdown on, with hints for its tables
+ ESC ] 67 ; 0 ST                          Markdown off
+ ESC ] 67 ; 2 ; id=NAME : mark=VALUE ST   Change the mark of the message NAME
+ ESC ] 67 ; 2 ; id=NAME : check=N ST      Tick the Nth task of the message NAME
+ ESC ] 67 ; 2 ; id=NAME : uncheck=N ST    Clear the Nth task of the message NAME
+ 
+ NEW-ENVIRON USERVAR   MARKDOWN = the version (1), or 0 for none
+ GMCP                  Core.Supports.Set ["Client.Markdown 1"]
+ MSSP                  MARKDOWN = 1
+ 
+ mark                  none neutral ok info warn error busy, or six hex digits
+ grid                  none rows cols all
+ stripes               none rows
+ rowheaders            1
+
+<pre>
+# Heading                     ###### Level 6 heading
+*italic*  **bold**  ~~struck~~  `code`
+- item                        1. numbered item
+  - nested item               - [x] task done
+> quoted                      > > quoted twice
+---
+| Left | Center | Right |
+|:-----|:------:|------:|
+| cell | cell   | cell  |
+[text](send:command "tooltip")    <https://example.com>
+```
+code block, shown as sent
+```
+&lt;details&gt;
+&lt;summary&gt;Summary&lt;/summary&gt;
+Lines the player can fold away.
+&lt;/details&gt;
+</pre>
+
+== Left Out on Purpose ==
+
+These were considered, and left out to keep the standard small:
+
+* '''Images:''' A client would fetch an address the game chose, and whoever runs that address would learn when a player read the text and from which network address. A later version could add images behind a variable of their own, with fetch rules like those of the [[Special:MyLanguage/Standards:MUD_Client_Media_Protocol#Security|MUD Client Media Protocol]].
+* '''Sound and video:''' The [[Special:MyLanguage/Standards:MUD_Client_Media_Protocol|MUD Client Media Protocol]] already plays them.
+* '''Raw HTML:''' Each client would have to carry a browser's renderer and its risks. The three section lines are the one exception, and they are matched as whole lines.
+* '''Replacing a message's text:''' A script, a log or a screen reader has already had the old text. Only a mark and a task's box can change. A mark is not text, and a box has two states the dialect already names.
+* '''What the text means in the game:''' A room, an exit or a combat round is not named here. Games send that data over GMCP. The parameters of the on sequence leave room for a type later.
+* '''Coloring code by language:''' A client MAY do it from the language of a code block. The standard does not ask for it.
+* '''Font sizes, fonts and spacing:''' They belong to the client and the player.
+* '''More ways to shape a table:''' An outer border, shaded columns, a footer row, cells that span columns or rows, captions and column widths. A later version can add a parameter for any of them, and a client that does not know it will ignore it.
+
+== Open Questions ==
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+These are open for discussion in the MUDstandards channel of the MUD Discord server:
+
+# '''The name.''' "Markdown Text for MUDs" is a working title. The dialect is a subset of Markdown, and a name of its own might keep server authors from expecting all of it. Should the dialect have a short name? Should the names on the wire, <code>MARKDOWN</code> and <code>Client.Markdown</code>, follow it? Those can change only until a client ships.
+# '''The number.''' None of about 40 terminals and MUD clients surveyed in November 2026 uses OSC 67. OSC numbers have no registry, so the survey cannot be complete. Does anyone know of a use?
+# '''Marks on single lines.''' A mark belongs to a message. Should one line inside a message be able to carry its own?
+# '''Message types.''' Should the on sequence carry a type, or a list of tags, such as <code>type=combat</code>, that a client can style, filter or fold by, and that a player's scripts can read? The names would be the game's own. [https://github.com/MUDdown/MUDdown MUDdown] gives each of its blocks one. The mark would stay as it is.
+# '''Prompts.''' A prompt is never Markdown. Does any game need a styled prompt badly enough to change that?
+# '''Tables held back.''' A client may hold a table's rows until the table ends. Should the standard say how long?
+# '''Table hints.''' <code>grid</code>, <code>stripes</code> and <code>rowheaders</code> were added on 29 November 2026. Are these the right three? Should a hint belong to a message, as now, or to one table?
+# '''Task changes.''' <code>check</code> and <code>uncheck</code> were added on 1 December 2026. A task is named by counting. Should a task be able to carry a name of its own? Should one sequence be able to change several tasks?
+</div>
+
+== Versions ==
+
+* '''Draft, November 2026:''' First draft. By Mike Conley (mike.conley[at]stickmud.com).
+* '''Draft, 29 November 2026:''' Added [[#Table Hints|table hints]], tables with no header, and the order of a table's columns in a right-to-left layout.
+* '''Draft, 29 November 2026, later:''' The capability signals carry a version number, 1. The At a Glance box and the server guidance say the dialect is a subset. How a section starts is the server's suggestion, which a client may let the player overrule. A mark is for display, with an example of marks as a client might draw them.
+* '''Draft, 1 December 2026:''' Added [[#Changing a Task|task changes]]. A server can tick or clear a task's box after sending it, and a box can activate the link in its task's text.
+
+== Authors ==
+
+* Mike Conley (Tamarindo, Co-Administrator at StickMUD and Mudlet contributor) mike.conley[at]stickmud.com
+
+== Clients ==
+
+* Known clients implementing this standard:
+** None yet. Mudlet's implementation is in progress.
+
+== References ==
+
+* [https://spec.commonmark.org/ CommonMark Spec] - the Markdown this dialect is drawn from
+* [https://github.github.com/gfm/ GitHub Flavored Markdown Spec] - tables, strikethrough, task lists and autolinks
+* [[Special:MyLanguage/Standards:OSC_8_Hyperlinks|OSC 8 Hyperlinks: MUD Client Extensions]] - link schemes, configuration and security rules
+* [https://datatracker.ietf.org/doc/html/rfc1572 RFC 1572] - Telnet Environment Option
+* [https://datatracker.ietf.org/doc/html/rfc2119 RFC 2119] - Key words for use in RFCs to Indicate Requirement Levels
+* [https://nexus.ironrealms.com/GMCP GMCP] - Iron Realms Nexus documentation, for <code>Core.Supports</code>
+* [[Special:MyLanguage/Standards:MUD_Client_Media_Protocol|MUD Client Media Protocol (MCMP)]] - sound, music and video, and its fetch rules
+* [[Special:MyLanguage/Standards:GMCP_Authentication|GMCP Extension for MUD Client Authentication]] - Char.Login, for the module version in <code>Core.Supports</code>
+* [[Special:MyLanguage/Manual:Supported_Protocols#MSSP|MSSP]] - Mud Server Status Protocol
+* [https://developer.mozilla.org/en-US/docs/Web/HTML/Element/details The details element] - MDN, for the element the section lines are taken from
