@@ -20,7 +20,9 @@ export type {
   BlockStyles,
 } from "./terminal-renderer.js";
 export { buildTerminalMessage, terminalFallback } from "./terminal-message.js";
-export { renderTextRuns, paletteHex } from "./text-runs.js";
+export { renderTextRuns, paletteHex, styleAttributes } from "./text-runs.js";
+export { MarkdownDrawer, stepsToHtml, renderMarkdownMessage, validMark } from "./markdown-html.js";
+export type { DrawStep, LinkPolicy, DrawerOptions } from "./markdown-html.js";
 export { parseGameAddress } from "./game-address.js";
 export type { GameAddress, GameAddressProblem } from "./game-address.js";
 export { TelnetSession, TELNET_SUBPROTOCOLS } from "./telnet-session.js";

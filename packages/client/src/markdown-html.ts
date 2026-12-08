@@ -1,0 +1,336 @@
+import { MARK_NAMES } from "@muddown/shared";
+import type { ColumnAlign, MarkdownCell, MarkdownLine, MarkdownLink, MarkdownSpan, MessageMark, StyleRange, TableHints } from "@muddown/shared";
+import { LineReader } from "@muddown/parser";
+import type { ReadResult } from "@muddown/parser";
+import { escapeHtml } from "./renderer.js";
+import { styleAttributes } from "./text-runs.js";
+
+// Draws the line records of the Markdown reader as HTML. Every piece of text and every attribute
+// value a message supplies is escaped here, or checked against the values it may take.
+
+export type DrawStep =
+  | { op: "open"; tag: string; attrs?: Record<string, string> }   // open a container inside the current one
+  | { op: "close" }                                               // close the innermost open container
+  | { op: "leaf"; html: string }                                  // a complete element, added to the current container
+  | { op: "drop" };                                               // remove the leaf added last
+
+export type LinkPolicy = "muddown" | "none";
+export interface DrawerOptions { links: LinkPolicy; table?: TableHints }
+
+type OpenStep = Extract<DrawStep, { op: "open" }>;
+
+/** A container lines are drawn into. Opened again once it has been drawn, it takes its continuing form. */
+interface Frame { first: OpenStep; rest: OpenStep; drawn: boolean }
+
+const frame = (first: OpenStep, rest: OpenStep = first): Frame => ({ first, rest, drawn: false });
+
+/** An open list item and the list that holds it. */
+interface OpenItem { list: Frame; ordered: boolean; item: Frame }
+
+/** The open table: its frame, its body's frame, and the alignment its delimiter row set. */
+interface OpenTable { table: Frame; body: Frame; align: ColumnAlign[] }
+
+const GRIDS = ["none", "rows", "cols", "all"] as const;
+const STRIPES = ["none", "rows"] as const;
+const ALIGN_CLASS: Record<ColumnAlign, string> = { left: ' class="md-left"', center: ' class="md-center"', right: ' class="md-right"', none: "" };
+const SECTION_REST: OpenStep = { op: "open", tag: "div", attrs: { class: "md-section-rest" } };
+const ITEM_REST: OpenStep = { op: "open", tag: "li", attrs: { class: "md-continued" } };
+
+const GAME_LINK = /^(cmd|go|item|npc|player|help):([^]+)$/;
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** The opening tag of a link under the `muddown` policy, or null if the destination may not be made live. */
+function linkTag(link: MarkdownLink): string | null {
+  const destination = link.destination;
+  // A browser drops tabs and line ends from an address, which could make `/` and `//` one.
+  if (CONTROL.test(destination)) return null;
+  const title = link.title === undefined ? "" : ` title="${escapeHtml(link.title)}"`;
+  const game = GAME_LINK.exec(destination);
+  if (game) return `<a href="#" class="game-link" data-scheme="${game[1]}" data-target="${escapeHtml(game[2])}"${title}>`;
+  if (/^https?:\/\//i.test(destination)) return `<a href="${escapeHtml(destination)}" rel="noopener noreferrer"${title}>`;
+  // A browser reads `/\` as `//`, another site.
+  if (destination[0] === "/" && destination[1] !== "/" && destination[1] !== "\\") return `<a href="${escapeHtml(destination)}"${title}>`;
+  return null;
+}
+
+function spanHtml(text: string, span: MarkdownSpan): string {
+  let out = escapeHtml(text);
+  if (span.style) {
+    const { classes, styles } = styleAttributes(span.style);
+    if (classes.length > 0 || styles.length > 0) {
+      const cls = classes.length > 0 ? ` class="${escapeHtml(classes.join(" "))}"` : "";
+      const sty = styles.length > 0 ? ` style="${escapeHtml(styles.join(";"))}"` : "";
+      out = `<span${cls}${sty}>${out}</span>`;
+    }
+  }
+  if (span.code) out = `<code>${out}</code>`;
+  if (span.strike) out = `<del>${out}</del>`;
+  if (span.italic) out = `<em>${out}</em>`;
+  if (span.bold) out = `<strong>${out}</strong>`;
+  return out;
+}
+
+/** A line's text with its spans drawn. Spans of one link, which follow one another, are drawn inside one `a`. */
+function inlineHtml(text: string, spans: readonly MarkdownSpan[] | undefined, links: LinkPolicy): string {
+  const list = spans ?? [];
+  let out = "";
+  let at = 0;
+  for (let i = 0; i < list.length; ) {
+    const link = list[i].link;
+    const from = Math.max(at, list[i].start);
+    out += escapeHtml(text.slice(at, from));
+    at = from;
+    let body = "";
+    do {
+      const span = list[i++];
+      const start = Math.max(at, span.start);
+      const end = Math.max(start, span.start + span.length);
+      body += escapeHtml(text.slice(at, start)) + spanHtml(text.slice(start, end), span);
+      at = end;
+    } while (link !== undefined && i < list.length && list[i].link === link);
+    const open = link !== undefined && links === "muddown" ? linkTag(link) : null;
+    out += open === null ? body : `${open}${body}</a>`;
+  }
+  return out + escapeHtml(text.slice(at));
+}
+
+/** Draws line records as steps, each record after everything drawn so far. */
+export class MarkdownDrawer {
+  private readonly links: LinkPolicy;
+  private readonly tableAttrs: Record<string, string> = { class: "md-table" };
+  private readonly rowHeaders: boolean;
+  private taskCount = 0;
+  /** The containers open in the current block, outermost first. */
+  private open: Frame[] = [];
+  /** Whether a leaf has been drawn in the current block. */
+  private drewLeaf = false;
+
+  // What the records so far have left open, which the next record may carry on.
+  private sections: Frame[] = [];
+  private quotes: Frame[] = [];
+  private items: OpenItem[] = [];
+  /** Quote depth of the open items. */
+  private itemQuote = 0;
+  private table: OpenTable | null = null;
+  private code: Frame | null = null;
+
+  constructor(options: DrawerOptions) {
+    this.links = options.links;
+    const { grid, stripes, rowHeaders } = options.table ?? {};
+    if (GRIDS.some((value) => value === grid) && grid !== undefined) this.tableAttrs["data-grid"] = grid;
+    if (STRIPES.some((value) => value === stripes) && stripes !== undefined) this.tableAttrs["data-stripes"] = stripes;
+    this.rowHeaders = rowHeaders === true;
+  }
+
+  /** Tasks drawn so far. */
+  get tasks(): number {
+    return this.taskCount;
+  }
+
+  /** The next lines go into a new, empty block: nothing is open there. */
+  newBlock(): void {
+    this.open = [];
+    this.drewLeaf = false;
+  }
+
+  /** Steps that draw these lines after everything drawn so far. */
+  add(result: ReadResult): DrawStep[] {
+    const steps: DrawStep[] = [];
+    result.lines.forEach((line, index) => {
+      const replaces = index === 0 && result.replacesLast === true;
+      // The drop comes before any container closes, while the leaf it removes is still the last one.
+      // A replacement that arrives first in a new block has nothing there to drop.
+      if (replaces && this.drewLeaf) steps.push({ op: "drop" });
+      this.draw(line, replaces, replaces && !this.drewLeaf, steps);
+    });
+    return steps;
+  }
+
+  private draw(line: MarkdownLine, replaces: boolean, orphan: boolean, steps: DrawStep[]): void {
+    const path = [...this.sectionPath(line, replaces), ...this.quotePath(line), ...this.itemPath(line)];
+    if (line.kind === "code") {
+      if (line.first || this.code === null) {
+        const attrs: Record<string, string> = { class: "md-code" };
+        if (line.language !== undefined) attrs["data-language"] = line.language;
+        this.code = frame({ op: "open", tag: "pre", attrs }, { op: "open", tag: "pre", attrs: { class: "md-code" } });
+      }
+      path.push(this.code);
+    } else this.code = null;
+    if (line.kind === "tableHeader" || line.kind === "tableRow") return this.drawTable(line, path, steps);
+    this.table = null;
+
+    switch (line.kind) {
+      case "blank":
+        return this.leaf(path, '<div class="md-line md-blank"></div>', steps);
+      case "rule":
+        return this.leaf(path, '<hr class="md-line">', steps);
+      case "paragraph":
+        return this.leaf(path, `<p class="md-line">${inlineHtml(line.text, line.spans, this.links)}</p>`, steps);
+      case "heading":
+        return this.leaf(path, `<h${line.level} class="md-line">${inlineHtml(line.text, line.spans, this.links)}</h${line.level}>`, steps);
+      case "item": {
+        const box = line.task === undefined ? "" : `<span class="md-box" role="img" data-state="${line.task}" aria-label="${line.task === "open" ? "not done" : "done"}"></span>`;
+        return this.leaf(path, `<span class="md-line md-item-text">${box}${inlineHtml(line.text, line.spans, this.links)}</span>`, steps);
+      }
+      case "continuation":
+        return this.leaf(path, `<p class="md-line md-continuation">${inlineHtml(line.text, line.spans, this.links)}</p>`, steps);
+      case "code":
+        return this.leaf(path, `<div class="md-line md-code-line">${line.text === "" ? "<br>" : inlineHtml(line.text, line.spans, "none")}</div>`, steps);
+      case "summary": {
+        const text = inlineHtml(line.text, line.spans, this.links);
+        if (orphan) return this.leaf(path, `<p class="md-line">${text}</p>`, steps);
+        return this.leaf(path, `<summary class="md-line">${line.text === "" ? "Details" : text}</summary>`, steps);
+      }
+    }
+  }
+
+  /** A header starts a table; a row carries on the open one. */
+  private drawTable(line: Extract<MarkdownLine, { kind: "tableHeader" | "tableRow" }>, path: Frame[], steps: DrawStep[]): void {
+    if (line.kind === "tableHeader" || this.table === null) {
+      const open: OpenStep = { op: "open", tag: "table", attrs: this.tableAttrs };
+      this.table = { table: frame(open), body: frame({ op: "open", tag: "tbody" }), align: line.kind === "tableHeader" ? line.align : [] };
+    }
+    const table = this.table;
+    if (line.kind === "tableRow") {
+      const cells = line.cells.map((cell, i) =>
+        i === 0 && this.rowHeaders ? this.cellHtml('th scope="row"', "th", cell, table.align[i]) : this.cellHtml("td", "td", cell, table.align[i]));
+      return this.leaf([...path, table.table, table.body], `<tr class="md-line">${cells.join("")}</tr>`, steps);
+    }
+    this.moveTo([...path, table.table], steps);
+    // A header row with no text in any cell is not drawn.
+    if (line.cells.some((cell) => cell.text !== "")) {
+      const cells = line.cells.map((cell, i) => this.cellHtml('th scope="col"', "th", cell, table.align[i]));
+      steps.push({ op: "open", tag: "thead" }, { op: "leaf", html: `<tr class="md-line">${cells.join("")}</tr>` }, { op: "close" });
+      this.drewLeaf = true;
+    }
+    this.moveTo([...path, table.table, table.body], steps);
+  }
+
+  private cellHtml(open: string, tag: string, cell: MarkdownCell, align: ColumnAlign | undefined): string {
+    return `<${open}${ALIGN_CLASS[align ?? "none"]}>${inlineHtml(cell.text, cell.spans, this.links)}</${tag}>`;
+  }
+
+  /** The sections around a record. A summary opens a section unless it fills in the one opened last. */
+  private sectionPath(line: MarkdownLine, replaces: boolean): Frame[] {
+    const depth = line.section ?? 0;
+    const path = this.sections.slice(0, depth);
+    if (line.kind === "summary" && !replaces) {
+      path.length = depth - 1;
+      path.push(frame({ op: "open", tag: "details", attrs: line.open ? { class: "md-section", open: "" } : { class: "md-section" } }, SECTION_REST));
+    }
+    // Quotes and lists do not carry on into another section.
+    if (path.length !== this.sections.length || path.some((section, i) => section !== this.sections[i])) {
+      this.quotes = [];
+      this.items = [];
+    }
+    this.sections = path;
+    return path;
+  }
+
+  /** The quotes around a record. A quote carries on while the records that follow are at least as deep. */
+  private quotePath(line: MarkdownLine): Frame[] {
+    const depth = line.quote ?? 0;
+    this.quotes = this.quotes.slice(0, depth);
+    while (this.quotes.length < depth) this.quotes.push(frame({ op: "open", tag: "blockquote" }));
+    return this.quotes;
+  }
+
+  /** The lists and open items around a record. A blank line and a paragraph leave the items open, as the reader does. */
+  private itemPath(line: MarkdownLine): Frame[] {
+    if (line.kind === "blank" || line.kind === "paragraph") return [];
+    if (line.kind !== "item" && line.kind !== "continuation") {
+      this.items = [];
+      return [];
+    }
+    const quote = line.quote ?? 0;
+    if (quote !== this.itemQuote) this.items = [];
+    this.itemQuote = quote;
+    if (line.kind === "item") {
+      const ordered = line.marker === "ordered";
+      const previous = this.items[line.list - 1];
+      this.items = this.items.slice(0, line.list - 1);
+      const list = previous !== undefined && previous.ordered === ordered ? previous.list : frame({ op: "open", tag: ordered ? "ol" : "ul" });
+      const attrs: Record<string, string> = {};
+      if (line.marker === "ordered") attrs.value = String(line.number);
+      if (line.task !== undefined) {
+        attrs.class = "md-task";
+        attrs["data-task"] = String(++this.taskCount);
+      }
+      this.items.push({ list, ordered, item: frame(Object.keys(attrs).length > 0 ? { op: "open", tag: "li", attrs } : { op: "open", tag: "li" }, ITEM_REST) });
+    } else this.items = this.items.slice(0, line.list);
+    return this.items.flatMap(({ list, item }) => [list, item]);
+  }
+
+  private leaf(path: Frame[], html: string, steps: DrawStep[]): void {
+    this.moveTo(path, steps);
+    steps.push({ op: "leaf", html });
+    this.drewLeaf = true;
+  }
+
+  /** Close what differs from `path`, innermost first, then open what is missing. */
+  private moveTo(path: Frame[], steps: DrawStep[]): void {
+    let keep = 0;
+    while (keep < this.open.length && keep < path.length && this.open[keep] === path[keep]) keep++;
+    for (let i = this.open.length; i > keep; i--) steps.push({ op: "close" });
+    this.open.length = keep;
+    for (const container of path.slice(keep)) {
+      steps.push(container.drawn ? container.rest : container.first);
+      container.drawn = true;
+      this.open.push(container);
+    }
+  }
+}
+
+/** The HTML the steps build; containers still open are closed. */
+export function stepsToHtml(steps: DrawStep[]): string {
+  const out: string[] = [];
+  const tags: string[] = [];
+  let last = -1;
+  for (const step of steps) {
+    switch (step.op) {
+      case "open": {
+        const attrs = Object.entries(step.attrs ?? {}).map(([name, value]) => ` ${name}="${escapeHtml(value)}"`).join("");
+        out.push(`<${step.tag}${attrs}>`);
+        tags.push(step.tag);
+        break;
+      }
+      case "close": {
+        const tag = tags.pop();
+        if (tag !== undefined) out.push(`</${tag}>`);
+        break;
+      }
+      case "leaf":
+        last = out.push(step.html) - 1;
+        break;
+      case "drop":
+        if (last >= 0) out[last] = "";
+        last = -1;
+        break;
+    }
+  }
+  while (tags.length > 0) out.push(`</${tags.pop()}>`);
+  return out.join("");
+}
+
+const CONTAINER_FENCES = [/^:::[\w-]+\{[^}]*\}\s*$/, /^:::[\w-]+\s*$/, /^:::\s*$/];
+
+/** Draw one whole message: remove container fence lines, read every line, end, draw. */
+export function renderMarkdownMessage(muddown: string, options: { links?: LinkPolicy; styles?: StyleRange[][]; table?: TableHints } = {}): string {
+  const drawer = new MarkdownDrawer({ links: options.links ?? "none", table: options.table });
+  const reader = new LineReader();
+  const steps: DrawStep[] = [];
+  const lines = muddown === "" ? [] : muddown.split("\n");
+  lines.forEach((text, i) => {
+    if (CONTAINER_FENCES.some((fence) => fence.test(text))) return;
+    steps.push(...drawer.add(reader.line(text, options.styles?.[i])));
+  });
+  reader.end();
+  return stepsToHtml(steps);
+}
+
+/** A mark the page may draw: one of MARK_NAMES or six hexadecimal digits. */
+export function validMark(value: unknown): MessageMark | undefined {
+  if (typeof value !== "string") return undefined;
+  return MARK_NAMES.some((name) => name === value) || /^[0-9a-fA-F]{6}$/.test(value) ? value : undefined;
+}

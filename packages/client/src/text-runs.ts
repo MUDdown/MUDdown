@@ -1,4 +1,4 @@
-import type { Color, TextRun } from "@muddown/shared";
+import type { Color, TextRun, TextStyle } from "@muddown/shared";
 import { escapeHtml } from "./renderer.js";
 
 const CUBE = [0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff];
@@ -33,10 +33,8 @@ function colorHex(c: Color): string {
   return c.kind === "palette" ? paletteHex(c.index) : `#${hex2(c.r)}${hex2(c.g)}${hex2(c.b)}`;
 }
 
-function renderRun(run: TextRun): string {
-  const text = escapeHtml(run.text);
-  const s = run.style;
-  if (!s) return text;
+/** The classes and inline styles that draw a style's colours and attributes. An OSC 8 address is not drawn. */
+export function styleAttributes(s: TextStyle): { classes: string[]; styles: string[] } {
   let fg = validColor(s.fg);
   let bg = validColor(s.bg);
   if (s.inverse) [fg, bg] = [bg, fg];
@@ -57,6 +55,13 @@ function renderRun(run: TextRun): string {
   if (s.strike) classes.push("term-strike");
   if (s.overline) classes.push("term-overline");
   if (s.inverse) classes.push("term-inverse");
+  return { classes, styles };
+}
+
+function renderRun(run: TextRun): string {
+  const text = escapeHtml(run.text);
+  if (!run.style) return text;
+  const { classes, styles } = styleAttributes(run.style);
   if (!classes.length && !styles.length) return text;
   const cls = classes.length ? ` class="${classes.join(" ")}"` : "";
   const sty = styles.length ? ` style="${styles.join(";")}"` : "";
