@@ -12,10 +12,7 @@ items:
 :::room{id="market-square" region="market" lighting="bright"}
 # Market Square
 
-An open plaza ringed with colorful stalls and permanent shops. A central
-well serves as a gathering point for merchants and customers alike. Canvas
-awnings snap in the breeze, and a [juggler](npc:juggler) entertains
-a small crowd near the well.
+An open plaza ringed with colorful stalls and permanent shops. A central well serves as a gathering point for merchants and customers alike. Canvas awnings snap in the breeze, and a [juggler](npc:juggler) entertains a small crowd near the well.
 
 ## Exits
 - [West](go:west) — Market Entrance

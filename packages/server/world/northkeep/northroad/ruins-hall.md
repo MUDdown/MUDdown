@@ -11,10 +11,7 @@ items:
 :::room{id="ruins-hall" region="northroad" lighting="dark"}
 # Ruins Hall
 
-A vast underground chamber with a vaulted ceiling lost in darkness. Fallen
-pillars lie across a cracked marble floor. The remains of a great [mosaic](cmd:examine mosaic)
-depict a battle between armored knights and something with too many eyes.
-Water drips steadily from above, pooling in shallow depressions.
+A vast underground chamber with a vaulted ceiling lost in darkness. Fallen pillars lie across a cracked marble floor. The remains of a great [mosaic](cmd:examine mosaic) depict a battle between armored knights and something with too many eyes. Water drips steadily from above, pooling in shallow depressions.
 
 ## Exits
 - [South](go:south) — Ruins Entrance

@@ -11,9 +11,7 @@ items:
 :::room{id="temple" region="northkeep" lighting="ethereal"}
 # Temple of the Silver Moon
 
-Pale light filters through stained glass windows depicting lunar phases.
-The air is cool and still. Rows of stone pews face an altar of polished
-moonstone that seems to glow faintly from within.
+Pale light filters through stained glass windows depicting lunar phases. The air is cool and still. Rows of stone pews face an altar of polished moonstone that seems to glow faintly from within.
 
 ## Exits
 - [East](go:east) — Town Square
