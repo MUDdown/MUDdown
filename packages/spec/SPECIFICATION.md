@@ -581,6 +581,7 @@ A `style` MAY hold `fg` and `bg`, each a colour (`{ "kind": "palette", "index": 
 A server often puts text it did not write into `muddown`: what a player typed, or text a language model wrote. Every client reads that text as Markdown Text, and a link written by one player and activated by another sends a command.
 
 - Before sending such text, a server MUST escape `[` and `<` in it with a backslash, or take the links out.
+- Escaping `[` and `<` does not stop a bare web address such as `https://example.com` from becoming a link. A server MUST also keep every bare web address in such text from becoming a link, for example by putting a zero-width space before the `:` that follows `http`, `https` or `mailto`.
 - In the same text, a server MUST escape a line that would open a code block, open or close a collapsible section, or open or close a container block (`:::`), so that the text cannot turn what follows into code, fold it away, or end the block it sits in.
 - Whether such text may use emphasis, headings and lists is for the game to decide. A server that does not want it escapes Markdown's punctuation in the text.
 
