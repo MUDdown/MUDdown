@@ -64,4 +64,11 @@ describe("parseInline with style ranges", () => {
       spans: [{ start: 0, length: 2, italic: true, style: red }],
     });
   });
+
+  it("color-osc8-covers-markdown-link: where an OSC 8 link touches a Markdown link's text, no Markdown link is made", () => {
+    expect(parseInline("[a b c](send:y)", [{ start: 3, length: 1, style: { link: "send:x" } }])).toEqual({
+      text: "[a b c](send:y)",
+      spans: [{ start: 3, length: 1, style: { link: "send:x" } }],
+    });
+  });
 });

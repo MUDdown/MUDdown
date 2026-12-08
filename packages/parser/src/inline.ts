@@ -1,16 +1,16 @@
-import type { MarkdownSpan, StyleRange, TextStyle } from "@muddown/shared";
+import type { MarkdownLink, MarkdownSpan, StyleRange, TextStyle } from "@muddown/shared";
 
 // Inline markup of Markdown Text for MUDs: escapes, code spans, emphasis and strikethrough,
-// read within one line. Every content character keeps the offset it had in the input, so
-// style ranges over the input land on the right content characters.
+// links and images, read within one line. Every content character keeps the offset it had in
+// the input, so style ranges over the input land on the right content characters.
 
 const BOLD = 1;
 const ITALIC = 2;
 const STRIKE = 4;
 const CODE = 8;
 
-/** One UTF-16 unit of content text, its offset in the input, and the Markdown flags on it. */
-interface Unit { ch: string; at: number; flags: number }
+/** One UTF-16 unit of content text, its offset in the input, and the Markdown flags and link on it. */
+interface Unit { ch: string; at: number; flags: number; link?: MarkdownLink }
 
 /** A run of `*`, `_` or `~~` that may open or close emphasis. */
 interface Delimiter {
@@ -23,6 +23,18 @@ interface Delimiter {
   length: number;
   canOpen: boolean;
   canClose: boolean;
+}
+
+/** A `[` or `![` that may open a link's text. */
+interface Bracket {
+  /** Index of the segment holding the bracket's units. */
+  segment: number;
+  /** Length of the delimiter stack when the bracket was read; emphasis in the link's text is matched above it. */
+  bottom: number;
+  /** Input offset of the link's text. */
+  textAt: number;
+  /** False once a link is made inside it: a link's text cannot hold another link. */
+  active: boolean;
 }
 
 const ASCII_PUNCTUATION = /^[!-/:-@[-`{-~]$/;
@@ -71,14 +83,102 @@ function findBackticks(text: string, from: number, n: number): number {
 }
 
 /**
- * Match delimiters into emphasis by CommonMark's "process emphasis" procedure, with GFM's
- * two-tilde strikethrough, applying flags to the units between each matched pair.
+ * Read the `(destination "title")` of an inline link, `from` at its `(`. A destination ends at a
+ * space or an unbalanced `)`, or runs between `<` and `>`; backslash escapes are removed from it and
+ * from the title. Anything else, a title in parentheses among it, gives null: the link is shown as typed.
  */
-function processEmphasis(segments: Unit[][], stack: Delimiter[]): void {
+function readDestination(text: string, from: number): { link: MarkdownLink; end: number } | null {
+  if (text[from] !== "(") return null;
+  let index = from + 1;
+  const skipSpace = (): void => {
+    while (text[index] === " " || text[index] === "\t") index++;
+  };
+  /** Read the character at `index` into `into`, a backslash escape as its character. */
+  const take = (into: string): string => {
+    if (text[index] === "\\" && ASCII_PUNCTUATION.test(text[index + 1] ?? "")) {
+      index += 2;
+      return into + text[index - 1];
+    }
+    index++;
+    return into + text[index - 1];
+  };
+  skipSpace();
+
+  let destination = "";
+  if (text[index] === "<") {
+    index++;
+    while (text[index] !== ">") {
+      if (index >= text.length || text[index] === "<") return null;
+      destination = take(destination);
+    }
+    index++;
+  } else {
+    let depth = 0;
+    while (index < text.length && text[index] !== " " && text[index] !== "\t") {
+      if (text[index] === ")") {
+        if (depth === 0) break;
+        depth--;
+      }
+      if (text[index] === "(") depth++;
+      destination = take(destination);
+    }
+    if (depth > 0) return null;
+  }
+
+  const afterDestination = index;
+  skipSpace();
+  const quote = text[index];
+  if (index === afterDestination || (quote !== '"' && quote !== "'")) {
+    return text[index] === ")" ? { link: { destination }, end: index + 1 } : null;
+  }
+  let title = "";
+  index++;
+  while (text[index] !== quote) {
+    if (index >= text.length) return null;
+    title = take(title);
+  }
+  index++;
+  skipSpace();
+  return text[index] === ")" ? { link: { destination, title }, end: index + 1 } : null;
+}
+
+/** `address` starts with one of `schemes` and has more after it. */
+function hasScheme(address: string, schemes: readonly string[]): boolean {
+  return schemes.some((scheme) => address.length > scheme.length && address.startsWith(scheme));
+}
+
+/**
+ * End of a bare web address starting at `from`: it runs to the next space or `<`, then loses
+ * its last character while that is one of `.,:;!?*_~`, or a `)` with more `)` than `(` before it.
+ */
+function bareAddressEnd(text: string, from: number): number {
+  let end = from;
+  let balance = 0;
+  while (end < text.length && text[end] !== " " && text[end] !== "\t" && text[end] !== "<") {
+    if (text[end] === "(") balance++;
+    if (text[end] === ")") balance--;
+    end++;
+  }
+  for (;;) {
+    const last = text[end - 1];
+    if (".,:;!?*_~".includes(last)) end--;
+    else if (last === ")" && balance < 0) {
+      end--;
+      balance++;
+    } else return end;
+  }
+}
+
+/**
+ * Match delimiters into emphasis by CommonMark's "process emphasis" procedure, with GFM's
+ * two-tilde strikethrough, applying flags to the units between each matched pair. Only
+ * delimiters from `bottom` up take part, so a link's text is matched within its brackets.
+ */
+function processEmphasis(segments: Unit[][], stack: Delimiter[], bottom = 0): void {
   // Keyed by the closer's character, whether it can open, and its length mod 3: the segment
   // below which no opener for such a closer can be found.
   const openersBottom = new Map<string, number>();
-  let current = 0;
+  let current = bottom;
   while (current < stack.length) {
     const closer = stack[current];
     if (!closer.canClose) {
@@ -88,7 +188,7 @@ function processEmphasis(segments: Unit[][], stack: Delimiter[]): void {
     const key = `${closer.char}${closer.canOpen ? "o" : ""}${closer.length % 3}`;
     const floor = openersBottom.get(key) ?? -1;
     let found = -1;
-    for (let index = current - 1; index >= 0 && stack[index].segment > floor; index--) {
+    for (let index = current - 1; index >= bottom && stack[index].segment > floor; index--) {
       const opener = stack[index];
       if (opener.char !== closer.char || !opener.canOpen) continue;
       if (
@@ -142,13 +242,31 @@ function sameValue(a: unknown, b: unknown): boolean {
  * with the same Markdown flags and the same style from `ranges`, which are over `text` in.
  */
 export function parseInline(text: string, ranges?: StyleRange[]): { text: string; spans: MarkdownSpan[] } {
+  const styles: (TextStyle | undefined)[] = [];
+  for (const range of ranges ?? []) {
+    const end = Math.min(text.length, range.start + range.length);
+    for (let k = Math.max(0, range.start); k < end; k++) styles[k] = range.style;
+  }
+  // A character has one link: where an OSC 8 link touches a Markdown link's text, no Markdown link is made.
+  const touchesOsc8 = (from: number, to: number): boolean => {
+    for (let k = from; k < to; k++) if (styles[k]?.link !== undefined) return true;
+    return false;
+  };
+
   const segments: Unit[][] = [[]];
   const stack: Delimiter[] = [];
+  const brackets: Bracket[] = [];
   const push = (ch: string, at: number, flags = 0): void => {
     segments[segments.length - 1].push({ ch, at, flags });
   };
   const pushTyped = (from: number, count: number): void => {
     for (let k = 0; k < count; k++) push(text[from + k], from + k);
+  };
+  /** Push an address that links to itself. The brackets open around it can no longer make links. */
+  const pushAddress = (from: number, to: number): void => {
+    const link = { destination: text.slice(from, to) };
+    for (let k = from; k < to; k++) segments[segments.length - 1].push({ ch: text[k], at: k, flags: 0, link });
+    for (const bracket of brackets) bracket.active = false;
   };
 
   let index = 0;
@@ -180,6 +298,54 @@ export function parseInline(text: string, ranges?: StyleRange[]): { text: string
       continue;
     }
 
+    if (ch === "<") {
+      const close = text.indexOf(">", index + 1);
+      const address = close < 0 ? "" : text.slice(index + 1, close);
+      if (hasScheme(address, ["http://", "https://", "mailto:"]) && !/[\s<]/.test(address) && !touchesOsc8(index + 1, close)) {
+        pushAddress(index + 1, close);
+        index = close + 1;
+        continue;
+      }
+    }
+
+    // As in GitHub Flavored Markdown, a bare address is not read inside a link's text.
+    if (ch === "h" && brackets.length === 0 && (text.startsWith("http://", index) || text.startsWith("https://", index))) {
+      const end = bareAddressEnd(text, index);
+      if (hasScheme(text.slice(index, end), ["http://", "https://"]) && !touchesOsc8(index, end)) {
+        pushAddress(index, end);
+        index = end;
+        continue;
+      }
+    }
+
+    if (ch === "[" || (ch === "!" && text[index + 1] === "[")) {
+      const n = ch === "[" ? 1 : 2;
+      segments.push([]);
+      pushTyped(index, n);
+      brackets.push({ segment: segments.length - 1, bottom: stack.length, textAt: index + n, active: true });
+      segments.push([]);
+      index += n;
+      continue;
+    }
+
+    const bracket = ch === "]" ? brackets.pop() : undefined;
+    if (bracket) {
+      const read = bracket.active && !touchesOsc8(bracket.textAt, index) ? readDestination(text, index + 1) : null;
+      if (read) {
+        // An image is its alt text as a link. Emphasis in the text is matched within the brackets.
+        processEmphasis(segments, stack, bracket.bottom);
+        stack.length = bracket.bottom;
+        segments[bracket.segment] = [];
+        for (let segment = bracket.segment + 1; segment < segments.length; segment++) {
+          for (const unit of segments[segment]) unit.link = read.link;
+        }
+        for (const outer of brackets) outer.active = false;
+        segments.push([]);
+        index = read.end;
+        continue;
+      }
+    }
+
     if (ch === "*" || ch === "_" || ch === "~") {
       const n = runLength(text, index, ch);
       if (ch === "~" && n !== 2) {
@@ -207,24 +373,18 @@ export function parseInline(text: string, ranges?: StyleRange[]): { text: string
 
   processEmphasis(segments, stack);
 
-  const styles: (TextStyle | undefined)[] = [];
-  for (const range of ranges ?? []) {
-    const end = Math.min(text.length, range.start + range.length);
-    for (let k = Math.max(0, range.start); k < end; k++) styles[k] = range.style;
-  }
-
   let content = "";
   const spans: MarkdownSpan[] = [];
-  let open: { span: MarkdownSpan; flags: number; style: TextStyle | undefined } | undefined;
+  let open: { span: MarkdownSpan; unit: Unit; style: TextStyle | undefined } | undefined;
   for (const unit of segments.flat()) {
     const offset = content.length;
     content += unit.ch;
     const style = styles[unit.at];
-    if (unit.flags === 0 && style === undefined) {
+    if (unit.flags === 0 && unit.link === undefined && style === undefined) {
       open = undefined;
       continue;
     }
-    if (open && open.flags === unit.flags && sameValue(open.style, style)) {
+    if (open && open.unit.flags === unit.flags && open.unit.link === unit.link && sameValue(open.style, style)) {
       open.span.length++;
       continue;
     }
@@ -233,9 +393,10 @@ export function parseInline(text: string, ranges?: StyleRange[]): { text: string
     if (unit.flags & ITALIC) span.italic = true;
     if (unit.flags & STRIKE) span.strike = true;
     if (unit.flags & CODE) span.code = true;
+    if (unit.link) span.link = unit.link;
     if (style) span.style = style;
     spans.push(span);
-    open = { span, flags: unit.flags, style };
+    open = { span, unit, style };
   }
   return { text: content, spans };
 }
