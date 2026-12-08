@@ -58,3 +58,25 @@ export function loginScript(options: { name: string; password: string }): StubSt
     { send: "> " },
   ];
 }
+
+const USERVAR = 3;
+const VALUE = 1;
+const IS = 0;
+const SEND = 1;
+
+/** The OSC 67 sequences a game sends: `ESC ] 67 ; mode [; parameters] ESC \`. */
+export const MD_ON = "\x1b]67;1\x1b\\";
+export const MD_OFF = "\x1b]67;0\x1b\\";
+export const mdOn = (parameters: string): string => `\x1b]67;1;${parameters}\x1b\\`;
+export const mdChange = (parameters: string): string => `\x1b]67;2;${parameters}\x1b\\`;
+
+/** Negotiation that asks for the MARKDOWN user variable and expects `value` back, then the steps given. */
+export function markdownScript(steps: StubStep[], value: "0" | "1" = "1"): StubStep[] {
+  return [
+    { send: bytes(IAC, DO, NEW_ENVIRON) },
+    { expect: bytes(IAC, WILL, NEW_ENVIRON) },
+    { send: sub(NEW_ENVIRON, SEND, USERVAR, "MARKDOWN") },
+    { expect: sub(NEW_ENVIRON, IS, USERVAR, "MARKDOWN", VALUE, value) },
+    ...steps,
+  ];
+}
