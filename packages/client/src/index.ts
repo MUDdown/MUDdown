@@ -24,4 +24,5 @@ export { renderTextRuns, paletteHex } from "./text-runs.js";
 export { parseGameAddress } from "./game-address.js";
 export type { GameAddress, GameAddressProblem } from "./game-address.js";
 export { TelnetSession, TELNET_SUBPROTOCOLS } from "./telnet-session.js";
+export { TelnetMessageBuilder } from "./telnet-messages.js";
 export type { TelnetSessionEvents, TelnetSessionOptions } from "./telnet-session.js";

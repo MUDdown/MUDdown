@@ -1,4 +1,4 @@
-import type { TerminalMessage, TextRun } from "@muddown/shared";
+import type { SessionMessage } from "@muddown/shared";
 import {
   TelnetClient,
   TELNET_CLIENT_NAME,
@@ -6,15 +6,13 @@ import {
   TELNET_TERMINAL_TYPE,
 } from "@muddown/telnet";
 import type { ClientEvent } from "@muddown/telnet";
-import { buildTerminalMessage } from "./terminal-message.js";
+import { TelnetMessageBuilder } from "./telnet-messages.js";
 
 export const TELNET_SUBPROTOCOLS = ["telnet.mudstandards.org", "telnet", "binary"] as const;
 
-const MAX_LINES_PER_MESSAGE = 200;
-
 export interface TelnetSessionEvents {
   onOpen?: () => void;
-  onMessage?: (message: TerminalMessage) => void;
+  onMessage?: (message: SessionMessage) => void;
   onInputHidden?: (hidden: boolean) => void;
   onBell?: () => void;
   onClose?: (info: { code: number; reason: string; opened: boolean }) => void;
@@ -27,25 +25,19 @@ export interface TelnetSessionOptions {
   encoding?: "utf-8" | "latin1";
   quietMs?: number;
   openTimeoutMs?: number;
-}
-
-function newId(): string {
-  try {
-    return crypto.randomUUID();
-  } catch {
-    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  }
+  markdown?: boolean;
 }
 
 /**
  * Carries a telnet byte stream over a binary WebSocket to a game relay and
- * turns what the game sends into terminal messages.
+ * turns what the game sends into session messages.
  */
 export class TelnetSession {
   private readonly url: string;
   private readonly encoding: "utf-8" | "latin1" | undefined;
   private readonly quietMs: number;
   private readonly openTimeoutMs: number;
+  private readonly markdown: boolean;
   private readonly events: TelnetSessionEvents;
   private cols: number;
   private rows: number;
@@ -53,7 +45,7 @@ export class TelnetSession {
   private client: TelnetClient | null = null;
   private openTimer: ReturnType<typeof setTimeout> | null = null;
   private quietTimer: ReturnType<typeof setTimeout> | null = null;
-  private promptId: string | undefined;
+  private builder = new TelnetMessageBuilder();
   private inputHidden = false;
   private disposed = false;
 
@@ -64,6 +56,7 @@ export class TelnetSession {
     this.encoding = options.encoding;
     this.quietMs = options.quietMs ?? 250;
     this.openTimeoutMs = options.openTimeoutMs ?? 15_000;
+    this.markdown = options.markdown ?? false;
     this.events = events;
   }
 
@@ -79,7 +72,7 @@ export class TelnetSession {
   send(text: string): boolean {
     if (!this.connected || !this.client) return false;
     this.handle(this.client.sendLine(text));
-    this.promptId = undefined;
+    this.builder.inputSent();
     return true;
   }
 
@@ -116,8 +109,9 @@ export class TelnetSession {
       cols: this.cols,
       rows: this.rows,
       encoding: this.encoding,
+      markdown: this.markdown,
     });
-    this.promptId = undefined;
+    this.builder = new TelnetMessageBuilder();
     this.inputHidden = false;
     let opened = false;
     const current = () => !this.disposed && this.ws === ws;
@@ -220,7 +214,6 @@ export class TelnetSession {
   }
 
   private handle(events: ClientEvent[]): void {
-    let pending: TextRun[][] = [];
     // Every event of a frame is handled even when a page callback throws, so a negotiation
     // reply or a hidden-input change is never lost; the first error is rethrown at the end.
     let failure: { error: unknown } | undefined;
@@ -231,35 +224,13 @@ export class TelnetSession {
         failure ??= { error };
       }
     };
-    const flush = () => {
-      for (let i = 0; i < pending.length; i += MAX_LINES_PER_MESSAGE) {
-        const lines = pending.slice(i, i + MAX_LINES_PER_MESSAGE);
-        guard(() => this.emit(newId(), lines, {}));
-      }
-      pending = [];
+    const emit = (messages: SessionMessage[]) => {
+      for (const message of messages) guard(() => this.events.onMessage?.(message));
     };
 
     for (const event of events) {
-      if (event.kind === "line") {
-        if (event.replaces && this.promptId !== undefined) {
-          flush();
-          const replaces = this.promptId;
-          guard(() => this.emit(newId(), [event.runs], { replaces }));
-        } else {
-          pending.push(event.runs);
-        }
-        this.promptId = undefined;
-        continue;
-      }
-      if (event.kind !== "bell" && event.kind !== "osc") flush();
+      emit(this.builder.event(event));
       switch (event.kind) {
-        case "prompt": {
-          const replaces = event.replaces ? this.promptId : undefined;
-          const id = newId();
-          this.promptId = id;
-          guard(() => this.emit(id, [event.runs], { prompt: true, replaces }));
-          break;
-        }
         case "send":
           if (this.connected) this.ws?.send(new Uint8Array(event.bytes));
           break;
@@ -270,18 +241,9 @@ export class TelnetSession {
         case "bell":
           guard(() => this.events.onBell?.());
           break;
-        case "osc":
-          // OSC from untrusted output is ignored in this project.
-          break;
       }
     }
-    flush();
+    emit(this.builder.flush());
     if (failure) throw failure.error;
-  }
-
-  private emit(id: string, lines: TextRun[][], options: { prompt?: true; replaces?: string }): void {
-    this.events.onMessage?.(
-      buildTerminalMessage(lines, { id, timestamp: new Date().toISOString(), ...options }),
-    );
   }
 }

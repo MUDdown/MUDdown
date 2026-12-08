@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { TerminalMessage } from "@muddown/shared";
+import type { SessionMessage, TerminalMessage } from "@muddown/shared";
 import { DO, IAC, WILL } from "@muddown/telnet";
 import { TelnetSession } from "../src/telnet-session.js";
 
@@ -438,6 +438,25 @@ describe("TelnetSession", () => {
     session.send("café");
     const sent = instances[0].sent;
     expect([...sent[sent.length - 1]]).toEqual([0x63, 0x61, 0x66, 0xe9, 13, 10]);
+  });
+
+  it("turns a game's Markdown into narrative messages when the option is on", () => {
+    const onMessage = vi.fn<(message: SessionMessage) => void>();
+    const session = new TelnetSession({ url: "wss://example.com", cols: 80, rows: 24, markdown: true }, { onMessage });
+    session.connect();
+    instances[0].open();
+    instances[0].message(frame("\x1b]67;1;mark=ok\x1b\\# T\r\n\x1b]67;0\x1b\\plain\r\n"));
+    const shown = onMessage.mock.calls.map(([m]) => m);
+    expect(shown.map((m) => m.type)).toEqual(["narrative", "terminal"]);
+    expect(shown[0]).toMatchObject({ muddown: "# T", meta: { mark: "ok" } });
+  });
+
+  it("shows a game's Markdown as terminal text when the option is left off", () => {
+    const { messages } = setup();
+    instances[0].open();
+    instances[0].message(frame("\x1b]67;1\x1b\\# T\r\n"));
+    expect(messages().map((m) => m.type)).toEqual(["terminal"]);
+    expect(messages()[0].meta.terminal.lines).toEqual([[{ text: "# T" }]]);
   });
 
   it("is silent after dispose", () => {

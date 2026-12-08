@@ -230,6 +230,7 @@ import Base from "../layouts/Base.astro";
             setStatus("Connected");
           },
           onMessage: (message) => {
+            if (message.type !== "terminal") return;
             const { lines, prompt, replaces } = message.meta.terminal;
             const block = document.createElement("div");
             block.className = prompt ? "term-block term-prompt" : "term-block";
