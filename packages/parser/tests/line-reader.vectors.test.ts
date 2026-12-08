@@ -3,8 +3,8 @@ import type { MarkdownLine } from "@muddown/shared";
 import { LineReader } from "../src/index.js";
 import { loadVectors, readerLines, toVectorLine } from "./vectors.js";
 
-const READY = ["emphasis", "literal", "links"];   // each task in this layer adds its groups
-const DEFERRED: string[] = [];                    // ids that wait for a later task; empty by Task 6
+const READY = ["emphasis", "literal", "links", "lines", "headings", "rules", "quotes", "code", "switching"];   // each task in this layer adds its groups
+const DEFERRED = ["quote-list", "quote-nested-list", "code-fence-after-list", "lines-tab-indent", "lines-tab-after-marker"];   // ids that wait for a later task; empty by Task 6
 
 describe.each(loadVectors().filter((v) => READY.includes(v.group) && !DEFERRED.includes(v.id) && readerLines(v) !== null))("$group / $id", (vector) => {
   it(vector.rule, () => {
