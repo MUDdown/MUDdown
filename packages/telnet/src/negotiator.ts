@@ -3,6 +3,7 @@ import {
   DONT,
   IAC,
   MARKDOWN_VARIABLE,
+  MARKDOWN_VERSION,
   OPT_CHARSET,
   OPT_ECHO,
   OPT_EOR,
@@ -201,7 +202,7 @@ export class Negotiator {
       ["MTTS", String(mttsValue(this.options.secure))],
       ["TERMINAL_TYPE", this.options.terminalType],
     ]);
-    const knownUser = new Map([[MARKDOWN_VARIABLE, this.options.markdown === true ? "1" : "0"]]);
+    const knownUser = new Map([[MARKDOWN_VARIABLE, this.options.markdown === true ? String(MARKDOWN_VERSION) : "0"]]);
     const table = (type: number) => (type === ENV_VAR ? known : knownUser);
     const every = (type: number): EnvName[] => [...table(type).keys()].map((name) => ({ type, name }));
     const asked = parseEnvNames(request);
