@@ -1,4 +1,4 @@
-export { escapeHtml, inlineFormat, renderMuddown } from "./renderer.js";
+export { escapeHtml, renderMuddown } from "./renderer.js";
 export { CommandHistory } from "./history.js";
 export { parseHintBlock } from "./hints.js";
 export type { ParsedHint } from "./hints.js";

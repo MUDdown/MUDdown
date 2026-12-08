@@ -276,6 +276,62 @@ code {
 #game-output td { padding: 0.1rem 0.75rem 0.1rem 0; vertical-align: top; }
 #game-output .combat { border-left: 2px solid var(--red); padding-left: 0.5rem; }
 #game-output .combat h2 { color: var(--red); }
+/* What the Markdown Text reader newly draws, matching the website connect page's look where it has one. */
+#game-output { --md-rule: color-mix(in srgb, var(--text) 55%, var(--bg-surface)); }
+#game-output .md-blank { height: 0; }
+#game-output ol { padding-left: 2rem; margin: 0; }
+#game-output ol > li::before { content: none; }
+#game-output li > :is(ul, ol) { margin-left: 1.5rem; }
+#game-output .md-continuation { margin: 0; padding-left: 2ch; }
+#game-output :is(h3, h4, h5, h6) { color: var(--text-bright); font-size: 0.9rem; margin: 0.3rem 0 0.15rem; }
+#game-output .md-code {
+  white-space: pre;
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 0.3em 0;
+  padding: 0.4em 0.75em;
+  font-family: var(--font-mono);
+  font-size: inherit;
+  line-height: 1.4;
+  border-radius: 4px;
+}
+#game-output del { text-decoration: line-through; }
+#game-output th { padding: 0.1rem 0.75rem 0.1rem 0; vertical-align: top; text-align: left; color: var(--text-bright); font-weight: 600; }
+#game-output .md-left { text-align: left; }
+#game-output .md-center { text-align: center; }
+#game-output .md-right { text-align: right; }
+#game-output .md-section > summary { cursor: pointer; }
+#game-output .md-section > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#game-output .md-section > :not(summary),
+#game-output .md-section-rest {
+  border-left: 1px solid var(--md-rule);
+  padding-left: 0.75em;
+  margin-left: 0.3em;
+}
+#game-output li.md-task::before,
+#game-output li.md-continued::before { content: none; }
+/* A task box: a hollow square when open, the same square with a tick when done. */
+#game-output .md-box {
+  display: inline-block;
+  position: relative;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.45em;
+  vertical-align: -0.1em;
+  border: 0.1em solid currentColor;
+  border-radius: 0.15em;
+}
+#game-output .md-box[data-state="done"]::after {
+  content: "";
+  position: absolute;
+  left: 0.22em;
+  top: 0.02em;
+  width: 0.25em;
+  height: 0.5em;
+  border: solid currentColor;
+  border-width: 0 0.13em 0.13em 0;
+  transform: rotate(45deg);
+}
 
 #game-input-row {
   display: flex;
