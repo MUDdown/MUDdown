@@ -17,6 +17,7 @@ import Base from "../layouts/Base.astro";
           <li><strong>Interactive link schemes</strong> — Clickable commands via <code>go:</code>, <code>cmd:</code>, <code>item:</code>, <code>npc:</code>, <code>player:</code>, and <code>help:</code>.</li>
           <li><strong>YAML frontmatter</strong> — Room metadata, exits, items, and lighting declared up front for machine consumption.</li>
           <li><strong>Wire protocol</strong> — JSON envelopes over WebSocket carry typed MUDdown payloads.</li>
+          <li><strong>Markdown Text</strong> — <a href="/connect">/connect</a> draws a telnet game's Markdown sent over OSC 67, with tables, task lists, collapsible sections, status marks, and live task updates. <a href="/play">/play</a> and the desktop app draw MUDdown's own Markdown in the same dialect: code blocks, tables, task lists, sections, and bare web links.</li>
           <li><strong>ARIA-labelled blocks</strong> — Container blocks (<code>:::room</code>, <code>:::system</code>, <code>:::combat</code>, <code>:::dialogue</code>) are rendered with <code>role="group"</code> and a descriptive <code>aria-label</code>, so screenreaders can navigate output by block type without conflicting with the surrounding game-log live region.</li>
         </ul>
       </div>

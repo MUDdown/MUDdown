@@ -31,7 +31,7 @@ Edit `ansi.ts`: `applySgr` handles SGR parameters, the state machine handles oth
 
 ## How an OSC reaches a consumer
 
-`AnsiParser` emits `{ kind: "osc", code, data }`; `TelnetClient` forwards it unchanged. `TelnetMessageBuilder` (`telnet-messages.ts`) reads the `osc` events: OSC 67 goes to `MarkdownTracker`; every other code is ignored, and OSC 8 (project 3) will attach there. Today the text an OSC 8 link wraps shows as ordinary text.
+`AnsiParser` emits `{ kind: "osc", code, data }`. Inside `TelnetClient` (`packages/telnet/src/client.ts`), `MarkdownTracker` (`markdown.ts`) takes every OSC 67 sequence out of the stream (and drops it when Markdown is off) and turns it into `markdown-open`, `markdown-line`, `markdown-close` and `markdown-change` events. `TelnetMessageBuilder` (`telnet-messages.ts`) sees only those `markdown-*` events, never OSC 67 itself. Other OSC events pass through to the builder, which ignores them. OSC 8 (project 3) will attach in `TelnetClient`/`MarkdownTracker` for Markdown lines and in the builder for plain lines. Today the text an OSC 8 link wraps shows as ordinary text.
 
 ## Markdown Text (OSC 67)
 
@@ -49,7 +49,7 @@ The number `67`, the variable name `MARKDOWN` and the version `1` each appear on
 Everything from a game is untrusted.
 
 - Render from `meta.terminal` only. Never pass a terminal message to `renderMuddown`; its `muddown` field is only a fenced fallback (`terminalFallback`). The `terminal` envelope type is defined in `packages/shared` and in `SPECIFICATION.md` §6.5; §6.6 covers a server's text it did not write.
-- Text reaches the page only through `textContent` or `renderTextRuns` (which runs `escapeHtml` on every run); assigning any other string to `innerHTML` is forbidden.
+- Text reaches the page only through `textContent`, `renderTextRuns` (which runs `escapeHtml` on every run), or the steps of `MarkdownDrawer` (`markdown-html.ts`), which `applySteps` in `apps/website/src/lib/markdown-dom.ts` inserts with `insertAdjacentHTML`. `MarkdownDrawer` is the escaping boundary for Markdown: it escapes every text and attribute value, and leaf HTML comes only from it. Any other HTML string from a game is forbidden, and a change to the drawer's HTML is a security change.
 - Only checked numbers go into a `style` attribute (`text-runs.ts` validates colour bytes and emits hex).
 - No links are made from a telnet game's text (link policy `"none"`).
 - Client notices (connection state, input hidden, errors) are `client-notice` rows, visibly distinct from game output.

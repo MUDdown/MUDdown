@@ -46,8 +46,7 @@ MUDdown uses fenced container blocks (inspired by markdown-it-container and GFM 
 :::room{id="iron-gate" region="northkeep" lighting="dim" visited=true}
 # The Iron Gate
 
-A massive portcullis of blackened iron bars the passage north.
-The mechanism is **rusted**, but [fresh oil glistens on the gears](<cmd:examine gears>).
+A massive portcullis of blackened iron bars the passage north. The mechanism is **rusted**, but [fresh oil glistens on the gears](<cmd:examine gears>).
 
 ## Exits
 - [North](go:north) *(blocked)*
