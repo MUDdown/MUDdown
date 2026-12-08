@@ -49,6 +49,9 @@ describe("renderMarkdownMessage", () => {
   it("draws only the text of a link a browser could read as another site", () => {
     expect(html("[x](</\\evil.example>)", { links: "muddown" })).toBe('<p class="md-line">x</p>');
   });
+  it("draws only the text of a link whose destination holds a control character", () => {
+    for (const bad of ["</\t/evil.example>", "<https://a\u0000b>", "<cmd:look\u007f>"]) expect(html(`[x](${bad})`, { links: "muddown" })).toBe('<p class="md-line">x</p>');
+  });
   it("keeps a link's text formatting inside one link", () => {
     expect(html("[a **b**](/x)", { links: "muddown" })).toBe('<p class="md-line"><a href="/x">a <strong>b</strong></a></p>');
     expect(html("[a **b**](/x)", { links: "none" })).toBe('<p class="md-line">a <strong>b</strong></p>');
@@ -123,7 +126,7 @@ describe("MarkdownDrawer", () => {
       '<table class="md-table"><thead><tr class="md-line"><th scope="col">h</th></tr></thead><tbody></tbody></table>');
     expect(all).toBe(html(lines.join("\n"), { links: "none" }));
   });
-  it("reopens what a line needs in a new block, and drops nothing there", () => {
+  it("reopens what a line needs in a new block", () => {
     const reader = new LineReader();
     const drawer = new MarkdownDrawer({ links: "none" });
     for (const text of ["<details>", "<summary>s</summary>", "> - a"]) drawer.add(reader.line(text));
@@ -137,7 +140,23 @@ describe("MarkdownDrawer", () => {
     expect(steps.some((step) => step.op === "drop")).toBe(false);
     expect(stepsToHtml(steps)).toContain("<thead>");
   });
-  it("draws a summary that arrives first in a new block as a paragraph, dropping nothing", () => {
+  it("removes from the previous block a row that became a table header in a new block", () => {
+    const reader = new LineReader();
+    const drawer = new MarkdownDrawer({ links: "none" });
+    drawer.add(reader.line("| a |"));
+    drawer.newBlock();
+    const steps = drawer.add(reader.line("|---|"));
+    expect(steps[0]).toEqual({ op: "dropPrevious" });
+    expect(steps.filter((step) => step.op === "dropPrevious" || step.op === "drop")).toHaveLength(1);
+  });
+  it("removes nothing from a previous block when the message drew nothing there", () => {
+    const reader = new LineReader();
+    const drawer = new MarkdownDrawer({ links: "none" });
+    drawer.newBlock();
+    const result = reader.line("<summary>s</summary>");
+    expect(drawer.add(result).some((step) => step.op === "dropPrevious")).toBe(false);
+  });
+  it("draws a summary that arrives first in a new block as a paragraph, removing the placeholder from the previous block", () => {
     const reader = new LineReader();
     const drawer = new MarkdownDrawer({ links: "none" });
     expect(stepsToHtml(drawer.add(reader.line("<details>")))).toBe('<details class="md-section"><summary class="md-line">Details</summary></details>');
@@ -146,6 +165,7 @@ describe("MarkdownDrawer", () => {
     const result = reader.line("<summary>**s**</summary>");
     expect(result.replacesLast).toBe(true);
     const steps = drawer.add(result);
+    expect(steps[0]).toEqual({ op: "dropPrevious" });
     expect(steps.some((step) => step.op === "drop")).toBe(false);
     expect(stepsToHtml(steps)).toBe('<div class="md-section-rest"><p class="md-line"><strong>s</strong></p></div>');
   });

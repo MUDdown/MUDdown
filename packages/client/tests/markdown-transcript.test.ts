@@ -143,14 +143,33 @@ describe("MarkdownTranscript", () => {
     for (const table of [null, "all", 3, ["all"]]) expect(draw(table)).toBe(`<table class="md-table">${body}`);
   });
 
-  it("drops nothing when a summary replaces one shown before a prompt", () => {
+  it("removes the placeholder from the previous block when a summary replaces one shown before a prompt", () => {
     const t = new MarkdownTranscript({ links: "none" });
     t.part(narrative("m1", "<details>"));
     t.shown("prompt");
     const next = t.part(narrative("m2", "<summary>s</summary>", { continues: "m1" }));
     expect(next.sameBlock).toBe(false);
     expect(next.results[0].replacesLast).toBe(true);
+    expect(next.steps[0]).toEqual({ op: "dropPrevious" });
     expect(next.steps).not.toContainEqual({ op: "drop" });
+  });
+
+  it("removes a header row from the previous block when its delimiter row arrives after something else was shown", () => {
+    const t = new MarkdownTranscript({ links: "none" });
+    const head = t.part(narrative("m1", "| a | b |"));
+    expect(head.steps).toEqual([{ op: "leaf", html: '<p class="md-line">| a | b |</p>' }]);
+    t.shown("other");
+    const next = t.part(narrative("m2", "|---|---|\n| 1 | 2 |", { continues: "m1" }));
+    expect(next.sameBlock).toBe(false);
+    expect(next.steps).toEqual([
+      { op: "dropPrevious" },
+      { op: "open", tag: "table", attrs: { class: "md-table" } },
+      { op: "open", tag: "thead" },
+      { op: "leaf", html: '<tr class="md-line"><th scope="col">a</th><th scope="col">b</th></tr>' },
+      { op: "close" },
+      { op: "open", tag: "tbody" },
+      { op: "leaf", html: '<tr class="md-line"><td>1</td><td>2</td></tr>' },
+    ]);
   });
 
   it("drops the summary it replaces within one block", () => {

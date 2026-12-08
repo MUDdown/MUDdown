@@ -12,7 +12,8 @@ export type DrawStep =
   | { op: "open"; tag: string; attrs?: Record<string, string> }   // open a container inside the current one
   | { op: "close" }                                               // close the innermost open container
   | { op: "leaf"; html: string }                                  // a complete element, added to the current container
-  | { op: "drop" };                                               // remove the leaf added last
+  | { op: "drop" }                                                // remove the leaf added last, from the current container
+  | { op: "dropPrevious" };                                       // remove the leaf added last to the message's previous block; comes before any leaf of this block
 
 export type LinkPolicy = "muddown" | "none";
 export interface DrawerOptions { links: LinkPolicy; table?: TableHints }
@@ -105,6 +106,8 @@ export class MarkdownDrawer {
   private open: Frame[] = [];
   /** Whether a leaf has been drawn in the current block. */
   private drewLeaf = false;
+  /** Whether a leaf has been drawn in an earlier block. */
+  private drewBefore = false;
 
   // What the records so far have left open, which the next record may carry on.
   private sections: Frame[] = [];
@@ -130,6 +133,7 @@ export class MarkdownDrawer {
 
   /** The next lines go into a new, empty block: nothing is open there. */
   newBlock(): void {
+    this.drewBefore ||= this.drewLeaf;
     this.open = [];
     this.drewLeaf = false;
   }
@@ -140,8 +144,9 @@ export class MarkdownDrawer {
     result.lines.forEach((line, index) => {
       const replaces = index === 0 && result.replacesLast === true;
       // The drop comes before any container closes, while the leaf it removes is still the last one.
-      // A replacement that arrives first in a new block has nothing there to drop.
+      // A replacement that arrives first in a new block removes the line it replaces from the block before.
       if (replaces && this.drewLeaf) steps.push({ op: "drop" });
+      else if (replaces && this.drewBefore) steps.push({ op: "dropPrevious" });
       this.draw(line, replaces, replaces && !this.drewLeaf, steps);
     });
     return steps;
@@ -306,6 +311,9 @@ export function stepsToHtml(steps: DrawStep[]): string {
       case "drop":
         if (last >= 0) out[last] = "";
         last = -1;
+        break;
+      case "dropPrevious":
+        // The previous block is not in these steps.
         break;
     }
   }
