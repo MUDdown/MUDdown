@@ -11,7 +11,7 @@ items:
 :::room{id="blacksmith" region="market" lighting="fiery"}
 # Blacksmith's Forge
 
-Waves of heat roll from the open forge. An enormous bellows creaks rhythmically, feeding the coals to a white-hot glow. Racks of horseshoes, nails, and blades line the soot-stained walls. The [anvil](cmd:examine anvil) bears the dents of a thousand hammered days.
+Waves of heat roll from the open forge. An enormous bellows creaks rhythmically, feeding the coals to a white-hot glow. Racks of horseshoes, nails, and blades line the soot-stained walls. The [anvil](<cmd:examine anvil>) bears the dents of a thousand hammered days.
 
 ## Exits
 - [North](go:north) — Market Square

@@ -6,7 +6,7 @@ import { PLAYER_DEFAULTS, CLASS_STATS, WS_CLOSE_QUIT, WS_CLOSE_DISPLACED, CHARAC
 import { loadWorld, type WorldMap } from "./world.js";
 import {
   dirAliases, findItemByName, findNpcInRoom, findUnclaimedIndex,
-  escapeMarkdownLinkLabel, escapeMarkdownLinkDest, escapeDialogueText,
+  escapeMarkdownLinkLabel, linkDest, escapeDialogueText,
   resolveAttack, formatAttackLine, getPlayerAttackBonus, getPlayerDamage, getPlayerAc,
   resetPlayerAfterDefeat, stripHtmlComments, buildInventoryState, TokenBucket,
   getHelpEntry, helpEntries, buildHelpBlock, buildHelpTable, buildHintBlock, buildLoreBlock,
@@ -1382,10 +1382,10 @@ function sendDialogueNode(ws: WebSocket, npc: NpcDefinition, nodeId: string, nod
     for (const resp of node.responses) {
       const label = escapeMarkdownLinkLabel(resp.text);
       if (resp.next === null) {
-        const dest = escapeMarkdownLinkDest(`cmd:talk ${npc.id} end`);
+        const dest = linkDest(`cmd:talk ${npc.id} end`);
         lines.push(`- ["${label}"](${dest})`);
       } else {
-        const dest = escapeMarkdownLinkDest(`cmd:talk ${npc.id} ${resp.next}`);
+        const dest = linkDest(`cmd:talk ${npc.id} ${resp.next}`);
         lines.push(`- ["${label}"](${dest})`);
       }
     }
@@ -1422,7 +1422,7 @@ function sendLlmDialogue(ws: WebSocket, npc: NpcDefinition, result: GeneratedDia
     lines.push("## Responses");
     for (const resp of result.responses) {
       const label = escapeMarkdownLinkLabel(resp);
-      const dest = escapeMarkdownLinkDest(`cmd:talk ${npc.id} ${resp}`);
+      const dest = linkDest(`cmd:talk ${npc.id} ${resp}`);
       lines.push(`- ["${label}"](${dest})`);
     }
   }
@@ -1602,7 +1602,7 @@ function handleAttack(ws: WebSocket, session: PlayerSession, arg: string): void 
   lines.push(`@${session.name} HP: ${session.hp}/${session.maxHp}`);
   lines.push("");
   lines.push("## Actions");
-  lines.push(`- [Attack](cmd:attack ${escapeMarkdownLinkDest(npc.id)})`);
+  lines.push(`- [Attack](${linkDest(`cmd:attack ${npc.id}`)})`);
   lines.push(`- [Flee](cmd:flee)`);
   lines.push(":::");
 

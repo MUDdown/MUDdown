@@ -329,10 +329,10 @@ export function escapeMarkdownLinkLabel(text: string): string {
     .replace(/[\r\n]+/g, " ");
 }
 
-export function escapeMarkdownLinkDest(dest: string): string {
-  return dest.replace(/\\/g, "\\\\")
-    .replace(/\)/g, "\\)")
-    .replace(/[\r\n]+/g, "");
+/** A link destination in the dialect's form: line breaks, `<`, `>` and `\` removed; between `<` and `>` when it holds a space or a parenthesis. */
+export function linkDest(dest: string): string {
+  const clean = dest.replace(/[\r\n<>\\]/g, "");
+  return /[ ()]/.test(clean) ? `<${clean}>` : clean;
 }
 
 // ─── Dice Rolling ────────────────────────────────────────────────────────────

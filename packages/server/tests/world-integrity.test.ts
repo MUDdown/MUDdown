@@ -46,6 +46,22 @@ function wrappedParagraphs(dir: string): string[] {
   return found;
 }
 
+/** `file:line` of each game link in a room body whose target has a space and is not between angle brackets. */
+function spacedLinks(dir: string): string[] {
+  const found: string[] = [];
+  for (const file of roomFiles(dir)) {
+    const raw = readFileSync(file, "utf-8");
+    const match = raw.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
+    const offset = match ? match[0].split("\n").length - 1 : 0;
+    raw.slice(match ? match[0].length : 0).split(/\r?\n/).forEach((text, index) => {
+      if (/\]\((cmd|go|item|npc|player|help):[^)<>]* [^)]*\)/.test(text)) {
+        found.push(`${file}:${offset + index + 1}`);
+      }
+    });
+  }
+  return found;
+}
+
 function describeWorldInvariants(label: string, load: () => WorldMap, dir: string): void {
   describe(`world invariants — ${label}`, () => {
     let world: WorldMap;
@@ -175,6 +191,10 @@ function describeWorldInvariants(label: string, load: () => WorldMap, dir: strin
 
     it("room files have one line for each paragraph", () => {
       expect(wrappedParagraphs(dir)).toEqual([]);
+    });
+
+    it("room files put a game link's target between angle brackets when it has a space", () => {
+      expect(spacedLinks(dir)).toEqual([]);
     });
 
     it("every room frontmatter id matches its container id", () => {

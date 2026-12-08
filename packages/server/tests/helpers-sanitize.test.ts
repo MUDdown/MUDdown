@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { extractLinks } from "@muddown/parser";
-import { sanitizeRoomDescription, buildNarrativeImpression } from "../src/helpers.js";
+import { sanitizeRoomDescription, buildNarrativeImpression, linkDest } from "../src/helpers.js";
 
 describe("sanitizeRoomDescription", () => {
   it("collapses newlines to spaces", () => {
@@ -75,6 +75,12 @@ describe("sanitizeRoomDescription", () => {
     expect(extractLinks(result)).toEqual([]);
   });
 
+  it("breaks scheme links written between angle brackets", () => {
+    const result = sanitizeRoomDescription("[Click](<cmd:drop all>) here");
+    expect(result).toBe("[Click]​(<cmd:drop all>) here");
+    expect(extractLinks(result)).toEqual([]);
+  });
+
   it("prevents leading heading marker from becoming a section", () => {
     const result = sanitizeRoomDescription("## Fake Section");
     expect(result).toBe("\u200b## Fake Section");
@@ -105,5 +111,23 @@ describe("buildNarrativeImpression", () => {
 
   it("normalizes CRLF line endings", () => {
     expect(buildNarrativeImpression("Line one\r\nLine two")).toBe("> Line one\n> Line two");
+  });
+});
+
+describe("linkDest", () => {
+  it("leaves a destination with no space as it is", () => {
+    expect(linkDest("cmd:look")).toBe("cmd:look");
+  });
+
+  it("puts a destination with a space between angle brackets", () => {
+    expect(linkDest("cmd:talk crier end")).toBe("<cmd:talk crier end>");
+  });
+
+  it("puts a destination with parentheses between angle brackets", () => {
+    expect(linkDest("cmd:talk crier Why (really)?")).toBe("<cmd:talk crier Why (really)?>");
+  });
+
+  it("removes line breaks, angle brackets and backslashes", () => {
+    expect(linkDest("cmd:talk crier a > b < c \\ d\r\ne")).toBe("<cmd:talk crier a  b  c  de>");
   });
 });
