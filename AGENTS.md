@@ -12,10 +12,10 @@ Turborepo monorepo with npm workspaces:
 |---------|---------|
 | `packages/spec` | MUDdown specification (Markdown, no build) |
 | `packages/shared` | TypeScript types: wire protocol, blocks, links, items |
-| `packages/parser` | MUDdown parser (blocks, attributes, sections, links, frontmatter) |
+| `packages/parser` | MUDdown parser (blocks, attributes, sections, links, frontmatter); reads the Markdown Text dialect a line at a time (`LineReader`, `parseInline`) |
 | `packages/server` | WebSocket game server (Node.js + `ws`, port 3300) |
-| `packages/telnet` | Telnet client protocol and terminal text (parser, negotiation, decoder, colour codes, lines and prompts); no DOM |
-| `packages/client` | Framework-agnostic client library (renderer, connection, history, links, hints, inventory, telnet session, text-run renderer) |
+| `packages/telnet` | Telnet client protocol and terminal text (parser, negotiation, decoder, colour codes, lines and prompts, OSC 67 Markdown messages); no DOM |
+| `packages/client` | Framework-agnostic client library (renderer, connection, history, links, hints, inventory, telnet session, text-run renderer, Markdown drawing layer and transcript) |
 | `packages/bridge` | Telnet bridge — TLS proxy to WebSocket game server (port 2323) |
 | `packages/discord-bridge` | Discord bridge — bot proxy that lets Discord users play via DMs/embeds/buttons (no ANSI/OSC 8) |
 | `packages/harness` | End-to-end test harness — private server launcher, ack-driven session, stderr watch, `muddown-harness` CLI |
@@ -25,7 +25,7 @@ Turborepo monorepo with npm workspaces:
 | `apps/desktop` | Tauri v2 desktop app (macOS, Windows, Linux) |
 | `apps/terminal` | Terminal/CLI client (Node.js, ink) |
 
-Dependency graph: `server` → `shared`; `parser` → `shared`; `telnet` → `shared`; `client` → `telnet`, `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `harness` → `server`, `parser`, `shared`; `e2e` → `client`, `harness`, `server`, `parser`, `shared`, `website`; `website` → `spec` (reads Markdown at build time).
+Dependency graph: `server` → `shared`; `parser` → `shared`; `telnet` → `shared`; `client` → `parser`, `telnet`, `shared`; `bridge` → `client`, `shared`; `discord-bridge` → `client`, `parser`, `shared`; `mobile` → `client`, `shared`; `desktop` → `client`, `shared`; `terminal` → `client`, `shared`; `harness` → `server`, `parser`, `shared`; `e2e` → `client`, `harness`, `server`, `parser`, `shared`, `website`; `website` → `spec` (reads Markdown at build time).
 
 ## TypeScript Conventions
 
@@ -164,12 +164,12 @@ Detailed how-to guides live in `.github/skills/<name>/SKILL.md` (canonical) with
 
 | Skill | Purpose |
 |-------|---------|
-| `room-creation` | Create MUDdown room files (frontmatter, exits, sections) |
+| `room-creation` | Create MUDdown room files (frontmatter, exits, sections, the two Markdown world rules) |
 | `item-creation` | Create item definition JSON files (equippable, usable, fixed, recipes) |
 | `npc-creation` | Create NPC definitions with dialogue trees |
-| `muddown-format` | MUDdown markup format (container blocks, link schemes, wire protocol) |
+| `muddown-format` | MUDdown markup format (container blocks, link schemes, one line for each paragraph, wire protocol) |
 | `persistence` | Database abstraction, SQLite adapter, player/world save/load lifecycle, auth sessions |
-| `testing` | Testing conventions (vitest, fixtures, world integrity) |
+| `testing` | Testing conventions (vitest, fixtures, world integrity, the Markdown Text vector suites) |
 | `privacy` | Privacy compliance auditing (data collection, cookies, localStorage, policy alignment) |
 | `oauth-provider` | Add a new OAuth/OIDC identity provider (shared types, auth switches, server config, login button, env vars, tests) |
 | `mobile-testing` | Test the Expo React Native app on physical devices via Expo Go or iOS Simulator (LAN config, SDK alignment, entry point, simulators, OAuth) |
@@ -177,7 +177,7 @@ Detailed how-to guides live in `.github/skills/<name>/SKILL.md` (canonical) with
 | `osc8-bridge` | Add or modify OSC 8 hyperlink capabilities in the telnet bridge — NEW-ENVIRON negotiation, Mudlet `send:`/`prompt:` URIs, tooltip/menu `?config=` metadata, word-wrap envelope invariant |
 | `discord-bridge` | Work on the Discord-as-client bridge — renderer invariants, button `custom_id` encoding, no-auto-message rule, multi-character picker flow, public `/feed` subscriber |
 | `e2e-harness` | Write and run end-to-end tests against a private server (fixture world, ack-driven sessions, stderr watch, `muddown-harness` CLI, test rules) |
-| `telnet-client` | Work on the telnet client for the web (`packages/telnet`, telnet session and terminal text in `packages/client`, `/connect`) — option negotiation, escape sequences, untrusted-output rules, stub game and relay |
+| `telnet-client` | Work on the telnet client for the web (`packages/telnet`, telnet session and terminal text in `packages/client`, `/connect`) — option negotiation, escape sequences, OSC 67 Markdown messages and the link policy, untrusted-output rules, stub game and relay |
 | `stacked-prs` | Split large work into a GitHub PR stack with `gh stack` — layer ordering, stack branches on `origin` (the fork exception), DCO-safe commits, rebase/force-push confirmation, bottom-up squash merges |
 
 ### Maintaining Skills

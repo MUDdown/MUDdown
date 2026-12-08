@@ -72,6 +72,13 @@ The web client in `apps/website/src/pages/play.astro` handles these links:
 - `npc:` → sends `talk <target>` command
 - `help:` → sends `help <topic>` command
 
+### Markdown Text rules
+
+MUDdown's Markdown is the Markdown Text dialect (SPECIFICATION.md 0.2.0-draft). Two rules matter when writing content or server output:
+
+- **One line for each paragraph.** Every newline is a line break in the dialect (each line is read on its own), so do not wrap prose. Room files are tested for this.
+- **Links between angle brackets when the target has a space.** `[Examine](<cmd:examine anvil>)`. The target is taken as written in both forms. In server code use `linkDest()`; in room files `world-integrity.test.ts` fails a spaced target without brackets.
+
 ### Mapping to OSC 8 for Legacy MUD Clients
 
 The telnet bridge can translate these link schemes into OSC 8 hyperlinks that MUD clients implementing the Mudlet OSC 8 extensions (Mudlet, Fado, MudForge, …) render as native clickable links. The client must advertise the capability via NEW-ENVIRON USERVAR; the bridge then emits:

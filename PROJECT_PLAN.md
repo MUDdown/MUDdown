@@ -42,7 +42,7 @@ MUDdown reimagines Multi-User Dungeons for the modern era by replacing ANSI esca
 ```
 MUDdown/
 ├── packages/
-│   ├── spec/           ✅ MUDdown Specification v0.1.0 (draft)
+│   ├── spec/           ✅ MUDdown Specification v0.2.0 (draft)
 │   ├── shared/         ✅ TypeScript types for protocol, blocks, links, wire messages
 │   ├── parser/         ✅ MUDdown parser (blocks, attributes, sections, links, frontmatter)
 │   ├── server/         ✅ WebSocket game server with demo world
@@ -61,7 +61,7 @@ MUDdown/
 ```
 
 ### Specification (packages/spec/SPECIFICATION.md)
-The v0.1.0 draft covers:
+The v0.2.0 draft covers:
 - **Container blocks**: `:::room`, `:::npc`, `:::item`, `:::combat`, `:::dialogue`, `:::system`, `:::map`, plus `x-` extensions
 - **Interactive link schemes**: `cmd:`, `go:`, `item:`, `npc:`, `player:`, `help:`, `url:`
 - **Player mentions**: `[@Name](player:id)` syntax
@@ -167,7 +167,7 @@ Tie MUD rooms to GPS coordinates. Walk through your real neighborhood described 
 
 ### Phase 1 — Foundations (Current)
 - [x] Monorepo scaffold (Turborepo + npm workspaces)
-- [x] MUDdown specification v0.1.0 draft
+- [x] MUDdown specification v0.2.0 draft
 - [x] Shared TypeScript types
 - [x] MUDdown parser
 - [x] WebSocket game server with demo world
@@ -630,7 +630,7 @@ Implementation tasks:
 Let the MUDdown clients play any telnet game over a WebSocket relay, starting with StickMUD, and adopt the community standards (MTTS, MNES, OSC 67, OSC 8, GMCP, MCVP, MCMP) one project at a time. Design: [telnet web client spec](docs/superpowers/specs/2026-12-06-telnet-web-client-design.md). Plan for project 1: [telnet web client plan](docs/superpowers/plans/2026-12-06-telnet-web-client.md). Relay prerequisite: [StickMUD/mudrelay#1](https://github.com/StickMUD/mudrelay/issues/1). Skill: [`telnet-client`](.github/skills/telnet-client/SKILL.md).
 
 - [x] 1. Connect and play in coloured text — telnet core, TTYPE/MTTS, NAWS, NEW-ENVIRON/MNES, CHARSET, colour codes
-- [ ] 2. Markdown Text — OSC 67, the `MARKDOWN` capability, MUDdown's Markdown aligned with the standard's dialect, updating a block already on screen, the spec's section on terminal text
+- [x] 2. Markdown Text — OSC 67, the `MARKDOWN` capability, MUDdown's Markdown aligned with the standard's dialect, updating a block already on screen, the spec's section on terminal text. MUDdown's Markdown is now the Markdown Text dialect (`SPECIFICATION.md` 0.2.0-draft, with §6.5 terminal text and §6.6 text a server did not write). The parser reads it a line at a time (`LineReader`, `parseInline`); `packages/telnet` tracks OSC 67 messages and reports the `MARKDOWN` capability; `packages/client` draws them and keeps a transcript that updates a block already on screen; `/connect` plays telnet games with Markdown on. The standard's vectors run in three suites (parser, telnet, client), and two world rules keep rooms in the dialect. Deferred: clickable links from telnet games (project 3, with link policy `"none"` until then), the GMCP signal (project 4), a switch to turn Markdown off, and the other three renderers (project 6).
 - [ ] 3. Links — OSC 8 with its capability variables: `send:`, `prompt:`, web links, tooltips, menus, styles
 - [ ] 4. Sign-in and game data — GMCP, `Char.Login` 2, `gmcp:` links
 - [ ] 5. Vocabulary and media — MCVP (`Client.Vocabulary` 1), MCMP (`Client.Media` 2)

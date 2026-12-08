@@ -95,7 +95,7 @@ If a suite reveals wrong product behavior, do not fix it in the test change. Pin
 | room | `town-square` | region `testland` | bright; exits north → `armory`, east → `arena`, up → `parlor` |
 | room | `armory` | | exit south → `town-square` |
 | room | `arena` | | exit west → `town-square` |
-| room | `parlor` | | exit down → `town-square` |
+| room | `parlor` | | exit down → `town-square`; a fenced code block and a nested list (`## Shelves`) for the Markdown Text tests |
 | item | `brass-key` | `armory` | takeable, not equippable, not usable |
 | item | `iron-sword` | `armory` | equippable, slot `weapon`, `attackBonus` 2, `damage` `"1d6"` |
 | item | `stone-anvil` | `armory` | fixed (cannot be taken) |
