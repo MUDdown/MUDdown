@@ -5,3 +5,4 @@ export * from "./decoder.js";
 export * from "./ansi.js";
 export * from "./lines.js";
 export * from "./client.js";
+export * from "./markdown.js";
