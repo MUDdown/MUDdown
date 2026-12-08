@@ -11,7 +11,7 @@ export type LineEvent =
   | { kind: "line"; runs: TextRun[]; replaces: boolean }
   | { kind: "prompt"; runs: TextRun[]; replaces: boolean }
   | { kind: "bell" }
-  | { kind: "osc"; code: number; data: string; lineStart: boolean }; // lineStart: no character of the current line has arrived
+  | { kind: "osc"; code: number; data: string; lineStart: boolean }; // lineStart: no character has arrived since the line began or the last prompt mark
 
 function colorEqual(a: Color | undefined, b: Color | undefined): boolean {
   if (!a || !b) return a === b;
@@ -48,6 +48,8 @@ export class LineAssembler {
   private length = 0;
   private changed = false;
   private shown = false;
+  /** A prompt mark came after the last character. */
+  private marked = false;
 
   push(events: AnsiEvent[]): LineEvent[] {
     const out: LineEvent[] = [];
@@ -68,7 +70,7 @@ export class LineAssembler {
           out.push({ kind: "bell" });
           break;
         case "osc":
-          out.push({ kind: "osc", code: e.code, data: e.data, lineStart: this.length === 0 });
+          out.push({ kind: "osc", code: e.code, data: e.data, lineStart: this.length === 0 || this.marked });
           break;
       }
     }
@@ -77,6 +79,7 @@ export class LineAssembler {
 
   /** Called on GA/EOR from the server; `quiet()` is the caller's idle timer. */
   promptMark(): LineEvent[] {
+    this.marked = true;
     return this.prompt();
   }
 
@@ -113,6 +116,7 @@ export class LineAssembler {
     this.length = 0;
     this.changed = false;
     this.shown = false;
+    this.marked = false;
   }
 
   private append(text: string, style: TextStyle | undefined, out: LineEvent[]): void {
@@ -136,5 +140,6 @@ export class LineAssembler {
     else this.runs.push(style ? { text, style } : { text });
     this.length += text.length;
     this.changed = true;
+    this.marked = false;
   }
 }

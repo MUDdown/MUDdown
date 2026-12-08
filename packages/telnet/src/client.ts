@@ -1,5 +1,6 @@
 import { AnsiParser } from "./ansi.js";
-import { EOR, GA } from "./constants.js";
+import type { AnsiEvent } from "./ansi.js";
+import { EOR, GA, MARKDOWN_OSC } from "./constants.js";
 import { TolerantDecoder, encodeLine } from "./decoder.js";
 import { LineAssembler } from "./lines.js";
 import { MarkdownTracker } from "./markdown.js";
@@ -20,26 +21,24 @@ export class TelnetClient {
   private readonly decoder: TolerantDecoder;
   private readonly ansi = new AnsiParser();
   private readonly lines = new LineAssembler();
-  private readonly markdown: boolean;
   private readonly tracker: MarkdownTracker;
 
   constructor(options: TelnetClientOptions) {
     this.negotiator = new Negotiator(options);
     this.decoder = new TolerantDecoder(options.encoding ?? "utf-8");
-    this.markdown = options.markdown === true;
-    this.tracker = new MarkdownTracker({ enabled: this.markdown });
+    this.tracker = new MarkdownTracker({ enabled: options.markdown === true });
   }
 
   receive(chunk: Uint8Array): ClientEvent[] {
     const out: ClientEvent[] = [];
     for (const event of this.parser.push(chunk)) {
       if (event.kind === "data") {
-        out.push(...this.tracker.push(this.lines.push(this.ansi.push(this.decoder.decode(event.bytes)))));
+        out.push(...this.text(this.ansi.push(this.decoder.decode(event.bytes))));
       } else if (event.kind === "command" && (event.command === GA || event.command === EOR)) {
-        out.push(...this.tracker.push(this.lines.push(this.ansi.push(this.decoder.flush()))));
+        out.push(...this.text(this.ansi.push(this.decoder.flush())));
         out.push(...this.tracker.push(this.lines.promptMark()));
-        // With Markdown on, text ended by GA or EOR is a prompt and what follows starts a new line.
-        if (this.markdown) out.push(...this.cut());
+        // A prompt in a Markdown line, or before an on sequence that waits in it, is final: what follows starts a new line.
+        if (this.tracker.markdownInPlay) out.push(...this.cut());
       } else {
         out.push(...this.fromEffects(this.negotiator.handle(event)));
       }
@@ -62,6 +61,18 @@ export class TelnetClient {
 
   resize(cols: number, rows: number): ClientEvent[] {
     return this.fromEffects(this.negotiator.resize(cols, rows));
+  }
+
+  private text(events: AnsiEvent[]): ClientEvent[] {
+    const out: ClientEvent[] = [];
+    for (const e of events) {
+      const lines = this.lines.push([e]);
+      out.push(...this.tracker.push(lines));
+      // An on sequence right after a plain prompt opens a message at once: the prompt is final.
+      const [osc] = lines;
+      if (osc?.kind === "osc" && osc.code === MARKDOWN_OSC && osc.lineStart && this.tracker.lineIsMarkdown) this.lines.cut();
+    }
+    return out;
   }
 
   private cut(): TrackerEvent[] {

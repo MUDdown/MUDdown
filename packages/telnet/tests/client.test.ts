@@ -147,6 +147,32 @@ describe("TelnetClient with Markdown", () => {
       { kind: "markdown-line", message: 0, text: "# T", ranges: [] },
     ]);
   });
+  it("lets the next line replace a plain GA or EOR prompt, as with the option off", () => {
+    for (const mark of [GA, EOR]) {
+      const stream = bytes("> ", IAC, mark, "\r\nBob says hi\r\n");
+      const plain = new TelnetClient(options).receive(stream);
+      expect(plain).toEqual([
+        { kind: "prompt", runs: [{ text: "> " }], replaces: false },
+        { kind: "line", runs: [{ text: "> " }], replaces: true },
+        { kind: "line", runs: [{ text: "Bob says hi" }], replaces: false },
+      ]);
+      expect(markdown().receive(stream)).toEqual(plain);
+    }
+  });
+  it("opens the message at once when an on sequence follows a plain GA prompt in the same chunk", () => {
+    expect(markdown().receive(bytes("> ", IAC, GA, `${ON}# T\n`))).toEqual([
+      { kind: "prompt", runs: [{ text: "> " }], replaces: false },
+      { kind: "markdown-open", message: 0 },
+      { kind: "markdown-line", message: 0, text: "# T", ranges: [] },
+    ]);
+  });
+  it("ends a plain prompt at GA when an on sequence waits in it", () => {
+    expect(markdown().receive(bytes(`> ${ON}`, IAC, GA, "# T\n"))).toEqual([
+      { kind: "prompt", runs: [{ text: "> " }], replaces: false },
+      { kind: "markdown-open", message: 0 },
+      { kind: "markdown-line", message: 0, text: "# T", ranges: [] },
+    ]);
+  });
   it("starts a new line on GA even when the quiet wait already showed the prompt", () => {
     const client = markdown();
     client.receive(bytes("> "));

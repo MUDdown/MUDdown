@@ -124,6 +124,14 @@ describe("LineAssembler", () => {
     lines.cut();
     expect(lines.push(new AnsiParser().push("\x1b]67;1\x07"))).toEqual([{ kind: "osc", code: 67, data: "1", lineStart: true }]);
   });
+  it("counts an OSC right after a prompt mark as at line start, until the next character", () => {
+    const lines = new LineAssembler();
+    lines.push(new AnsiParser().push("> "));
+    lines.promptMark();
+    expect(lines.push(new AnsiParser().push("\x1b]67;1\x07"))).toEqual([{ kind: "osc", code: 67, data: "1", lineStart: true }]);
+    lines.push(new AnsiParser().push("x"));
+    expect(lines.push(new AnsiParser().push("\x1b]67;1\x07"))).toEqual([{ kind: "osc", code: 67, data: "1", lineStart: false }]);
+  });
   it("does not merge runs whose styles differ only in their link", () => {
     expect(new LineAssembler().push([t("a", { bold: true, link: "send:x" }), t("b", bold), nl])).toEqual([
       { kind: "line", runs: [{ text: "a", style: { bold: true, link: "send:x" } }, { text: "b", style: bold }], replaces: false },

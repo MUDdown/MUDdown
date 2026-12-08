@@ -137,6 +137,11 @@ export class MarkdownTracker {
     return this.message !== undefined;
   }
 
+  /** True when the unfinished line is Markdown or an on sequence waits in it: a prompt ended by GA or EOR is final. */
+  get markdownInPlay(): boolean {
+    return this.message !== undefined || this.waiting.at(-1)?.kind === "on";
+  }
+
   /** The assembler forgot its unfinished line (after a final prompt, or after input was sent). */
   lineEnded(): TrackerEvent[] {
     const out: TrackerEvent[] = [];
