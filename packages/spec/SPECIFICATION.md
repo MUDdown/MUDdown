@@ -1,8 +1,8 @@
 # MUDdown Specification
 
-**Version**: 0.1.0-draft  
+**Version**: 0.2.0-draft  
 **Status**: Draft  
-**Date**: 2026-05-09
+**Date**: 2026-12-07
 
 ## 1. Introduction
 
@@ -10,15 +10,28 @@ MUDdown is an extended Markdown format for describing interactive text-based gam
 
 1. **Human-readable** as plain text
 2. **Machine-parseable** for game clients and AI agents
-3. **Backward-compatible** with CommonMark Markdown
+3. **Built on a Markdown standard**: the Markdown Text dialect, a subset of CommonMark and GitHub Flavored Markdown read one line at a time
 4. **Accessible** to screenreaders without transformation
 
-A MUDdown document is valid Markdown. Any standard Markdown renderer will produce a reasonable output. MUDdown-aware clients unlock interactive features: clickable commands, structured game state, and semantic understanding of rooms, NPCs, items, and events.
+MUDdown's Markdown is the dialect defined by the *Markdown Text for MUDs* standard, version 1, with MUDdown's container blocks (§3) and game link schemes (§4) added. The dialect is CommonMark with the tables, strikethrough and task lists of GitHub Flavored Markdown, read one line at a time. A pinned copy of the standard, with its test vectors, lives in `packages/spec/standards/markdown-text/`. Where this specification and the standard differ on how a line of Markdown reads, the standard governs.
+
+A stock Markdown renderer with line breaks turned on shows most of a MUDdown document as a MUDdown client does; §1.1 lists where they part. MUDdown-aware clients read it by the dialect's rules and unlock interactive features: clickable commands, structured game state, and semantic understanding of rooms, NPCs, items, and events.
+
+### 1.1 Writing Markdown Text
+
+The standard's rules are the reference. What a writer most needs to know:
+
+- **Every newline is a line break.** Each line is read on its own, so two lines of text are two paragraphs, shown one under the other. Write each paragraph on one line, with a blank line between paragraphs, and a stock renderer shows the same. Emphasis, a code span or a link that is not closed on the line that opens it is shown as typed.
+- **What is left out.** Raw HTML (apart from the `<details>`, `<summary>` and `</details>` lines of a collapsible section), entities, setext headings, code blocks made by indenting, and reference-style links and link definitions. A client shows each as typed.
+- **Where it differs from a stock parser.** There is no lazy continuation: a line after a list item or a quoted line joins it only if it is indented to the item's text or marked as quoted. A table needs its delimiter row under the header row, and every row starts with `|`. A link destination ends at the first space, so a game link whose target holds a space is written between angle brackets (§4). The standard's section "Differences from a Stock Parser" lists every case, with the test vectors that show it.
+- **Text whose columns line up**, such as a map, goes in a fenced code block (§3.7).
+
+The `:::` fence lines of container blocks are MUDdown's own. The lines between them are Markdown Text.
 
 ## 2. Design Principles
 
 - **Text is the truth**: The Markdown source is the canonical representation. Visual rendering is a presentation layer.
-- **Progressive enhancement**: A terminal that renders plain Markdown is a valid MUDdown client. Richer clients add interactivity.
+- **Progressive enhancement**: A client that reads the Markdown Text dialect and nothing more is a valid MUDdown client (§10). Richer clients add interactivity.
 - **Semantic over decorative**: Use structure (headings, lists, attributes) rather than visual styling to convey meaning.
 - **AI-legible**: All game constructs are expressible as structured data that LLMs and tool-calling agents can parse and act on.
 
@@ -33,7 +46,7 @@ MUDdown uses fenced container blocks (inspired by markdown-it-container and GFM 
 # The Iron Gate
 
 A massive portcullis of blackened iron bars the passage north.
-The mechanism is **rusted**, but [fresh oil glistens on the gears](cmd:examine gears).
+The mechanism is **rusted**, but [fresh oil glistens on the gears](<cmd:examine gears>).
 
 ## Exits
 - [North](go:north) *(blocked)*
@@ -66,8 +79,8 @@ The mechanism is **rusted**, but [fresh oil glistens on the gears](cmd:examine g
 A stocky dwarf in dented chainmail. He appears to be sleeping off last night's ale.
 
 ## Dialogue
-- [Ask about the gate](cmd:ask guard about gate)
-- [Wake him up](cmd:wake guard)
+- [Ask about the gate](<cmd:ask guard about gate>)
+- [Wake him up](<cmd:wake guard>)
 
 ## Inventory
 - Iron shortsword
@@ -112,9 +125,9 @@ The **Town Guard** retaliates with an iron shortsword...
 The guard blinks and reaches for his sword.
 
 ## Responses
-- ["I'm a friend."](cmd:say I'm a friend) — *Persuasion DC 12*
-- ["None of your business."](cmd:say None of your business) — *Intimidation DC 15*
-- [Attack](cmd:attack guard)
+- ["I'm a friend."](<cmd:say I'm a friend>) — *Persuasion DC 12*
+- ["None of your business."](<cmd:say None of your business>) — *Intimidation DC 15*
+- [Attack](<cmd:attack guard>)
 :::
 ```
 
@@ -171,7 +184,7 @@ MUDdown extends Markdown link syntax to encode game commands. The URL scheme det
 
 | Scheme | Purpose | Example |
 |--------|---------|---------|
-| `cmd:` | Execute arbitrary command | `[open chest](cmd:open chest)` |
+| `cmd:` | Execute arbitrary command | `[open chest](<cmd:open chest>)` |
 | `go:` | Move in a direction | `[North](go:north)` |
 | `item:` | Reference an item | `[Rusty Key](item:rusty-key)` |
 | `npc:` | Reference an NPC | `[sleeping guard](npc:guard-7)` |
@@ -180,6 +193,8 @@ MUDdown extends Markdown link syntax to encode game commands. The URL scheme det
 | `url:` | External hyperlink | `[wiki](url:https://muddown.com/wiki)` |
 
 Links without a recognized scheme are treated as standard Markdown links.
+
+A destination ends at the first space, so a target that holds a space MUST be written between angle brackets: `[open chest](<cmd:open chest>)`. Written without them, such a link is shown as typed (§1.1). A target that holds a parenthesis SHOULD be written between them too. Any other target MAY be written either way: `[North](go:north)` and `[North](<go:north>)` are the same link. In both forms the target is taken as written, with no percent-decoding. A server MUST NOT put `<`, `>`, a backslash or a line break in a target.
 
 ### 4.1 Player Mentions
 
@@ -191,7 +206,7 @@ A YAML frontmatter block at the top of a MUDdown document provides machine-reada
 
 ```markdown
 ---
-muddown: 0.1.0
+muddown: 0.2.0
 server: Northkeep
 region: northkeep
 timestamp: 2026-03-27T10:30:00Z
@@ -588,7 +603,7 @@ For AI agents, the current game state can be serialized as a single MUDdown docu
 
 ```markdown
 ---
-muddown: 0.1.0
+muddown: 0.2.0
 context: player-state
 player: Tharion
 ---
@@ -619,6 +634,24 @@ player: Tharion
 - Interactive links include descriptive text suitable for screenreaders
 - Clients MUST NOT rely solely on color or visual formatting to convey game information
 
+### 8.1 Messages
+
+- `narrative` and `terminal` messages are shown in the client's output log region (`role="log"` with `aria-live="polite"`), as §6.5 says for terminal text. This includes the Markdown messages a client makes from a telnet game's text (§6.2.1).
+- Every mark has a spoken name. A client that draws a mark (§6.2.1) MUST give it an accessible name, such as "Status: busy". A mark sent as a colour gets a name the client chooses. When an update (§6.2.2) changes the mark, the name changes with it.
+- A server MUST NOT rely on a mark alone to say something. What the mark says is also in the message's text, so a client that does not draw marks loses nothing.
+- When a line takes a prompt's place (§6.5), a client SHOULD NOT make a screen reader announce the prompt's text a second time.
+
+### 8.2 Markdown Text
+
+A client knows what each line of Markdown Text is, and SHOULD pass that on to assistive technology where the platform allows:
+
+- A heading is a heading at the level sent, so that a screen reader can say "heading level 2" and move between headings.
+- A list is a list, nested as sent. A numbered item keeps the number it was sent with.
+- A table's header row is made of header cells for its columns, so that each cell can be read with its column's header. With `rowHeaders` (§6.2.1), the first cell of each row is the header of its row. The delimiter row, and the lines and shading a client draws, are not read.
+- A collapsible section's summary is a button that says its state, collapsed or expanded, and can be reached and toggled from the keyboard. Links inside a folded section cannot be reached until it is unfolded.
+- A task's state is said in words with its text, such as "not checked, Feed the cat". A client MUST NOT leave it to the shape of the box alone. When an update (§6.2.2) changes a task, a client SHOULD announce the task and its new state.
+- A screen reader hears the text, never Markdown's markers.
+
 ## 9. Extensibility
 
 Custom container blocks are permitted using the `x-` prefix:
@@ -635,9 +668,13 @@ Unknown block types MUST be rendered as blockquote-styled containers by conformi
 
 | Level | Requirements |
 |-------|-------------|
-| **MUDdown Text** | Renders all content as valid Markdown. Ignores container attributes and link schemes. |
-| **MUDdown Interactive** | Parses container blocks and interactive links. Executes `cmd:` and `go:` links as game commands. |
-| **MUDdown Full** | Supports wire protocol, AI hooks, accessibility roles, and federation. |
+| **MUDdown Text** | Renders all content as Markdown Text (§1.1). Ignores container attributes and link schemes. |
+| **MUDdown Interactive** | Parses container blocks and interactive links, in both link forms (§4). Executes `cmd:` and `go:` links as game commands. |
+| **MUDdown Full** | Supports wire protocol, AI hooks, accessibility roles (§8), and federation. |
+
+- Reading the Markdown Text dialect is part of every level, from MUDdown Text up.
+- Marks, table hints and updates (§6.2.1, §6.2.2) are optional at every level. A client that supports one follows its rules there and in §8.
+- Terminal text (§6.5) belongs to the wire protocol, and so to MUDdown Full. A client that does not read `meta.terminal` shows the envelope's `muddown`, a fenced code block, which is valid at every level.
 
 ---
 

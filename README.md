@@ -84,7 +84,7 @@ MUDdown extends standard Markdown with game-specific container blocks and link s
 # The Iron Gate
 
 A massive portcullis of blackened iron bars the passage north.
-The mechanism is **rusted**, but you notice [fresh oil on the gears](cmd:examine gears).
+The mechanism is **rusted**, but you notice [fresh oil on the gears](<cmd:examine gears>).
 
 ## Exits
 - [North](go:north) *(blocked)*

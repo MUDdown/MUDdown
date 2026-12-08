@@ -76,13 +76,13 @@ When a player talks to an NPC, the server emits a `:::dialogue` block:
 *The town crier straightens his cap and peers at you expectantly.*
 
 ## Responses
-- ["What's happening in town?"](cmd:talk crier news)
-- ["Where should I go?"](cmd:talk crier directions)
-- ["Never mind."](cmd:talk crier end)
+- ["What's happening in town?"](<cmd:talk crier news>)
+- ["Where should I go?"](<cmd:talk crier directions>)
+- ["Never mind."](<cmd:talk crier end>)
 :::
 ```
 
-Response links use `cmd:talk <npc-id> <next-node>` or `cmd:talk <npc-id> end` when `next` is `null`.
+Response links run `talk <npc-id> <next-node>`, or `talk <npc-id> end` when `next` is `null`, as a `cmd:` link written between angle brackets because the command holds spaces.
 
 ## Referencing NPCs in Rooms
 
