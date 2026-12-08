@@ -93,6 +93,29 @@ describe("sanitizeRoomDescription", () => {
     expect(extractLinks(result)).toEqual([]);
   });
 
+  it.each([
+    "https://evil.example",
+    "http://evil.example/path?q=1",
+    "xhttps://evil.example",
+    "HTTPS://evil.example",
+    "<https://evil.example>",
+    "<http://evil.example>",
+    "<mailto:someone@evil.example>",
+    "[x](https://evil.example)",
+    "[x](<https://evil.example>)",
+    "[x](mailto:someone@evil.example)",
+    "[x](HTTPS://evil.example)",
+  ])("leaves no web link that the dialect reads in %s", (text) => {
+    const result = sanitizeRoomDescription(`A ${text} here`);
+    expect(parseInline(result).spans.filter((s) => s.link)).toEqual([]);
+    expect(result).not.toMatch(/(https?|mailto):/i);
+  });
+
+  it("breaks a web address with a zero-width space after its scheme", () => {
+    expect(sanitizeRoomDescription("See https://evil.example now")).toBe("See https\u200b://evil.example now");
+    expect(sanitizeRoomDescription("<mailto:a@evil.example>")).toBe("<mailto\u200b:a@evil.example>");
+  });
+
   it("prevents leading heading marker from becoming a section", () => {
     const result = sanitizeRoomDescription("## Fake Section");
     expect(result).toBe("\u200b## Fake Section");

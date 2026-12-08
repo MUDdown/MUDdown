@@ -974,7 +974,8 @@ export function buildHintContext(input: BuildHintContextInput): HintContext {
  * Sanitize LLM-generated description text for safe injection into MUDdown.
  * Collapses newlines to spaces, neutralizes container-block sequences,
  * breaks every inline markdown link (a zero-width space after each `]` that
- * precedes `(`), and prevents a leading heading marker
+ * precedes `(`), breaks every web address and autolink (a zero-width space
+ * between `http`, `https` or `mailto` and its `:`), and prevents a leading heading marker
  * from being interpreted as a section/header when injected at line start.
  */
 export function sanitizeRoomDescription(text: string): string {
@@ -982,6 +983,7 @@ export function sanitizeRoomDescription(text: string): string {
     .replace(/\r?\n/g, " ")
     .replace(/:{3,}/g, (m) => "\u200b" + m)
     .replace(/\]\(/g, "]\u200b(")
+    .replace(/(https?|mailto):/gi, "$1\u200b:")
     .trim();
 
   return sanitized.replace(/^(#+)(\s)/, "\u200b$1$2");
