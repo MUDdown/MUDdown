@@ -21,6 +21,13 @@ interface Fence {
   first: boolean;
 }
 
+/** An open list item. */
+interface OpenItem {
+  marker: "bullet" | "ordered";
+  /** Column the item's text starts at, one space after its marker. */
+  column: number;
+}
+
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 
 /** The ranges that fall within `text.slice(start, end)`, cut to it and counted from `start`. */
@@ -53,21 +60,21 @@ export class LineReader {
   // Block state carried from one line to the next.
   /** The open code block, if any. */
   private fence: Fence | null = null;
-  /** Quote depth of the last line read outside a code block. */
+  /** Quote depth of the last line read that was not blank or code. */
   private quote = 0;
+  /** The open list items, outermost first. */
+  private list: OpenItem[] = [];
 
   /** Read one Markdown line (no line end, escape sequences already removed). */
   line(text: string, ranges?: StyleRange[]): ReadResult {
-    if (text.length > MAX_LINE_LENGTH) return { lines: [this.asTyped(text, ranges)] };
+    const blank = !/[^ \t]/.test(text);
+    if (text.length > MAX_LINE_LENGTH && !blank) return { lines: [this.asTyped(text, ranges)] };
 
     // Rule 1: inside an open code block, the line closes the block or is a line of code.
     if (this.fence) return { lines: this.codeLine(this.fence, text, ranges) };
 
-    // Rule 2: a line of nothing but spaces and tabs is a blank line.
-    if (!/[^ \t]/.test(text)) {
-      this.quote = 0;
-      return { lines: [{ kind: "blank" }] };
-    }
+    // Rule 2: a line of nothing but spaces and tabs is a blank line. A blank line closes nothing.
+    if (blank) return { lines: [{ kind: "blank" }] };
 
     // Rule 3: leading spaces are counted and dropped, a tab as four, and trailing spaces are dropped.
     let end = text.length;
@@ -89,9 +96,11 @@ export class LineReader {
       skipSpaces();
     }
     if (quote > MAX_QUOTE_DEPTH) return { lines: [this.asTyped(text, ranges)] };
-    this.quote = quote;
     const depth = quote > 0 ? { quote } : {};
     if (at >= end) return { lines: [{ kind: "blank", ...depth }] };
+    // A list inside a quote and a list outside it are never one list.
+    if (quote !== this.quote) this.list = [];
+    this.quote = quote;
     const content = text.slice(at, end);
 
     // Rule 6: three or more backticks or tildes open a code block, outside a quote.
@@ -99,6 +108,7 @@ export class LineReader {
     if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
       this.fence = { char: fence[1][0] === "`" ? "`" : "~", length: fence[1].length, indent, first: true };
       if (fence[2] !== "") this.fence.language = fence[2];
+      this.list = [];
       return { lines: [] };
     }
 
@@ -116,11 +126,35 @@ export class LineReader {
         to = run;
         while (to > from && isSpace(text[to - 1])) to--;
       }
+      this.list = [];
       return { lines: [{ kind: "heading", level: HEADING_LEVELS[heading[1].length - 1], ...depth, ...inline(text, ranges, from, to) }] };
     }
 
     // Rule 9: three or more of one of `-`, `*` and `_`, with only spaces between, make a rule.
-    if (/^([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(content)) return { lines: [{ kind: "rule", ...depth }] };
+    if (/^([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(content)) {
+      this.list = [];
+      return { lines: [{ kind: "rule", ...depth }] };
+    }
+
+    // Rules 10 and 11: close every open item whose text starts beyond this line's indentation.
+    while (this.list.length > 0 && this.list[this.list.length - 1].column > indent) this.list.pop();
+
+    // Rule 10: a list marker, a space and some text make an item, nested in the deepest item still open.
+    const item = /^(?:[-*+]|(\d{1,9})[.)])[ \t]+(?=[^ \t])/.exec(content);
+    if (item) {
+      if (this.list.length === MAX_LIST_DEPTH) return { lines: [{ kind: "paragraph", ...depth, ...typed(text, ranges, at, end) }] };
+      const marker = item[1] === undefined ? { marker: "bullet" as const } : { marker: "ordered" as const, number: Number(item[1]) };
+      // The text starts one space after the marker; further spaces are dropped, and a task's box is part of the text.
+      this.list.push({ marker: marker.marker, column: indent + item[0].trimEnd().length + 1 });
+      let from = at + item[0].length;
+      const box = /^\[([ xX])\][ \t]+(?=[^ \t])/.exec(text.slice(from, end));
+      const task = box ? { task: box[1] === " " ? ("open" as const) : ("done" as const) } : {};
+      if (box) from += box[0].length;
+      return { lines: [{ kind: "item", list: this.list.length, ...marker, ...task, ...depth, ...inline(text, ranges, from, end) }] };
+    }
+
+    // Rule 11: a line of text continues the deepest item still open.
+    if (this.list.length > 0) return { lines: [{ kind: "continuation", list: this.list.length, ...depth, ...inline(text, ranges, at, end) }] };
 
     // Rule 12: any other line is a paragraph.
     return { lines: [{ kind: "paragraph", ...depth, ...inline(text, ranges, at, end) }] };
@@ -133,6 +167,7 @@ export class LineReader {
   end(): void {
     this.fence = null;
     this.quote = 0;
+    this.list = [];
   }
 
   /** Rule 1: close the open code block, or read a line of code. */
@@ -158,8 +193,10 @@ export class LineReader {
     return [line];
   }
 
-  /** A line beyond a limit: a paragraph holding the line as typed. */
+  /** A line beyond a limit: a paragraph outside any quote, holding the line as typed. It ends any open list. */
   private asTyped(text: string, ranges: StyleRange[] | undefined): MarkdownLine {
+    this.quote = 0;
+    this.list = [];
     let start = 0;
     while (isSpace(text[start])) start++;
     let end = text.length;
