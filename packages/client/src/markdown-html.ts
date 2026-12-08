@@ -341,7 +341,7 @@ export function validStyles(value: unknown, lines: number): StyleRange[][] | und
 
 const CONTAINER_FENCES = [/^:::[\w-]+\{[^}]*\}\s*$/, /^:::[\w-]+\s*$/, /^:::\s*$/];
 
-/** Draw one whole message: remove container fence lines, read every line, end, draw. */
+/** Draw one whole message: remove container fence lines outside code blocks, read every line, end, draw. */
 export function renderMarkdownMessage(muddown: string, options: { links?: LinkPolicy; styles?: StyleRange[][]; table?: TableHints } = {}): string {
   const drawer = new MarkdownDrawer({ links: options.links ?? "none", table: options.table });
   const reader = new LineReader();
@@ -349,7 +349,7 @@ export function renderMarkdownMessage(muddown: string, options: { links?: LinkPo
   const styles = validStyles(options.styles, muddown.split("\n").length);
   const lines = muddown === "" ? [] : muddown.split("\n");
   lines.forEach((text, i) => {
-    if (CONTAINER_FENCES.some((fence) => fence.test(text))) return;
+    if (!reader.inCode && CONTAINER_FENCES.some((fence) => fence.test(text))) return;
     steps.push(...drawer.add(reader.line(text, styles?.[i])));
   });
   reader.end();

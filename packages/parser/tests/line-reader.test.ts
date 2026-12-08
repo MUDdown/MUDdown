@@ -15,6 +15,17 @@ describe("LineReader", () => {
     const lines = ["```", "a", "b", "```", "```", "c", "```"].flatMap((text) => reader.line(text).lines);
     expect(lines.map((line) => line.kind === "code" && line.first === true)).toEqual([true, false, true]);
   });
+  it("says whether a code block is open", () => {
+    const reader = new LineReader();
+    const seen = ["text", "```", "a", "```", "~~~", "~~~"].map((text) => {
+      reader.line(text);
+      return reader.inCode;
+    });
+    expect(seen).toEqual([false, true, true, false, true, false]);
+    reader.line("```");
+    reader.end();
+    expect(reader.inCode).toBe(false);
+  });
   it("shows a ninth level of quote as a paragraph", () => {
     expect(new LineReader().line("> ".repeat(9) + "deep").lines[0]).toMatchObject({ kind: "paragraph" });
   });
