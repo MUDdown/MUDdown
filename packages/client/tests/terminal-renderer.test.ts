@@ -706,3 +706,13 @@ A bustling plaza with a **stone fountain** in the center.
     expect(links.some(l => l.command === "examine rusty-key")).toBe(true);
   });
 });
+
+describe("renderTerminal — command link between angle brackets", () => {
+  for (const linkMode of ["plain", "numbered", "osc8", "osc8-send"] as const) {
+    it(`${linkMode} mode matches the plain form`, () => {
+      const angled = renderTerminal("- [Attack](<cmd:attack goblin>)", { ansi: false, linkMode });
+      const plain = renderTerminal("- [Attack](cmd:attack goblin)", { ansi: false, linkMode });
+      expect(angled).toEqual(plain);
+    });
+  }
+});

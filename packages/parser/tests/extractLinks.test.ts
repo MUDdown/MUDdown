@@ -101,3 +101,14 @@ describe("extractLinks", () => {
     ]);
   });
 });
+
+describe("command link between angle brackets", () => {
+  it("reads the same link as the plain form", () => {
+    expect(extractLinks("[open chest](<cmd:open chest>)")).toEqual(extractLinks("[open chest](cmd:open chest)"));
+    expect(extractLinks("[open chest](<cmd:open chest>)")).toEqual([{ scheme: "cmd", target: "open chest", displayText: "open chest" }]);
+  });
+
+  it("rejects a target that contains a closing angle bracket", () => {
+    expect(extractLinks("[x](<cmd:a>b>)")).toEqual([]);
+  });
+});

@@ -29,8 +29,9 @@ export function inlineFormat(line: string): string {
     .replace(/\*([^*]+)\*/g, "<em>$1</em>")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(
-      /\[([^\]]+)\]\((cmd|go|item|npc|player|help):([^)]*)\)/g,
-      '<a href="#" data-scheme="$2" data-target="$3" class="game-link">$1</a>',
+      /\[([^\]]+)\]\((?:&lt;(cmd|go|item|npc|player|help):((?:(?!&lt;|&gt;).)*)&gt;|(cmd|go|item|npc|player|help):([^)]*))\)/g,
+      (_m, text: string, s1?: string, t1?: string, s2?: string, t2?: string) =>
+        `<a href="#" data-scheme="${s1 ?? s2}" data-target="${t1 ?? t2}" class="game-link">${text}</a>`,
     )
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, text: string, url: string) => {
       if (/^https?:\/\//i.test(url)) {

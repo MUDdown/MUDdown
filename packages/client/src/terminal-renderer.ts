@@ -506,9 +506,9 @@ function terminalInlineFormat(
   const linkStyle = isPlain ? identity : (s: string) => chalk.underline(s);
   const dim = isPlain ? identity : (s: string) => chalk.dim(s);
   result = result.replace(
-    /\[([^\]]+)\]\((cmd|go|item|npc|player|help):([^)]*)\)/g,
-    (_m, display: string, scheme: string, target: string) =>
-      renderGameLink(display, scheme, target, mode, links, linkStyle, dim, features),
+    /\[([^\]]+)\]\((?:<(cmd|go|item|npc|player|help):([^<>]*)>|(cmd|go|item|npc|player|help):([^)]*))\)/g,
+    (_m, display: string, s1?: string, t1?: string, s2?: string, t2?: string) =>
+      renderGameLink(display, s1 ?? s2 ?? "", t1 ?? t2 ?? "", mode, links, linkStyle, dim, features),
   );
 
   // External URLs — render as OSC 8 hyperlinks whenever an OSC 8 mode

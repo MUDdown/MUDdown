@@ -126,3 +126,14 @@ describe("renderMuddown", () => {
     expect(html).toContain("<strong>bold</strong>");
   });
 });
+
+describe("command link between angle brackets", () => {
+  it("renders the same as the plain form", () => {
+    expect(inlineFormat("[open chest](<cmd:open chest>)")).toBe(inlineFormat("[open chest](cmd:open chest)"));
+    expect(inlineFormat("[open chest](<cmd:open chest>)")).toContain('data-target="open chest"');
+  });
+
+  it("does not link an unknown scheme", () => {
+    expect(inlineFormat("[x](<javascript:alert(1)>)")).not.toContain("<a");
+  });
+});
