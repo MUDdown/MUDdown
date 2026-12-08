@@ -353,9 +353,44 @@ export interface TextStyle {
   fg?: Color; bg?: Color;
   bold?: true; faint?: true; italic?: true; underline?: true;
   strike?: true; overline?: true; inverse?: true;
+  link?: string;   // address of an OSC 8 hyperlink covering the text. Recorded; never drawn or activated.
 }
 
 export interface TextRun { text: string; style?: TextStyle }
+
+/** A range of a line's text, in UTF-16 units, and the style that arrived with it. */
+export interface StyleRange { start: number; length: number; style: TextStyle }
+
+export interface MarkdownLink { destination: string; title?: string }
+
+/** A styled range of a line's content text. Spans are in order and do not overlap. */
+export interface MarkdownSpan {
+  start: number; length: number;
+  bold?: true; italic?: true; strike?: true; code?: true;   // set by Markdown
+  link?: MarkdownLink;                                      // a Markdown link
+  style?: TextStyle;                                        // what arrived from outside Markdown
+}
+
+export interface MarkdownCell { text: string; spans?: MarkdownSpan[] }
+export type ColumnAlign = "left" | "center" | "right" | "none";
+
+interface MarkdownLineBase { quote?: number; section?: number }
+interface MarkdownTextLine extends MarkdownLineBase { text: string; spans?: MarkdownSpan[] }
+type TaskState = "open" | "done";
+
+/** One line a client shows, as VECTORS.md defines it. Depths count from 1 and are left out at 0. */
+export type MarkdownLine =
+  | (MarkdownLineBase & { kind: "blank" })
+  | (MarkdownLineBase & { kind: "rule" })
+  | (MarkdownTextLine & { kind: "paragraph" })
+  | (MarkdownTextLine & { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6 })
+  | (MarkdownTextLine & { kind: "item"; list: number; marker: "bullet"; task?: TaskState })
+  | (MarkdownTextLine & { kind: "item"; list: number; marker: "ordered"; number: number; task?: TaskState })
+  | (MarkdownTextLine & { kind: "continuation"; list: number })
+  | (MarkdownTextLine & { kind: "code"; language?: string; first?: true })   // `first`: the first line of its code block; not in the vectors
+  | (MarkdownLineBase & { kind: "tableHeader"; align: ColumnAlign[]; cells: MarkdownCell[] })
+  | (MarkdownLineBase & { kind: "tableRow"; cells: MarkdownCell[] })
+  | (MarkdownTextLine & { kind: "summary"; section: number; open?: true });
 
 export interface TerminalMessage {
   v: 1;
