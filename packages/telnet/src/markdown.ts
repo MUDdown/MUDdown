@@ -1,6 +1,7 @@
 import { MARK_NAMES } from "@muddown/shared";
-import type { MessageMark, TableHints } from "@muddown/shared";
-import { MAX_MARKDOWN_OSC_DATA } from "./constants.js";
+import type { MessageMark, StyleRange, TableHints, TextRun } from "@muddown/shared";
+import { MARKDOWN_OSC, MAX_MARKDOWN_NAMES, MAX_MARKDOWN_OSC_DATA } from "./constants.js";
+import type { LineEvent } from "./lines.js";
 
 export type MarkdownSequence =
   | { kind: "on"; name?: string; mark?: MessageMark; table?: TableHints }
@@ -12,8 +13,12 @@ const ID = /^[A-Za-z0-9_-]{1,32}$/;
 const HEX_COLOUR = /^[0-9A-Fa-f]{6}$/;
 const TASK_NUMBER = /^[0-9]+$/;
 
+function isMarkName(value: string): value is (typeof MARK_NAMES)[number] {
+  return MARK_NAMES.some((name) => name === value);
+}
+
 function isMark(value: string): boolean {
-  return HEX_COLOUR.test(value) || (MARK_NAMES as readonly string[]).includes(value);
+  return HEX_COLOUR.test(value) || isMarkName(value);
 }
 
 function taskNumber(value: string | undefined): number | undefined {
@@ -76,4 +81,106 @@ export function parseMarkdownSequence(data: string): MarkdownSequence | null {
     if (uncheck !== undefined) result.uncheck = uncheck;
   }
   return result;
+}
+
+export type TrackerEvent =
+  | LineEvent
+  | { kind: "markdown-open"; message: number; name?: string; mark?: MessageMark; table?: TableHints }
+  | { kind: "markdown-line"; message: number; text: string; ranges: StyleRange[] }
+  | { kind: "markdown-close"; message: number }
+  | { kind: "markdown-change"; message: number; mark?: MessageMark | "none"; check?: number; uncheck?: number };
+
+type Switch = Extract<MarkdownSequence, { kind: "on" | "off" }>;
+
+/**
+ * Follows the OSC 67 sequences in the line stream and reports which lines are Markdown, and in which message.
+ * A line is Markdown if Markdown was on at its first character. An on or off sequence in the middle of a line
+ * waits for that line's end; a change sequence acts at once.
+ */
+export class MarkdownTracker {
+  private readonly enabled: boolean;
+  /** The open message, or undefined while Markdown is off. */
+  private message: number | undefined = undefined;
+  private nextMessage = 0;
+  /** Name to message, least recently used first. */
+  private readonly names = new Map<string, number>();
+  /** On and off sequences that arrived in the middle of the unfinished line. */
+  private waiting: Switch[] = [];
+
+  constructor(options: { enabled: boolean }) {
+    this.enabled = options.enabled;
+  }
+
+  push(events: LineEvent[]): TrackerEvent[] {
+    const out: TrackerEvent[] = [];
+    for (const e of events) {
+      if (e.kind === "osc" && e.code === MARKDOWN_OSC) {
+        if (!this.enabled) continue;
+        const seq = parseMarkdownSequence(e.data);
+        if (seq === null) continue;
+        if (seq.kind === "change") this.change(seq, out);
+        else if (e.lineStart) this.switch(seq, out);
+        else this.waiting.push(seq);
+      } else if (e.kind === "line") {
+        out.push(this.message === undefined ? e : markdownLine(this.message, e.runs));
+        out.push(...this.lineEnded());
+      } else out.push(e);
+    }
+    return out;
+  }
+
+  /** True when the unfinished line began while Markdown was on: a prompt shown now is final. */
+  get lineIsMarkdown(): boolean {
+    return this.message !== undefined;
+  }
+
+  /** The assembler forgot its unfinished line (after a final prompt, or after input was sent). */
+  lineEnded(): TrackerEvent[] {
+    const out: TrackerEvent[] = [];
+    for (const seq of this.waiting) this.switch(seq, out);
+    this.waiting = [];
+    return out;
+  }
+
+  private switch(seq: Switch, out: TrackerEvent[]): void {
+    if (this.message !== undefined) out.push({ kind: "markdown-close", message: this.message });
+    this.message = undefined;
+    if (seq.kind === "off") return;
+    const message = this.nextMessage++;
+    this.message = message;
+    const open: Extract<TrackerEvent, { kind: "markdown-open" }> = { kind: "markdown-open", message };
+    if (seq.name !== undefined) {
+      open.name = seq.name;
+      this.names.delete(seq.name);
+      this.names.set(seq.name, message);
+      if (this.names.size > MAX_MARKDOWN_NAMES) {
+        const oldest = this.names.keys().next();
+        if (!oldest.done) this.names.delete(oldest.value);
+      }
+    }
+    if (seq.mark !== undefined) open.mark = seq.mark;
+    if (seq.table !== undefined) open.table = seq.table;
+    out.push(open);
+  }
+
+  private change(seq: Extract<MarkdownSequence, { kind: "change" }>, out: TrackerEvent[]): void {
+    const message = this.names.get(seq.name);
+    if (message === undefined) return;
+    if (seq.mark === undefined && seq.check === undefined && seq.uncheck === undefined) return;
+    const change: Extract<TrackerEvent, { kind: "markdown-change" }> = { kind: "markdown-change", message };
+    if (seq.mark !== undefined) change.mark = seq.mark;
+    if (seq.check !== undefined) change.check = seq.check;
+    if (seq.uncheck !== undefined) change.uncheck = seq.uncheck;
+    out.push(change);
+  }
+}
+
+function markdownLine(message: number, runs: TextRun[]): TrackerEvent {
+  const ranges: StyleRange[] = [];
+  let text = "";
+  for (const run of runs) {
+    if (run.style) ranges.push({ start: text.length, length: run.text.length, style: run.style });
+    text += run.text;
+  }
+  return { kind: "markdown-line", message, text, ranges };
 }
