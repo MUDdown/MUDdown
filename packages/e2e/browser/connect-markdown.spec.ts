@@ -92,6 +92,39 @@ test("draws a table that arrives in two pieces as one table", async ({ page }) =
   });
 });
 
+test("shows a table's header row once when a command is echoed before its delimiter row", async ({ page }) => {
+  await play(page, [
+    { send: MD_ON + "| Item | Price |\r\n" },
+    { expect: "buy\r\n", timeout: 10_000 },
+    { send: "|---|---|\r\n| rope | 2 |\r\n" + MD_OFF },
+  ], async () => {
+    const log = page.getByRole("log");
+    await expect(log).toContainText("| Item | Price |");
+    const input = page.locator("#connect-input");
+    await input.fill("buy");
+    await input.press("Enter");
+    await expect(log.getByRole("cell", { name: "rope" })).toBeVisible();
+    await expect(log.getByRole("columnheader", { name: "Item" })).toBeVisible();
+    await expect(log.getByText("Item")).toHaveCount(1);
+    await expect(log).not.toContainText("| Item | Price |");
+  });
+});
+
+test("adds no block for messages that draw nothing, and keeps a mark for the first block drawn", async ({ page }) => {
+  const empty = MD_ON + "```\r\n" + MD_OFF;
+  await play(page, [
+    { send: empty + empty + empty + mdOn("mark=ok") + "```\r\n" },
+    { wait: 100 },
+    { send: "anvil\r\n```\r\n" + MD_OFF },
+  ], async () => {
+    const output = page.locator("#connect-output");
+    await expect(output.locator(".md-code-line")).toHaveText("anvil");
+    const blocks = output.locator(".md-block");
+    await expect(blocks).toHaveCount(1);
+    await expect(blocks.getByRole("img", { name: "Status: ok" })).toBeVisible();
+  });
+});
+
 test("carries a list on past a prompt in the middle of it", async ({ page }) => {
   await play(page, [
     { send: MD_ON + "- feed the goats\r\n- mend the fence\r\n> " },

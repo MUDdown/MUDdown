@@ -85,6 +85,11 @@ import Base from "../layouts/Base.astro";
     const cursors = new Map<string, BlockCursor>();
     /** The first block of each Markdown message still on screen, which holds its mark, by the message's id. */
     const firsts = new Map<string, HTMLElement>();
+    /**
+     * The open Markdown message's next block, when the transcript has started one that the page has not made
+     * because its parts drew nothing so far. `first` says the message has no block yet, so this one takes its mark.
+     */
+    let due: { message: string; first: boolean; mark?: string } | null = null;
 
     // ── Choosing a game ─────────────────────────────────────────────
 
@@ -253,9 +258,21 @@ import Base from "../layouts/Base.astro";
           onMessage: (message) => {
             if (message.type === "narrative") {
               const part = transcript.part(message);
+              if (part.first) {
+                // A message that drew nothing has no block, so nothing on screen can change it.
+                if (due?.first === true) transcript.forget(due.message);
+                due = { message: part.message, first: true, mark: part.mark };
+              } else if (!part.sameBlock && due === null) {
+                due = { message: part.message, first: false };
+              }
+              // A part that draws nothing makes no block; the message's next part that draws something starts it.
+              if (part.steps.length === 0) return;
+              const start = due;
+              due = null;
               update(() => {
                 // A part goes into the block of the part before it, or starts a new block.
-                let cursor = part.sameBlock ? cursors.get(part.message) : undefined;
+                const previous = cursors.get(part.message);
+                let cursor = start === null ? previous : undefined;
                 if (cursor === undefined) {
                   const block = document.createElement("div");
                   block.className = "md-block";
@@ -263,15 +280,15 @@ import Base from "../layouts/Base.astro";
                   const body = document.createElement("div");
                   body.className = "md-body";
                   block.append(body);
-                  if (part.first) {
+                  if (start?.first === true) {
                     firsts.set(part.message, block);
-                    if (part.mark !== undefined) setMark(block, part.mark);
+                    if (start.mark !== undefined) setMark(block, start.mark);
                   }
                   output.append(block);
                   cursor = { root: body, open: [] };
                   cursors.set(part.message, cursor);
                 }
-                applySteps(cursor, part.steps);
+                applySteps(cursor, part.steps, previous);
               });
               return;
             }
@@ -359,6 +376,7 @@ import Base from "../layouts/Base.astro";
       blocks.clear();
       cursors.clear();
       firsts.clear();
+      due = null;
       announcer.textContent = "";
       transcript = new MarkdownTranscript({ links: "none" });
       input.value = "";

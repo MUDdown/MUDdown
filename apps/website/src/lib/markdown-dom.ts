@@ -33,8 +33,11 @@ export function setMark(block: HTMLElement, mark: string): void {
   dot.setAttribute("title", name);
 }
 
-/** Applies a drawer's steps to a block. Leaf HTML comes only from the drawer, which has escaped it. */
-export function applySteps(cursor: BlockCursor, steps: DrawStep[]): void {
+/**
+ * Applies a drawer's steps to a block. Leaf HTML comes only from the drawer, which has escaped it.
+ * `previous` is the message's block before this one, which a `dropPrevious` step removes its last leaf from.
+ */
+export function applySteps(cursor: BlockCursor, steps: DrawStep[], previous?: BlockCursor): void {
   for (const step of steps) {
     const parent = cursor.open[cursor.open.length - 1] ?? cursor.root;
     switch (step.op) {
@@ -53,6 +56,9 @@ export function applySteps(cursor: BlockCursor, steps: DrawStep[]): void {
         break;
       case "drop":
         parent.lastChild?.remove();
+        break;
+      case "dropPrevious":
+        if (previous !== undefined) (previous.open[previous.open.length - 1] ?? previous.root).lastChild?.remove();
         break;
     }
   }
