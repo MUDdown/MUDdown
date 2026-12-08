@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { extractLinks } from "@muddown/parser";
 import { sanitizeRoomDescription, buildNarrativeImpression } from "../src/helpers.js";
 
 describe("sanitizeRoomDescription", () => {
@@ -60,6 +61,18 @@ describe("sanitizeRoomDescription", () => {
     const result = sanitizeRoomDescription("[Click](cmd:drop all) and [North](go:north)");
     expect(result).not.toMatch(/\]\(cmd:/);
     expect(result).not.toMatch(/\]\(go:/);
+  });
+
+  it.each([
+    "[x](<cmd:drop all>)",
+    "[x]( <cmd:drop all>)",
+    "[x](<cmd\\:drop all>)",
+    "[x](cmd\\:quit)",
+    "[x]( cmd:quit)",
+  ])("leaves no link that a reader finds in %s", (text) => {
+    const result = sanitizeRoomDescription(`A ${text} here`);
+    expect(result).not.toContain("](");
+    expect(extractLinks(result)).toEqual([]);
   });
 
   it("prevents leading heading marker from becoming a section", () => {

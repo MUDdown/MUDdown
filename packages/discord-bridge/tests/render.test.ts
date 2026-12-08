@@ -211,6 +211,13 @@ describe("renderEnvelope", () => {
     expect(result2.embeds[0]!.description).toBe(
       "See the [spec](https://example.com/spec) for details.",
     );
+    const result3 = renderEnvelope(
+      envelope({
+        type: "room",
+        muddown: "A [stone marker](<cmd:examine marker>) stands here.\n- [North](go:north) — Road",
+      }),
+    );
+    expect(result3.embeds[0]!.description).toBe("A stone marker stands here.\n- North — Road");
   });
 
   it("rewrites GFM tables in the embed description", () => {
