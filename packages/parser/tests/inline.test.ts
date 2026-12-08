@@ -72,3 +72,23 @@ describe("parseInline with style ranges", () => {
     });
   });
 });
+
+describe("parseInline on lines that scan far for a link's destination", () => {
+  for (const text of ["[](".repeat(2730), "[](x".repeat(2047) + " y", "[".repeat(2730) + "](".repeat(2730), "[".repeat(4096) + "]".repeat(4096)]) {
+    it(`shows ${JSON.stringify(text.slice(0, 8))}… (${text.length} characters) as typed`, () => {
+      expect(parseInline(text)).toEqual({ text, spans: [] });
+    });
+  }
+
+  it("makes a link whose destination starts inside a destination that never closed", () => {
+    expect(parseInline("[[x](((](b)")).toEqual({ text: "[x](((", spans: [{ start: 0, length: 6, link: { destination: "b" } }] });
+  });
+
+  it("reads a destination's parentheses, escapes and title", () => {
+    expect(parseInline('[a](x(y) "t")')).toEqual({ text: "a", spans: [{ start: 0, length: 1, link: { destination: "x(y)", title: "t" } }] });
+    expect(parseInline("[a](x\\)y)")).toEqual({ text: "a", spans: [{ start: 0, length: 1, link: { destination: "x)y" } }] });
+    expect(parseInline("[a](\\()")).toEqual({ text: "a", spans: [{ start: 0, length: 1, link: { destination: "(" } }] });
+    expect(parseInline('[a](x( "t")')).toEqual({ text: '[a](x( "t")', spans: [] });
+    expect(parseInline("[a](b(c) d)")).toEqual({ text: "[a](b(c) d)", spans: [] });
+  });
+});

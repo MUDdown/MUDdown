@@ -83,11 +83,45 @@ function findBackticks(text: string, from: number, n: number): number {
 }
 
 /**
+ * For each `(` of `text`, where a destination not between `<` and `>` that starts after it stops: at the
+ * `)` that closes the `(`, or at the space, tab or line end where the `(` is the innermost one open.
+ * -1 where a `(` opened after it is still open there, so the destination fails. Spaces straight after
+ * the `(` come before the destination and do not stop it. Escapes are skipped as `readDestination` skips them.
+ * Computing every stop in one pass keeps a line of many failed destinations from being scanned again for each.
+ */
+function destinationStops(text: string): Int32Array {
+  const stops = new Int32Array(text.length).fill(-1);
+  const open: number[] = [];
+  for (let index = 0; index <= text.length; index++) {
+    const ch = text[index];
+    if (index === text.length || ch === " " || ch === "\t") {
+      const innermost = open.pop();
+      if (innermost !== undefined) stops[innermost] = index;
+      open.length = 0;
+    } else if (ch === "\\" && ASCII_PUNCTUATION.test(text[index + 1] ?? "")) {
+      index++;
+    } else if (ch === "(") {
+      if (text[index + 1] === " " || text[index + 1] === "\t") {
+        // The destination of a `(` before it would stop at these spaces with this `(` open: it fails.
+        open.length = 0;
+        open.push(index);
+        while (text[index + 1] === " " || text[index + 1] === "\t") index++;
+      } else open.push(index);
+    } else if (ch === ")") {
+      const opener = open.pop();
+      if (opener !== undefined) stops[opener] = index;
+    }
+  }
+  return stops;
+}
+
+/**
  * Read the `(destination "title")` of an inline link, `from` at its `(`. A destination ends at a
  * space or an unbalanced `)`, or runs between `<` and `>`; backslash escapes are removed from it and
  * from the title. Anything else, a title in parentheses among it, gives null: the link is shown as typed.
+ * `stops` gives `destinationStops(text)`.
  */
-function readDestination(text: string, from: number): { link: MarkdownLink; end: number } | null {
+function readDestination(text: string, from: number, stops: () => Int32Array): { link: MarkdownLink; end: number } | null {
   if (text[from] !== "(") return null;
   let index = from + 1;
   const skipSpace = (): void => {
@@ -113,16 +147,9 @@ function readDestination(text: string, from: number): { link: MarkdownLink; end:
     }
     index++;
   } else {
-    let depth = 0;
-    while (index < text.length && text[index] !== " " && text[index] !== "\t") {
-      if (text[index] === ")") {
-        if (depth === 0) break;
-        depth--;
-      }
-      if (text[index] === "(") depth++;
-      destination = take(destination);
-    }
-    if (depth > 0) return null;
+    const stop = stops()[from];
+    if (stop < 0) return null;
+    while (index < stop) destination = take(destination);
   }
 
   const afterDestination = index;
@@ -248,10 +275,13 @@ export function parseInline(text: string, ranges?: StyleRange[]): { text: string
     for (let k = Math.max(0, range.start); k < end; k++) styles[k] = range.style;
   }
   // A character has one link: where an OSC 8 link touches a Markdown link's text, no Markdown link is made.
-  const touchesOsc8 = (from: number, to: number): boolean => {
-    for (let k = from; k < to; k++) if (styles[k]?.link !== undefined) return true;
-    return false;
-  };
+  // `linked[k]` counts the characters before `k` that an OSC 8 link covers, so that nested brackets are not each scanned.
+  const linked = [0];
+  for (let k = 0; k < text.length; k++) linked.push(linked[k] + (styles[k]?.link !== undefined ? 1 : 0));
+  const touchesOsc8 = (from: number, to: number): boolean => linked[to] > linked[from];
+
+  let stops: Int32Array | undefined;
+  const destinationStopsOnce = (): Int32Array => (stops ??= destinationStops(text));
 
   const segments: Unit[][] = [[]];
   const stack: Delimiter[] = [];
@@ -308,7 +338,8 @@ export function parseInline(text: string, ranges?: StyleRange[]): { text: string
       }
     }
 
-    // As in GitHub Flavored Markdown, a bare address is not read inside a link's text.
+    // As in GitHub Flavored Markdown, a bare address is not read inside a link's text. Any open `[` may yet
+    // open one, so no bare address is read while a `[` is open.
     if (ch === "h" && brackets.length === 0 && (text.startsWith("http://", index) || text.startsWith("https://", index))) {
       const end = bareAddressEnd(text, index);
       if (hasScheme(text.slice(index, end), ["http://", "https://"]) && !touchesOsc8(index, end)) {
@@ -330,7 +361,8 @@ export function parseInline(text: string, ranges?: StyleRange[]): { text: string
 
     const bracket = ch === "]" ? brackets.pop() : undefined;
     if (bracket) {
-      const read = bracket.active && !touchesOsc8(bracket.textAt, index) ? readDestination(text, index + 1) : null;
+      const read =
+        text[index + 1] === "(" && bracket.active && !touchesOsc8(bracket.textAt, index) ? readDestination(text, index + 1, destinationStopsOnce) : null;
       if (read) {
         // An image is its alt text as a link. Emphasis in the text is matched within the brackets.
         processEmphasis(segments, stack, bracket.bottom);

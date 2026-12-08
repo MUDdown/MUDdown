@@ -38,6 +38,8 @@ type TableState =
   | { state: "header"; text: string; ranges: StyleRange[] | undefined; cells: CellBounds[] }
   | { state: "rows"; columns: number };
 
+type Summary = Extract<MarkdownLine, { kind: "summary" }>;
+
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 
 /** The ranges that fall within `text.slice(start, end)`, cut to it and counted from `start`. */
@@ -53,7 +55,7 @@ function sliceRanges(ranges: StyleRange[] | undefined, start: number, end: numbe
 
 const isSpace = (ch: string | undefined): boolean => ch === " " || ch === "\t";
 
-/** The cells of the row `text.slice(at, end)`, which starts with `|`. A `|` after a `\` separates nothing. */
+/** The cells of the row `text.slice(at, end)`, which starts with `|`. A `\` escapes the character after it. */
 function rowCells(text: string, at: number, end: number): CellBounds[] {
   const cells: CellBounds[] = [];
   const push = (start: number, stop: number): void => {
@@ -88,20 +90,24 @@ function delimiterRow(text: string, cells: CellBounds[]): ColumnAlign[] | null {
 /** A table cell: `text.slice(start, end)` with each `\|` made a `|`, and its inline markup read. */
 function tableCell(text: string, ranges: StyleRange[] | undefined, { start, end }: CellBounds): MarkdownCell {
   let content = "";
-  /** Where each unit of `content` was in `text`. */
-  const from: number[] = [];
+  /** For each position of `text` from `start` to `end`, the index in `content` of the first unit at or after it. */
+  const to: number[] = [];
   for (let i = start; i < end; i++) {
-    if (text[i] === "\\" && text[i + 1] === "|" && i + 1 < end) i++;
+    to.push(content.length);
+    if (text[i] === "\\" && text[i + 1] === "|" && i + 1 < end) {
+      i++;
+      to.push(content.length);
+    }
     content += text[i];
-    from.push(i);
   }
+  to.push(content.length);
+  const unitAt = (position: number): number => to[Math.min(Math.max(position, start), end) - start];
   // Each range moves with the units it covers; a range over only a dropped `\` is lost with it.
   const moved: StyleRange[] = [];
   for (const range of ranges ?? []) {
-    const first = from.findIndex((at) => at >= range.start);
-    const after = from.findIndex((at) => at >= range.start + range.length);
-    const stop = after === -1 ? from.length : after;
-    if (first !== -1 && stop > first) moved.push({ start: first, length: stop - first, style: range.style });
+    const first = unitAt(range.start);
+    const stop = unitAt(range.start + range.length);
+    if (stop > first) moved.push({ start: first, length: stop - first, style: range.style });
   }
   return inline(content, moved, 0, content.length);
 }
@@ -129,11 +135,25 @@ export class LineReader {
   private list: OpenItem[] = [];
   /** The open table, or the row waiting for its delimiter row. Only a row of a table keeps it. */
   private table: TableState | null = null;
+  /** Sections open, those beyond the limit too, so that each closing line closes the section its opening line opened. */
+  private sections = 0;
+  /** The summary the last line returned, until a summary line fills it in. Only the line straight after it can. */
+  private summary: Summary | null = null;
 
   /** Read one Markdown line (no line end, escape sequences already removed). */
   line(text: string, ranges?: StyleRange[]): ReadResult {
+    const result = this.read(text, ranges);
+    // Every line in a section carries its depth; a summary carries the depth of the section it opens.
+    const section = Math.min(this.sections, MAX_SECTION_DEPTH);
+    if (section > 0) for (const line of result.lines) line.section = section;
+    return result;
+  }
+
+  private read(text: string, ranges: StyleRange[] | undefined): ReadResult {
     const table = this.table;
     this.table = null;
+    const summary = this.summary;
+    this.summary = null;
     const blank = !/[^ \t]/.test(text);
     if (text.length > MAX_LINE_LENGTH && !blank) return { lines: [this.asTyped(text, ranges)] };
 
@@ -169,6 +189,27 @@ export class LineReader {
     if (quote !== this.quote) this.list = [];
     this.quote = quote;
     const content = text.slice(at, end);
+
+    // Rule 5: whole lines open and close a section, and the line straight after an opening line may give its summary.
+    if (quote === 0) {
+      const open = content === "<details>" || content === "<details open>";
+      if (open || (content === "</details>" && this.sections > 0)) {
+        this.list = [];
+        this.sections += open ? 1 : -1;
+        // A section beyond the limit is counted but not opened: its opening and closing lines are shown as paragraphs.
+        if (this.sections >= (open ? MAX_SECTION_DEPTH + 1 : MAX_SECTION_DEPTH)) return { lines: [{ kind: "paragraph", ...typed(text, ranges, at, end) }] };
+        if (!open) return { lines: [] };
+        this.summary = { kind: "summary", section: this.sections, text: "", ...(content === "<details open>" ? { open: true as const } : {}) };
+        return { lines: [{ ...this.summary }] };
+      }
+      if (summary && content.length >= 19 && content.startsWith("<summary>") && content.endsWith("</summary>")) {
+        let from = at + 9;
+        while (from < end - 10 && isSpace(text[from])) from++;
+        let to = end - 10;
+        while (to > from && isSpace(text[to - 1])) to--;
+        return { lines: [{ ...summary, ...inline(text, ranges, from, to) }], replacesLast: true };
+      }
+    }
 
     // Rule 6: three or more backticks or tildes open a code block, outside a quote.
     const fence = quote === 0 ? /^(`{3,}|~{3,})[ \t]*(.*?)[ \t]*$/.exec(content) : null;
@@ -233,7 +274,7 @@ export class LineReader {
       if (this.list.length === MAX_LIST_DEPTH) return { lines: [{ kind: "paragraph", ...depth, ...typed(text, ranges, at, end) }] };
       const marker = item[1] === undefined ? { marker: "bullet" as const } : { marker: "ordered" as const, number: Number(item[1]) };
       // The text starts one space after the marker; further spaces are dropped, and a task's box is part of the text.
-      this.list.push({ column:indent + item[0].trimEnd().length + 1 });
+      this.list.push({ column: indent + item[0].trimEnd().length + 1 });
       let from = at + item[0].length;
       const box = /^\[([ xX])\][ \t]+(?=[^ \t])/.exec(text.slice(from, end));
       const task = box ? { task: box[1] === " " ? ("open" as const) : ("done" as const) } : {};
@@ -253,12 +294,14 @@ export class LineReader {
     this.table = null;
   }
 
-  /** The message ended. A code block left open ends with it, and so does a table. */
+  /** The message ended. Everything open ends with it: a code block, a list, a table and every section. */
   end(): void {
     this.fence = null;
     this.quote = 0;
     this.list = [];
     this.table = null;
+    this.sections = 0;
+    this.summary = null;
   }
 
   /** Rule 1: close the open code block, or read a line of code. */

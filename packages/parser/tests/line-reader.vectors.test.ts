@@ -3,9 +3,7 @@ import type { MarkdownLine } from "@muddown/shared";
 import { LineReader } from "../src/index.js";
 import { loadVectors, readerLines, toVectorLine } from "./vectors.js";
 
-const READY = ["emphasis", "literal", "links", "lines", "headings", "rules", "quotes", "code", "switching", "lists", "tables"];   // each task in this layer adds its groups
-
-describe.each(loadVectors().filter((v) => READY.includes(v.group) && readerLines(v) !== null))("$group / $id", (vector) => {
+describe.each(loadVectors().filter((v) => readerLines(v) !== null))("$group / $id", (vector) => {
   it(vector.rule, () => {
     const reader = new LineReader();
     const shown: MarkdownLine[] = [];

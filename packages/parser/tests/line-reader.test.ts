@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
+import type { MarkdownLine, MarkdownSpan } from "@muddown/shared";
 import { LineReader } from "../src/index.js";
+import { loadVectors, readerLines } from "./vectors.js";
 
 describe("LineReader", () => {
   it("carries a colour past a block marker", () => {          // the vector color-before-block-marker, by hand
@@ -118,5 +120,98 @@ describe("LineReader", () => {
     expect(reader.line("  |---|")).toEqual({ lines: [{ kind: "tableHeader", align: ["none"], cells: [{ text: "x" }] }], replacesLast: true });
     reader.line("");
     expect(reader.line("  b").lines).toEqual([{ kind: "paragraph", text: "b" }]);
+  });
+  it("places a range on each character of a row of 8,001 characters", () => {
+    const red = { fg: { kind: "palette", index: 1 } } as const;
+    const blue = { fg: { kind: "palette", index: 4 } } as const;
+    const reader = new LineReader();
+    reader.line("| a |");
+    reader.line("|---|");
+    const row = "|" + "x".repeat(7999) + "|";
+    const ranges = Array.from({ length: row.length }, (_, i) => ({ start: i, length: 1, style: i % 2 === 0 ? red : blue }));
+    expect(reader.line(row, ranges).lines).toEqual([
+      { kind: "tableRow", cells: [{ text: "x".repeat(7999), spans: Array.from({ length: 7999 }, (_, i) => ({ start: i, length: 1, style: i % 2 === 0 ? blue : red })) }] },
+    ]);
+  });
+  it("moves a range past a dropped backslash, and loses one that covers only it", () => {
+    const red = { fg: { kind: "palette", index: 1 } } as const;
+    const reader = new LineReader();
+    reader.line("| a |");
+    reader.line("|---|");
+    // "| a\|b |": the `\` is at 3 and the `|` it escapes at 4.
+    const cases = [[3, 1, []], [3, 2, [{ start: 1, length: 1, style: red }]], [0, 8, [{ start: 0, length: 3, style: red }]]] as const;
+    for (const [start, length, spans] of cases) {
+      const cell = spans.length > 0 ? { text: "a|b", spans } : { text: "a|b" };
+      expect(reader.line("| a\\|b |", [{ start, length, style: red }]).lines).toEqual([{ kind: "tableRow", cells: [cell] }]);
+    }
+  });
+  it("shows a fifth level of section as paragraphs and still pairs its closing line", () => {
+    const reader = new LineReader();
+    const lines = [..."12345"].flatMap(() => reader.line("<details>").lines);
+    expect(lines.filter((line) => line.kind === "summary")).toHaveLength(4);
+    reader.line("</details>");                                  // closes the fifth, which was never opened as a section
+    expect(reader.line("inside").lines[0]).toMatchObject({ kind: "paragraph", section: 4 });
+  });
+  it("shows a section at once and fills in its summary when the summary line arrives", () => {
+    const reader = new LineReader();
+    expect(reader.line("<details open>")).toEqual({ lines: [{ kind: "summary", section: 1, text: "", open: true }] });
+    expect(reader.line("<summary>*3* new</summary>")).toEqual({ lines: [{ kind: "summary", section: 1, text: "3 new", open: true, spans: [{ start: 0, length: 1, italic: true }] }], replacesLast: true });
+  });
+  it("closes everything at the end of a message", () => {
+    const reader = new LineReader();
+    for (const text of ["<details>", "- item", "```", "code"]) reader.line(text);
+    reader.end();
+    expect(reader.line("after").lines).toEqual([{ kind: "paragraph", text: "after" }]);
+  });
+  it("never drops a line", () => {
+    // For every vector the reader can run alone: every non-space character of every input line that is not a
+    // fence, a delimiter row or a details line appears in some returned line's text or cells, as often as it was sent.
+    // ASCII punctuation is left out, since Markdown may read it as markup, and so are the characters a line carries
+    // in a field rather than in its text: a task's box and a summary line's tags. An ordered item's number, a
+    // link's destination and title and a code block's language count as shown. The one drop the standard asks
+    // for, the cells a row sends beyond its header's count, is left out too.
+    const markup = /[\s!-/:-@[-`{-~]/u;
+    const exempt = /^[ \t]*(?:`{3,}|~{3,}|\|[ \t|:-]*$|<\/?details(?: open)?>[ \t]*$)/;
+    const vectors = loadVectors().filter((v) => readerLines(v) !== null);
+    expect(vectors).toHaveLength(164);
+    for (const vector of vectors) {
+      const input = readerLines(vector) ?? [];
+      const reader = new LineReader();
+      const shown: MarkdownLine[] = [];
+      const count = new Map<string, number>();
+      const tally = (text: string, by: number): void => {
+        for (const ch of text) if (!markup.test(ch)) count.set(ch, (count.get(ch) ?? 0) + by);
+      };
+      for (const text of input) {
+        const result = reader.line(text);
+        if (result.replacesLast) shown.pop();
+        shown.push(...result.lines);
+        if (exempt.test(text)) continue;
+        // The standard drops the cells a row sends beyond its header's count (the vector table-long-row).
+        const row = result.lines[0];
+        const sent = row?.kind === "tableRow" ? text.split(/(?<!\\)\|/).slice(0, row.cells.length + 1).join("|") : text;
+        tally(sent.replace(/<\/?summary>/g, "").replace(/\[[xX]\](?=[ \t])/g, ""), -1);
+      }
+      reader.end();
+
+      const tallySpans = (spans: MarkdownSpan[] | undefined): void => {
+        for (const span of spans ?? []) tally(`${span.link?.destination ?? ""}${span.link?.title ?? ""}`, 1);
+      };
+      for (const line of shown) {
+        if ("text" in line) {
+          tally(line.text, 1);
+          tallySpans(line.spans);
+        }
+        if ("cells" in line) {
+          for (const cell of line.cells) {
+            tally(cell.text, 1);
+            tallySpans(cell.spans);
+          }
+        }
+        if (line.kind === "item" && line.marker === "ordered") tally(String(line.number), 1);
+        if (line.kind === "code") tally(line.language ?? "", 1);
+      }
+      expect([...count].filter(([, n]) => n < 0), vector.id).toEqual([]);
+    }
   });
 });
