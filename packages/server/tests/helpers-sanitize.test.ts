@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractLinks } from "@muddown/parser";
+import { extractLinks, parseInline } from "@muddown/parser";
 import { sanitizeRoomDescription, buildNarrativeImpression, linkDest } from "../src/helpers.js";
 
 describe("sanitizeRoomDescription", () => {
@@ -78,6 +78,18 @@ describe("sanitizeRoomDescription", () => {
   it("breaks scheme links written between angle brackets", () => {
     const result = sanitizeRoomDescription("[Click](<cmd:drop all>) here");
     expect(result).toBe("[Click]​(<cmd:drop all>) here");
+    expect(extractLinks(result)).toEqual([]);
+  });
+
+  it.each([
+    "[x](<cmd:drop all>)",
+    "[x]( <cmd:drop all>)",
+    "[x](<cmd\\:drop all>)",
+    "[x](cmd\\:quit)",
+    "[x]( cmd:quit)",
+  ])("leaves no link that the dialect reads in %s", (text) => {
+    const result = sanitizeRoomDescription(`A ${text} here`);
+    expect(parseInline(result).spans.filter((s) => s.link)).toEqual([]);
     expect(extractLinks(result)).toEqual([]);
   });
 

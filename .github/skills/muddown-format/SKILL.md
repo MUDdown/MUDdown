@@ -150,4 +150,4 @@ The spec requires ARIA role mapping. The web client applies these roles to rende
 2. **Invalid link schemes** — only the seven defined schemes are valid.
 3. **Missing `muddown` field** — every server envelope must include the `muddown` string.
 4. **Raw HTML in MUDdown** — do not include HTML; the client renders from Markdown.
-5. **Escaping in links** — use `escapeMarkdownLinkLabel()` and `linkDest()` from `packages/server/src/helpers.ts` when interpolating dynamic content into links.
+5. **Escaping in links** — use `escapeMarkdownLinkLabel()` for the label and `linkDest()` for the destination, both from `packages/server/src/helpers.ts`, when interpolating dynamic content into links. Pass the whole destination through `linkDest()` (``[Attack](${linkDest(`cmd:attack ${id}`)})``), never just the dynamic part: it adds the angle brackets a target with a space needs.
