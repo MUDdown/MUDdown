@@ -1,4 +1,4 @@
-import type { MarkdownLine, MarkdownSpan, StyleRange } from "@muddown/shared";
+import type { ColumnAlign, MarkdownCell, MarkdownLine, MarkdownSpan, StyleRange } from "@muddown/shared";
 import { parseInline } from "./inline.js";
 
 export const MAX_QUOTE_DEPTH = 8, MAX_LIST_DEPTH = 8, MAX_SECTION_DEPTH = 4, MAX_TABLE_COLUMNS = 64, MAX_LINE_LENGTH = 8192;
@@ -23,10 +23,20 @@ interface Fence {
 
 /** An open list item. */
 interface OpenItem {
-  marker: "bullet" | "ordered";
   /** Column the item's text starts at, one space after its marker. */
   column: number;
 }
+
+/** A cell of a table row: where its text starts and ends, spaces around it dropped. */
+interface CellBounds {
+  start: number;
+  end: number;
+}
+
+/** A row waiting for its delimiter row, or the table its delimiter row started. */
+type TableState =
+  | { state: "header"; text: string; ranges: StyleRange[] | undefined; cells: CellBounds[] }
+  | { state: "rows"; columns: number };
 
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 
@@ -42,6 +52,59 @@ function sliceRanges(ranges: StyleRange[] | undefined, start: number, end: numbe
 }
 
 const isSpace = (ch: string | undefined): boolean => ch === " " || ch === "\t";
+
+/** The cells of the row `text.slice(at, end)`, which starts with `|`. A `|` after a `\` separates nothing. */
+function rowCells(text: string, at: number, end: number): CellBounds[] {
+  const cells: CellBounds[] = [];
+  const push = (start: number, stop: number): void => {
+    while (start < stop && isSpace(text[start])) start++;
+    while (stop > start && isSpace(text[stop - 1])) stop--;
+    cells.push({ start, end: stop });
+  };
+  let start = at + 1;
+  for (let i = start; i < end; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === "|") {
+      push(start, i);
+      start = i + 1;
+    }
+  }
+  // A `|` at the end of the row is optional.
+  if (cells.length === 0 || /[^ \t]/.test(text.slice(start, end))) push(start, end);
+  return cells;
+}
+
+/** The alignment of each cell of a delimiter row, or null if the row is not one. */
+function delimiterRow(text: string, cells: CellBounds[]): ColumnAlign[] | null {
+  const align: ColumnAlign[] = [];
+  for (const { start, end } of cells) {
+    const cell = /^(:?)-+(:?)$/.exec(text.slice(start, end));
+    if (!cell) return null;
+    align.push(cell[1] && cell[2] ? "center" : cell[1] ? "left" : cell[2] ? "right" : "none");
+  }
+  return align;
+}
+
+/** A table cell: `text.slice(start, end)` with each `\|` made a `|`, and its inline markup read. */
+function tableCell(text: string, ranges: StyleRange[] | undefined, { start, end }: CellBounds): MarkdownCell {
+  let content = "";
+  /** Where each unit of `content` was in `text`. */
+  const from: number[] = [];
+  for (let i = start; i < end; i++) {
+    if (text[i] === "\\" && text[i + 1] === "|" && i + 1 < end) i++;
+    content += text[i];
+    from.push(i);
+  }
+  // Each range moves with the units it covers; a range over only a dropped `\` is lost with it.
+  const moved: StyleRange[] = [];
+  for (const range of ranges ?? []) {
+    const first = from.findIndex((at) => at >= range.start);
+    const after = from.findIndex((at) => at >= range.start + range.length);
+    const stop = after === -1 ? from.length : after;
+    if (first !== -1 && stop > first) moved.push({ start: first, length: stop - first, style: range.style });
+  }
+  return inline(content, moved, 0, content.length);
+}
 
 /** Text and spans of `text.slice(start, end)`, with its inline markup read. */
 function inline(text: string, ranges: StyleRange[] | undefined, start: number, end: number): { text: string; spans?: MarkdownSpan[] } {
@@ -64,9 +127,13 @@ export class LineReader {
   private quote = 0;
   /** The open list items, outermost first. */
   private list: OpenItem[] = [];
+  /** The open table, or the row waiting for its delimiter row. Only a row of a table keeps it. */
+  private table: TableState | null = null;
 
   /** Read one Markdown line (no line end, escape sequences already removed). */
   line(text: string, ranges?: StyleRange[]): ReadResult {
+    const table = this.table;
+    this.table = null;
     const blank = !/[^ \t]/.test(text);
     if (text.length > MAX_LINE_LENGTH && !blank) return { lines: [this.asTyped(text, ranges)] };
 
@@ -112,6 +179,27 @@ export class LineReader {
       return { lines: [] };
     }
 
+    // Rule 7: a line that starts with `|` is a row of a table, outside a quote.
+    if (quote === 0 && content[0] === "|") {
+      const cells = rowCells(text, at, end);
+      if (table?.state === "rows") {
+        this.table = table;
+        const row = Array.from({ length: table.columns }, (_, i) => (i < cells.length ? tableCell(text, ranges, cells[i]) : { text: "" }));
+        return { lines: [{ kind: "tableRow", cells: row }] };
+      }
+      if (table?.state === "header" && cells.length === table.cells.length) {
+        const align = delimiterRow(text, cells);
+        if (align) {
+          this.table = { state: "rows", columns: align.length };
+          this.list = [];
+          const header = table.cells.map((cell) => tableCell(table.text, table.ranges, cell));
+          return { lines: [{ kind: "tableHeader", align, cells: header }], replacesLast: true };
+        }
+      }
+      // Any other row is tried as a header. Until its delimiter row arrives, the rules below show it.
+      if (cells.length <= MAX_TABLE_COLUMNS) this.table = { state: "header", text, ranges, cells };
+    }
+
     // Rule 8: one to six `#`, then a space or the end of the line, make a heading.
     const heading = /^(#{1,6})(?:[ \t]|$)/.exec(content);
     if (heading) {
@@ -145,7 +233,7 @@ export class LineReader {
       if (this.list.length === MAX_LIST_DEPTH) return { lines: [{ kind: "paragraph", ...depth, ...typed(text, ranges, at, end) }] };
       const marker = item[1] === undefined ? { marker: "bullet" as const } : { marker: "ordered" as const, number: Number(item[1]) };
       // The text starts one space after the marker; further spaces are dropped, and a task's box is part of the text.
-      this.list.push({ marker: marker.marker, column: indent + item[0].trimEnd().length + 1 });
+      this.list.push({ column:indent + item[0].trimEnd().length + 1 });
       let from = at + item[0].length;
       const box = /^\[([ xX])\][ \t]+(?=[^ \t])/.exec(text.slice(from, end));
       const task = box ? { task: box[1] === " " ? ("open" as const) : ("done" as const) } : {};
@@ -160,14 +248,17 @@ export class LineReader {
     return { lines: [{ kind: "paragraph", ...depth, ...inline(text, ranges, at, end) }] };
   }
 
-  /** A prompt was shown. */
-  prompt(): void {}
+  /** A prompt was shown. It ends a table; a row waiting for its delimiter row stays the paragraph it was shown as. */
+  prompt(): void {
+    this.table = null;
+  }
 
-  /** The message ended. A code block left open ends with it. */
+  /** The message ended. A code block left open ends with it, and so does a table. */
   end(): void {
     this.fence = null;
     this.quote = 0;
     this.list = [];
+    this.table = null;
   }
 
   /** Rule 1: close the open code block, or read a line of code. */
