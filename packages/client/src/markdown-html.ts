@@ -346,8 +346,8 @@ export function renderMarkdownMessage(muddown: string, options: { links?: LinkPo
   const drawer = new MarkdownDrawer({ links: options.links ?? "none", table: options.table });
   const reader = new LineReader();
   const steps: DrawStep[] = [];
-  const styles = validStyles(options.styles, muddown.split("\n").length);
-  const lines = muddown === "" ? [] : muddown.split("\n");
+  const styles = validStyles(options.styles, muddown.split(/\r?\n/).length);
+  const lines = muddown === "" ? [] : muddown.split(/\r?\n/);
   lines.forEach((text, i) => {
     if (!reader.inCode && CONTAINER_FENCES.some((fence) => fence.test(text))) return;
     steps.push(...drawer.add(reader.line(text, styles?.[i])));

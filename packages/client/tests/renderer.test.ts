@@ -24,6 +24,11 @@ describe("renderMuddown", () => {
       '<ul><li><span class="md-line md-item-text"><a href="#" class="game-link" data-scheme="go" data-target="north">North</a></span></li></ul>');
   });
 
+  it("reads CRLF line ends as it reads LF ones", () => {
+    const room = ':::room{id="x"}\n# Hall\n```\ncode\n```\n<details>\n<summary>More</summary>\nHidden.\n</details>\n- [North](go:north)\n:::';
+    expect(renderMuddown(room.replace(/\n/g, "\r\n"))).toBe(renderMuddown(room));
+  });
+
   it("draws two lines of text as two paragraphs", () => {
     expect(renderMuddown("one\ntwo")).toBe('<p class="md-line">one</p><p class="md-line">two</p>');
   });
