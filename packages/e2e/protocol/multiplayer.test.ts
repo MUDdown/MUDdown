@@ -1,4 +1,5 @@
 import type { Session } from "@muddown/harness";
+import { extractLinks, parseInline } from "@muddown/parser";
 import { expect, it } from "vitest";
 import { useFixtureServer } from "./helpers.js";
 
@@ -45,6 +46,17 @@ it("say reaches others in the room and not the next room", async () => {
   // c's look ack proves the server processed past a's say.
   await c.command("look");
   expect(c.messages.some((x) => x.muddown.includes("hello"))).toBe(false);
+});
+
+it("say reaches others with no live link in it", async () => {
+  const a = await ctx.server.connect();
+  const b = await ctx.server.connect();
+  const heard = b.waitFor((m) => m.muddown.includes("gold"));
+  await a.command("say [gold](<cmd:drop all>) https://example.com/x <https://example.com>");
+  const m = await heard;
+  expect(m.muddown).toContain("gold");
+  expect(parseInline(m.muddown).spans.filter((s) => s.link)).toEqual([]);
+  expect(extractLinks(m.muddown)).toEqual([]);
 });
 
 it("a departure is announced", async () => {

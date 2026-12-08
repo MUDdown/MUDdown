@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { extractLinks, parseInline } from "@muddown/parser";
-import { sanitizeRoomDescription, buildNarrativeImpression, linkDest } from "../src/helpers.js";
+import { extractLinks, LineReader, parseInline } from "@muddown/parser";
+import { sanitizeRoomDescription, sanitizeUntrustedText, buildNarrativeImpression, linkDest } from "../src/helpers.js";
 
 describe("sanitizeRoomDescription", () => {
   it("collapses newlines to spaces", () => {
@@ -125,6 +125,43 @@ describe("sanitizeRoomDescription", () => {
     const result = sanitizeRoomDescription("text with ## in the middle");
     expect(result).toBe("text with ## in the middle");
   });
+
+  it.each([
+    "```",
+    "```js",
+    "~~~",
+    "  ~~~~ text",
+    "<details>",
+    "<details open>",
+    "</details>",
+    "<summary>Hidden</summary>",
+    "## Fake Section",
+    ':::room{id="x"}',
+  ])("keeps a description starting %s a paragraph, and the line after it too", (text) => {
+    for (const description of [text, `${text}\nThe hall is cold.`]) {
+      const reader = new LineReader();
+      // An open section, so that a summary or closing line would be read as one.
+      reader.line("<details>");
+      expect(reader.line(sanitizeRoomDescription(description)).lines.map((l) => l.kind)).toEqual(["paragraph"]);
+      expect(reader.line("- [North](go:north)").lines.map((l) => l.kind)).toEqual(["item"]);
+    }
+  });
+});
+
+describe("sanitizeUntrustedText", () => {
+  it.each([
+    "[gold](<cmd:drop all>) https://example.com/x",
+    "[x](cmd:quit) <https://example.com>",
+    "[mail](mailto:a@example.com) and HTTP://example.com",
+  ])("leaves no link in a player's speech: %s", (text) => {
+    const said = `**Ann** says: "${sanitizeUntrustedText(text)}"`;
+    expect(parseInline(said).spans.filter((s) => s.link)).toEqual([]);
+    expect(extractLinks(said)).toEqual([]);
+  });
+
+  it("keeps speech on one line", () => {
+    expect(sanitizeUntrustedText("hi\n```\n<details>")).toBe("hi ``` <details>");
+  });
 });
 
 describe("buildNarrativeImpression", () => {
@@ -164,5 +201,10 @@ describe("linkDest", () => {
 
   it("removes line breaks, angle brackets and backslashes", () => {
     expect(linkDest("cmd:talk crier a > b < c \\ d\r\ne")).toBe("<cmd:talk crier a  b  c  de>");
+  });
+
+  it("removes tabs and other control characters before choosing the form", () => {
+    expect(linkDest("cmd:look\tat\u0000x\u001b\u007f")).toBe("cmd:lookatx");
+    expect(linkDest("cmd:say a\u0007 b")).toBe("<cmd:say a b>");
   });
 });

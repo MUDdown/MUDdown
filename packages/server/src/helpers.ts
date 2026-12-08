@@ -329,9 +329,9 @@ export function escapeMarkdownLinkLabel(text: string): string {
     .replace(/[\r\n]+/g, " ");
 }
 
-/** A link destination in the dialect's form: line breaks, `<`, `>` and `\` removed; between `<` and `>` when it holds a space or a parenthesis. */
+/** A link destination in the dialect's form: control characters, `<`, `>` and `\` removed; between `<` and `>` when it holds a space or a parenthesis. */
 export function linkDest(dest: string): string {
-  const clean = dest.replace(/[\r\n<>\\]/g, "");
+  const clean = dest.replace(/[\u0000-\u001f\u007f<>\\]/g, "");
   return /[ ()]/.test(clean) ? `<${clean}>` : clean;
 }
 
@@ -971,14 +971,14 @@ export function buildHintContext(input: BuildHintContextInput): HintContext {
 }
 
 /**
- * Sanitize LLM-generated description text for safe injection into MUDdown.
+ * Sanitize text the server did not write (an LLM's description, a player's speech) for safe injection into MUDdown.
  * Collapses newlines to spaces, neutralizes container-block sequences,
  * breaks every inline markdown link (a zero-width space after each `]` that
  * precedes `(`), breaks every web address and autolink (a zero-width space
- * between `http`, `https` or `mailto` and its `:`), and prevents a leading heading marker
- * from being interpreted as a section/header when injected at line start.
+ * between `http`, `https` or `mailto` and its `:`), and puts a zero-width space before
+ * a leading heading marker, code fence or section line, so that at line start it reads as a paragraph.
  */
-export function sanitizeRoomDescription(text: string): string {
+export function sanitizeUntrustedText(text: string): string {
   const sanitized = text
     .replace(/\r?\n/g, " ")
     .replace(/:{3,}/g, (m) => "\u200b" + m)
@@ -986,7 +986,12 @@ export function sanitizeRoomDescription(text: string): string {
     .replace(/(https?|mailto):/gi, "$1\u200b:")
     .trim();
 
-  return sanitized.replace(/^(#+)(\s)/, "\u200b$1$2");
+  return sanitized.replace(/^(?=#+(?:\s|$)|`{3}|~{3}|<\/?(?:details|summary)\b)/i, "\u200b");
+}
+
+/** Sanitize an LLM-generated room description: see `sanitizeUntrustedText`. */
+export function sanitizeRoomDescription(text: string): string {
+  return sanitizeUntrustedText(text);
 }
 
 /**

@@ -12,7 +12,7 @@ import {
   getHelpEntry, helpEntries, buildHelpBlock, buildHelpTable, buildHintBlock, buildLoreBlock,
   buildWorldBroadcastBlock,
   isValidCommand, buildHintContext, extractNarrativeDescription,
-  sanitizeRoomDescription, buildNarrativeImpression,
+  sanitizeRoomDescription, sanitizeUntrustedText, buildNarrativeImpression,
   buildTalkFillerMessages, buildStatsPayload,
   getClientIp, canAcceptFeedConnection,
   findDisplacedSessions, displaceSession, resolvePort, parseSeed, seedRandom, random,
@@ -2029,7 +2029,7 @@ function handleCombine(ws: WebSocket, session: PlayerSession, arg: string): void
 }
 
 function broadcast(sender: PlayerSession, message: string): void {
-  const muddown = `**${sender.name}** says: "${message}"`;
+  const muddown = `**${sender.name}** says: "${sanitizeUntrustedText(message)}"`;
   for (const [ws, s] of sessions) {
     if (s.currentRoom === sender.currentRoom) {
       send(ws, {
