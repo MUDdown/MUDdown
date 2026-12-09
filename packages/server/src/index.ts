@@ -1068,13 +1068,14 @@ async function handleHint(ws: WebSocket, session: PlayerSession): Promise<void> 
 
     const result = await generateHint(llmConfig, ctx);
     if (result) {
-      const validCommands = result.suggestedCommands.filter(isValidCommand);
+      // A backtick or line end would break the code span each command is shown in.
+      const validCommands = result.suggestedCommands.filter((c) => isValidCommand(c) && !/[`\r\n]/.test(c));
       send(ws, {
         v: 1,
         id: randomUUID(),
         type: "system",
         timestamp: new Date().toISOString(),
-        muddown: buildHintBlock(result.hint, validCommands),
+        muddown: buildHintBlock(sanitizeUntrustedText(result.hint), validCommands),
       });
       return;
     }
@@ -1138,7 +1139,7 @@ async function handleLore(ws: WebSocket, session: PlayerSession, query: string):
           id: randomUUID(),
           type: "system",
           timestamp: new Date().toISOString(),
-          muddown: buildLoreBlock(answer.answer, sources),
+          muddown: buildLoreBlock(sanitizeUntrustedText(answer.answer), sources),
         });
         return;
       }
@@ -1408,8 +1409,8 @@ function sanitizeLlmField(text: string): string {
 
 function sendLlmDialogue(ws: WebSocket, npc: NpcDefinition, result: GeneratedDialogue): void {
   const safeMood = sanitizeLlmField(result.mood).replace(/["\}]/g, "") || "neutral";
-  const safeSpeech = sanitizeLlmField(result.speech);
-  const safeNarrative = result.narrative ? sanitizeLlmField(result.narrative) : "";
+  const safeSpeech = sanitizeUntrustedText(result.speech);
+  const safeNarrative = result.narrative ? sanitizeUntrustedText(result.narrative) : "";
   const lines: string[] = [];
   lines.push(`:::dialogue{npc="${npc.id}" mood="${safeMood}"}`);
   lines.push(`> **${npc.name}** says, "${escapeDialogueText(safeSpeech)}"`);

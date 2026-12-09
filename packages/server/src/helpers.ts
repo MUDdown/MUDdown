@@ -234,7 +234,8 @@ const NPC_ACKNOWLEDGEMENT_FALLBACK = "pauses before answering";
 
 /**
  * Build a `:::dialogue` block echoing the player's spoken message back to
- * them. The echo is **not verbatim** — surrounding whitespace is trimmed
+ * them. The echo is **not verbatim** — links, web addresses and line ends
+ * are broken (via `sanitizeUntrustedText`), surrounding whitespace is trimmed
  * and embedded double-quotes are converted to single-quotes (via
  * `escapeDialogueText`) so the text cannot break MUDdown attribute
  * parsing. This matches the normalization the NPC's own reply will go
@@ -249,7 +250,7 @@ export function buildPlayerTalkEcho(
 ): string {
   const trimmed = message.trim();
   if (!trimmed) return "";
-  const safe = escapeDialogueText(trimmed);
+  const safe = escapeDialogueText(sanitizeUntrustedText(trimmed));
   return `:::dialogue{npc="${npcId}" mood="player-says"}\n> **You** say to **${npcName}**, "${safe}"\n:::`;
 }
 
