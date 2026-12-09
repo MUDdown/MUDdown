@@ -125,6 +125,41 @@ test("adds no block for messages that draw nothing, and keeps a mark for the fir
   });
 });
 
+test("keeps a mark changed before the message drew its first block", async ({ page }) => {
+  await play(page, [
+    { send: mdOn("id=job:mark=busy") + "```\r\n" },
+    { wait: 100 },
+    { send: mdChange("id=job:mark=ok") },
+    { wait: 100 },
+    { send: "anvil\r\n```\r\n" + MD_OFF },
+  ], async () => {
+    const output = page.locator("#connect-output");
+    await expect(output.locator(".md-code-line")).toHaveText("anvil");
+    const block = output.locator(".md-block");
+    await expect(block).toHaveCount(1);
+    await expect(block).toHaveAttribute("data-mark", "ok");
+    await expect(block.getByRole("img", { name: "Status: ok" })).toBeVisible();
+    await expect(output.getByRole("img", { name: "Status: busy" })).toHaveCount(0);
+  });
+});
+
+test("drops a mark taken away before the message drew its first block", async ({ page }) => {
+  await play(page, [
+    { send: mdOn("id=job:mark=busy") + "```\r\n" },
+    { wait: 100 },
+    { send: mdChange("id=job:mark=none") },
+    { wait: 100 },
+    { send: "anvil\r\n```\r\n" + MD_OFF },
+  ], async () => {
+    const output = page.locator("#connect-output");
+    await expect(output.locator(".md-code-line")).toHaveText("anvil");
+    const block = output.locator(".md-block");
+    await expect(block).toHaveCount(1);
+    await expect(block).not.toHaveAttribute("data-mark");
+    await expect(output.locator(".md-mark")).toHaveCount(0);
+  });
+});
+
 test("carries a list on past a prompt in the middle of it", async ({ page }) => {
   await play(page, [
     { send: MD_ON + "- feed the goats\r\n- mend the fence\r\n> " },

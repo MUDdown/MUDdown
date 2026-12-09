@@ -296,6 +296,8 @@ import Base from "../layouts/Base.astro";
               // A change redraws a mark or a task box of a message still on screen, and nothing else.
               const change = transcript.change(message);
               if (change === null) return;
+              // A message whose first part drew nothing has no block yet; its first block takes the newest mark.
+              if (due?.first === true && due.message === change.message && change.mark !== undefined) due.mark = change.mark;
               const own = [...output.querySelectorAll<HTMLElement>(".md-block")].filter((block) => block.dataset.id === change.message);
               if (own.length === 0) return;
               // The mark sits beside the message's first line; once that block has scrolled away there is nothing to redraw.
