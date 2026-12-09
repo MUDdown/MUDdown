@@ -1,6 +1,6 @@
 import { MARK_NAMES } from "@muddown/shared";
 import type { MessageMark, StyleRange, TableHints, TextRun } from "@muddown/shared";
-import { MARKDOWN_OSC, MAX_MARKDOWN_NAMES, MAX_MARKDOWN_OSC_DATA } from "./constants.js";
+import { MARKDOWN_OSC, MAX_MARKDOWN_NAMES, MAX_MARKDOWN_OSC_DATA, MAX_WAITING } from "./constants.js";
 import type { LineEvent } from "./lines.js";
 
 export type MarkdownSequence =
@@ -123,7 +123,8 @@ export class MarkdownTracker {
           // The line the waiting sequences belonged to is gone; they come first.
           out.push(...this.lineEnded());
           this.switch(seq, out);
-        } else this.waiting.push(seq);
+        } else if (this.waiting.length < MAX_WAITING) this.waiting.push(seq);
+        else this.waiting[this.waiting.length - 1] = seq;
       } else if (e.kind === "line") {
         out.push(this.message === undefined ? e : markdownLine(this.message, e.runs));
         out.push(...this.lineEnded());

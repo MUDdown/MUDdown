@@ -3,6 +3,7 @@ import { AnsiParser } from "../src/ansi.js";
 import { LineAssembler } from "../src/lines.js";
 import { MarkdownTracker } from "../src/markdown.js";
 import type { TrackerEvent } from "../src/markdown.js";
+import { MAX_WAITING } from "../src/constants.js";
 
 const ON = "\x1b]67;1\x1b\\";
 const OFF = "\x1b]67;0\x1b\\";
@@ -260,6 +261,21 @@ describe("MarkdownTracker", () => {
       { kind: "markdown-open", message: 1, mark: "ok" },
       { kind: "markdown-line", message: 1, text: "y", ranges: [] },
     ]);
+  });
+
+  it("keeps the waiting sequences bounded when a line carries a flood of switches", () => {
+    const tracker = new MarkdownTracker({ enabled: true });
+    const ansi = new AnsiParser();
+    const lines = new LineAssembler();
+    const flood = Array.from({ length: 200_000 }, (_, i) => (i % 2 === 0 ? OFF : ON)).join("");
+    let events: TrackerEvent[] = [];
+    expect(() => {
+      events = tracker.push(lines.push(ansi.push(`x${flood}\n`)));
+    }).not.toThrow();
+    expect(events[0]).toEqual({ kind: "line", runs: [{ text: "x" }], replaces: false });
+    expect(events.length).toBeLessThanOrEqual(2 * MAX_WAITING + 4);
+    expect(events.at(-1)?.kind).toBe("markdown-open");
+    expect(tracker.lineIsMarkdown).toBe(true);
   });
 
   it("applies sequences still waiting before one at the start of a line, when the line was cleared without lineEnded", () => {
