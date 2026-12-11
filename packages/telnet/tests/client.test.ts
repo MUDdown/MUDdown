@@ -235,4 +235,28 @@ describe("TelnetClient with Markdown", () => {
       { kind: "line", runs: [{ text: "plain" }], replaces: false },
     ]);
   });
+  it("keeps the tabs of a Markdown line and expands those of a plain line", () => {
+    expect(markdown().receive(bytes(`${ON}1234. parent\n\t- child\n${OFF}a\tb\n`))).toEqual([
+      { kind: "markdown-open", message: 0 },
+      { kind: "markdown-line", message: 0, text: "1234. parent", ranges: [] },
+      { kind: "markdown-line", message: 0, text: "\t- child", ranges: [] },
+      { kind: "markdown-close", message: 0 },
+      { kind: "line", runs: [{ text: "a       b" }], replaces: false },
+    ]);
+  });
+  it("expands the tabs of a plain line that an on sequence waits in", () => {
+    expect(markdown().receive(bytes(`a${ON}\tb\n`))).toEqual([
+      { kind: "line", runs: [{ text: "a       b" }], replaces: false },
+      { kind: "markdown-open", message: 0 },
+    ]);
+  });
+  it("expands the tabs of a prompt shown on a Markdown line", () => {
+    const client = markdown();
+    client.receive(bytes(`${ON}>\tx`));
+    expect(client.quiet()).toEqual([{ kind: "prompt", runs: [{ text: ">       x" }], replaces: false }]);
+  });
+  it("expands a tab that starts a new line past the length limit", () => {
+    const events = markdown().receive(bytes(`${ON}${"x".repeat(8192)}\tb\n`));
+    expect(events.at(-1)).toEqual({ kind: "markdown-line", message: 0, text: "        b", ranges: [] });
+  });
 });

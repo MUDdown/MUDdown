@@ -66,7 +66,8 @@ export class TelnetClient {
   private text(events: AnsiEvent[]): ClientEvent[] {
     const out: ClientEvent[] = [];
     for (const e of events) {
-      const lines = this.lines.push([e]);
+      // An on or off sequence in the middle of a line waits for its end, so the tracker knows here whether the line is Markdown.
+      const lines = this.lines.push([e], this.tracker.lineIsMarkdown);
       out.push(...this.tracker.push(lines));
       // An on sequence right after a plain prompt opens a message at once: the prompt is final.
       const [osc] = lines;

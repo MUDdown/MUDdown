@@ -43,6 +43,14 @@ function isLow(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
+/** `text`, starting at `column`, with each tab replaced by spaces up to the next 8-column stop. */
+function expandTabs(text: string, column: number): string {
+  if (!text.includes("\t")) return text;
+  let out = "";
+  for (const ch of text) out += ch === "\t" ? " ".repeat(8 - ((column + out.length) % 8)) : ch;
+  return out;
+}
+
 export class LineAssembler {
   private runs: TextRun[] = [];
   private length = 0;
@@ -51,7 +59,11 @@ export class LineAssembler {
   /** A prompt mark came after the last character. */
   private marked = false;
 
-  push(events: AnsiEvent[]): LineEvent[] {
+  /**
+   * `keepTabs` is true while the unfinished line is Markdown: a tab stays a `\t` for the
+   * Markdown reader. Otherwise it becomes spaces up to the next 8-column stop.
+   */
+  push(events: AnsiEvent[], keepTabs = false): LineEvent[] {
     const out: LineEvent[] = [];
     for (const e of events) {
       switch (e.kind) {
@@ -59,7 +71,9 @@ export class LineAssembler {
           this.append(e.text, e.style, out);
           break;
         case "tab": {
-          this.append(" ".repeat(8 - (this.length % 8)), e.style, out);
+          // A tab that would start a new line past the limit is expanded, as that line may not be Markdown.
+          if (keepTabs && this.length < MAX_LINE) this.append("\t", e.style, out);
+          else this.append(" ".repeat(8 - (this.length % 8)), e.style, out);
           break;
         }
         case "newline":
@@ -107,7 +121,13 @@ export class LineAssembler {
   }
 
   private emit(kind: "line" | "prompt"): LineEvent {
-    const runs = this.runs.map((r) => (r.style ? { text: r.text, style: r.style } : { text: r.text }));
+    // A prompt is shown as terminal text even on a Markdown line, so its tabs are expanded.
+    let column = 0;
+    const runs = this.runs.map((r) => {
+      const text = kind === "prompt" ? expandTabs(r.text, column) : r.text;
+      column += text.length;
+      return r.style ? { text, style: r.style } : { text };
+    });
     return { kind, runs, replaces: this.shown };
   }
 
