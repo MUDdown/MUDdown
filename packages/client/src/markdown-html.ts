@@ -321,6 +321,24 @@ export function stepsToHtml(steps: DrawStep[]): string {
   return out.join("");
 }
 
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+function validRange(value: unknown): value is StyleRange {
+  return isObject(value) && isCount(value.start) && isCount(value.length) && isObject(value.style);
+}
+
+/** An envelope's styles when they have one valid array of ranges for each of its lines; otherwise none (spec §6.2.1). */
+export function validStyles(value: unknown, lines: number): StyleRange[][] | undefined {
+  if (!Array.isArray(value) || value.length !== lines) return undefined;
+  const styles: StyleRange[][] = [];
+  for (const ranges of value) {
+    if (!Array.isArray(ranges) || !ranges.every(validRange)) return undefined;
+    styles.push(ranges);
+  }
+  return styles;
+}
+
 const CONTAINER_FENCES = [/^:::[\w-]+\{[^}]*\}\s*$/, /^:::[\w-]+\s*$/, /^:::\s*$/];
 
 /** Draw one whole message: remove container fence lines, read every line, end, draw. */
@@ -328,10 +346,11 @@ export function renderMarkdownMessage(muddown: string, options: { links?: LinkPo
   const drawer = new MarkdownDrawer({ links: options.links ?? "none", table: options.table });
   const reader = new LineReader();
   const steps: DrawStep[] = [];
+  const styles = validStyles(options.styles, muddown.split("\n").length);
   const lines = muddown === "" ? [] : muddown.split("\n");
   lines.forEach((text, i) => {
     if (CONTAINER_FENCES.some((fence) => fence.test(text))) return;
-    steps.push(...drawer.add(reader.line(text, options.styles?.[i])));
+    steps.push(...drawer.add(reader.line(text, styles?.[i])));
   });
   reader.end();
   return stepsToHtml(steps);

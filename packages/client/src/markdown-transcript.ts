@@ -1,7 +1,7 @@
-import type { MessageMark, ServerMessage, StyleRange, TableHints, UpdateMessage } from "@muddown/shared";
+import type { MessageMark, ServerMessage, TableHints, UpdateMessage } from "@muddown/shared";
 import { LineReader } from "@muddown/parser";
 import type { ReadResult } from "@muddown/parser";
-import { MarkdownDrawer, validMark } from "./markdown-html.js";
+import { MarkdownDrawer, isCount, isObject, validMark, validStyles } from "./markdown-html.js";
 import type { DrawStep, LinkPolicy } from "./markdown-html.js";
 
 /** A block holds at most this many lines, so that the page can trim it. */
@@ -27,24 +27,6 @@ interface Current {
   blockLines: number;
   /** Something was shown since the last part. */
   shownSince: boolean;
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
-
-function validRange(value: unknown): value is StyleRange {
-  return isObject(value) && isCount(value.start) && isCount(value.length) && isObject(value.style);
-}
-
-/** An envelope's styles when they have one valid array of ranges for each of its lines; otherwise none (spec §6.2.1). */
-function validStyles(value: unknown, lines: number): StyleRange[][] | undefined {
-  if (!Array.isArray(value) || value.length !== lines) return undefined;
-  const styles: StyleRange[][] = [];
-  for (const ranges of value) {
-    if (!Array.isArray(ranges) || !ranges.every(validRange)) return undefined;
-    styles.push(ranges);
-  }
-  return styles;
 }
 
 /** The table hints a value holds, keeping only the values the standard defines. */

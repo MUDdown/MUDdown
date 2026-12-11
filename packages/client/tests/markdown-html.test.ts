@@ -36,6 +36,11 @@ describe("renderMarkdownMessage", () => {
   it("draws colour that arrived with a line", () => {
     expect(html("**red**", { styles: [[{ start: 1, length: 6, style: { fg: { kind: "palette", index: 1 } } }]] })).toBe('<p class="md-line"><strong><span class="fg-1">red</span></strong></p>');
   });
+  it("ignores styles whose count differs from the number of lines (spec §6.2.1)", () => {
+    const red = [{ start: 0, length: 1, style: { fg: { kind: "palette" as const, index: 1 } } }];
+    expect(html("a\nb", { styles: [red] })).toBe('<p class="md-line">a</p><p class="md-line">b</p>');
+    expect(html("a\nb", { styles: [red, red] })).toBe('<p class="md-line"><span class="fg-1">a</span></p><p class="md-line"><span class="fg-1">b</span></p>');
+  });
   it("makes MUDdown's links live under the muddown policy", () => {
     expect(html("[open chest](<cmd:open chest>)", { links: "muddown" })).toBe('<p class="md-line"><a href="#" class="game-link" data-scheme="cmd" data-target="open chest">open chest</a></p>');
     expect(html('[site](https://example.com "A title")', { links: "muddown" })).toBe('<p class="md-line"><a href="https://example.com" rel="noopener noreferrer" title="A title">site</a></p>');
