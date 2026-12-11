@@ -175,13 +175,14 @@ function hasScheme(address: string, schemes: readonly string[]): boolean {
 }
 
 /**
- * End of a bare web address starting at `from`: it runs to the next space or `<`, then loses
- * its last character while that is one of `.,:;!?*_~`, or a `)` with more `)` than `(` before it.
+ * End of a bare web address starting at `from`: it runs to the next space or `<`, or `[` or `]`
+ * when `inBracket`, then loses its last character while that is one of `.,:;!?*_~`, or a `)`
+ * with more `)` than `(` before it.
  */
-function bareAddressEnd(text: string, from: number): number {
+function bareAddressEnd(text: string, from: number, inBracket: boolean): number {
   let end = from;
   let balance = 0;
-  while (end < text.length && text[end] !== " " && text[end] !== "\t" && text[end] !== "<") {
+  while (end < text.length && text[end] !== " " && text[end] !== "\t" && text[end] !== "<" && !(inBracket && (text[end] === "[" || text[end] === "]"))) {
     if (text[end] === "(") balance++;
     if (text[end] === ")") balance--;
     end++;
@@ -292,11 +293,10 @@ export function parseInline(text: string, ranges?: StyleRange[]): { text: string
   const pushTyped = (from: number, count: number): void => {
     for (let k = 0; k < count; k++) push(text[from + k], from + k);
   };
-  /** Push an address that links to itself. The brackets open around it can no longer make links. */
+  /** Push an address that links to itself. */
   const pushAddress = (from: number, to: number): void => {
     const link = { destination: text.slice(from, to) };
     for (let k = from; k < to; k++) segments[segments.length - 1].push({ ch: text[k], at: k, flags: 0, link });
-    for (const bracket of brackets) bracket.active = false;
   };
 
   let index = 0;
@@ -333,15 +333,18 @@ export function parseInline(text: string, ranges?: StyleRange[]): { text: string
       const address = close < 0 ? "" : text.slice(index + 1, close);
       if (hasScheme(address, ["http://", "https://", "mailto:"]) && !/[\s<]/.test(address) && !touchesOsc8(index + 1, close)) {
         pushAddress(index + 1, close);
+        // The brackets open around it can no longer make links.
+        for (const bracket of brackets) bracket.active = false;
         index = close + 1;
         continue;
       }
     }
 
-    // As in GitHub Flavored Markdown, a bare address is not read inside a link's text. Any open `[` may yet
-    // open one, so no bare address is read while a `[` is open.
-    if (ch === "h" && brackets.length === 0 && (text.startsWith("http://", index) || text.startsWith("https://", index))) {
-      const end = bareAddressEnd(text, index);
+    // As in GitHub Flavored Markdown, a bare address inside a link's text is not a link of its own. While a
+    // `[` is open, the address ends before a `]`, which may still close it; if the bracket becomes a link,
+    // that link is set over the address's units.
+    if (ch === "h" && (text.startsWith("http://", index) || text.startsWith("https://", index))) {
+      const end = bareAddressEnd(text, index, brackets.length > 0);
       if (hasScheme(text.slice(index, end), ["http://", "https://"]) && !touchesOsc8(index, end)) {
         pushAddress(index, end);
         index = end;

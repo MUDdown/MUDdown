@@ -92,3 +92,55 @@ describe("parseInline on lines that scan far for a link's destination", () => {
     expect(parseInline("[a](b(c) d)")).toEqual({ text: "[a](b(c) d)", spans: [] });
   });
 });
+
+describe("parseInline on a bare address after a [", () => {
+  it("links an address after a [ that never closes", () => {
+    expect(parseInline("[notice https://example.com")).toEqual({
+      text: "[notice https://example.com",
+      spans: [{ start: 8, length: 19, link: { destination: "https://example.com" } }],
+    });
+    expect(parseInline("a [ b http://a.com")).toEqual({
+      text: "a [ b http://a.com",
+      spans: [{ start: 6, length: 12, link: { destination: "http://a.com" } }],
+    });
+  });
+
+  it("ends the address before a ] that closes the bracket", () => {
+    expect(parseInline("[see http://a.com] more")).toEqual({
+      text: "[see http://a.com] more",
+      spans: [{ start: 5, length: 12, link: { destination: "http://a.com" } }],
+    });
+    expect(parseInline("[http://example.com]")).toEqual({
+      text: "[http://example.com]",
+      spans: [{ start: 1, length: 18, link: { destination: "http://example.com" } }],
+    });
+  });
+
+  it("keeps trimming trailing punctuation before the ]", () => {
+    expect(parseInline("[see http://a.com.]")).toEqual({
+      text: "[see http://a.com.]",
+      spans: [{ start: 5, length: 12, link: { destination: "http://a.com" } }],
+    });
+  });
+
+  it("ends the address before a nested [, so its ] closes the nested bracket", () => {
+    expect(parseInline("[a http://x.com/[b] c](cmd:d)")).toEqual({
+      text: "a http://x.com/[b] c",
+      spans: [{ start: 0, length: 20, link: { destination: "cmd:d" } }],
+    });
+    expect(parseInline("[see http://a.com/[x](cmd:y)")).toEqual({
+      text: "[see http://a.com/x",
+      spans: [
+        { start: 5, length: 13, link: { destination: "http://a.com/" } },
+        { start: 18, length: 1, link: { destination: "cmd:y" } },
+      ],
+    });
+  });
+
+  it("lets the Markdown link win when the bracket becomes one", () => {
+    expect(parseInline("[see http://a.com](cmd:x)")).toEqual({
+      text: "see http://a.com",
+      spans: [{ start: 0, length: 16, link: { destination: "cmd:x" } }],
+    });
+  });
+});
