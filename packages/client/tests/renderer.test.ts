@@ -136,4 +136,17 @@ describe("command link between angle brackets", () => {
   it("does not link an unknown scheme", () => {
     expect(inlineFormat("[x](<javascript:alert(1)>)")).not.toContain("<a");
   });
+
+  it("keeps a Markdown link and asterisks inside the target", () => {
+    expect(inlineFormat("[Say](<cmd:say [hello](world)>)")).toContain('data-target="say [hello](world)"');
+    expect(inlineFormat("[Say](<cmd:say **x**>)")).toContain('data-target="say **x**"');
+  });
+
+  it("still formats the link text", () => {
+    expect(inlineFormat("[**Go**](cmd:go north)")).toBe('<a href="#" data-scheme="cmd" data-target="go north" class="game-link"><strong>Go</strong></a>');
+  });
+
+  it("does not let game text forge a target placeholder", () => {
+    expect(inlineFormat("0 [Go](cmd:go north)")).toBe('0 <a href="#" data-scheme="cmd" data-target="go north" class="game-link">Go</a>');
+  });
 });

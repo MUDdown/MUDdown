@@ -496,7 +496,12 @@ function terminalInlineFormat(
   links: NumberedLink[],
   features: Osc8Features,
 ): string {
-  let result = line;
+  // A rendered link is parked behind a placeholder (U+E000, its index,
+  // U+E000) until the end, so the later passes can't rewrite a link or
+  // its target. Game text can't forge one: U+E000 is dropped from it first.
+  const rendered: string[] = [];
+  const park = (s: string): string => `${rendered.push(s) - 1}`;
+  let result = line.replace(//g, "");
 
   // ── Links first — before bold/italic, so ANSI escapes don't introduce
   //    stray `[` characters that confuse the link regex. ──
@@ -508,7 +513,7 @@ function terminalInlineFormat(
   result = result.replace(
     /\[([^\]]+)\]\((?:<(cmd|go|item|npc|player|help):([^<>]*)>|(cmd|go|item|npc|player|help):([^)]*))\)/g,
     (_m, display: string, s1?: string, t1?: string, s2?: string, t2?: string) =>
-      renderGameLink(display, s1 ?? s2 ?? "", t1 ?? t2 ?? "", mode, links, linkStyle, dim, features),
+      park(renderGameLink(display, s1 ?? s2 ?? "", t1 ?? t2 ?? "", mode, links, linkStyle, dim, features)),
   );
 
   // External URLs — render as OSC 8 hyperlinks whenever an OSC 8 mode
@@ -520,10 +525,10 @@ function terminalInlineFormat(
     /\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,
     (_m, text: string, url: string) => {
       if (mode !== "osc8" && mode !== "osc8-send") {
-        return `${text} ${dim(`(${url})`)}`;
+        return park(`${text} ${dim(`(${url})`)}`);
       }
       const safeUrl = url.replace(/[\x00-\x1f\x7f-\x9f]/g, "");
-      return `\x1b]8;;${safeUrl}\x1b\\${linkStyle(text)}\x1b]8;;\x1b\\`;
+      return park(`\x1b]8;;${safeUrl}\x1b\\${linkStyle(text)}\x1b]8;;\x1b\\`);
     },
   );
 
@@ -541,7 +546,10 @@ function terminalInlineFormat(
   // Inline code
   result = result.replace(/`([^`]+)`/g, (_m, text: string) => theme.inline.code(text));
 
-  return result;
+  // A parked link can hold an earlier one's placeholder (a game link inside an external link's
+  // address); it only holds lower indices, so the recursion ends.
+  const restore = (s: string): string => s.replace(/(\d+)/g, (_m, i: string) => restore(rendered[Number(i)]));
+  return restore(result);
 }
 
 // ─── Main Renderer ───────────────────────────────────────────────────────────
