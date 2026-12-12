@@ -11,6 +11,16 @@ describe("describeAction", () => {
     expect(describeAction({ kind: "mail", url: "mailto:a@example.com" })).toBe("Write an email to: a@example.com");
     expect(describeAction({ kind: "local" })).toBe("");
   });
+  it("lists every mail recipient", () => {
+    expect(describeAction({ kind: "mail", url: "mailto:?to=a@b.c" })).toBe("Write an email to: a@b.c");
+    expect(describeAction({ kind: "mail", url: "mailto:a@b.c?bcc=d@e.f" })).toBe("Write an email to: a@b.c; bcc: d@e.f");
+    expect(describeAction({ kind: "mail", url: "mailto:a@b.c?TO=x@y.z&cc=c@d.e" })).toBe("Write an email to: a@b.c, x@y.z; cc: c@d.e");
+    expect(describeAction({ kind: "mail", url: "mailto:?cc=a@b.c" })).toBe("Write an email; cc: a@b.c");
+    expect(describeAction({ kind: "mail", url: "mailto:?Cc=a@b.c&cc=d%40e.f&BCC=g@h.i&bcc=j@k.l" })).toBe("Write an email; cc: a@b.c, d@e.f; bcc: g@h.i, j@k.l");
+    expect(describeAction({ kind: "mail", url: "mailto:?to=a%40b.c%E2%80%AE" })).toBe("Write an email to: a@b.c\\u{202E}");
+    expect(describeAction({ kind: "mail", url: "mailto:?subject=x" })).toBe("Write an email");
+    expect(() => describeAction({ kind: "mail", url: "mailto:?to=%&cc" })).not.toThrow();
+  });
   it("shows the target honestly", () => {
     expect(describeAction({ kind: "send", command: "say ‮evil" })).toBe("Send: say \\u{202E}evil");
     expect(describeAction({ kind: "web", url: "https://a‮b" })).toBe("Open browser to: https://a\\u{202E}b");

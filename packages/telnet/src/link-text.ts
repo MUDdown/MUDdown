@@ -21,7 +21,23 @@ export function describeAction(action: LinkAction): string {
     case "mail": {
       const rest = action.url.replace(/^mailto:/i, "");
       const q = rest.indexOf("?");
-      return `Write an email to: ${honestText(decodePercent(q < 0 ? rest : rest.slice(0, q)), "target")}`;
+      const shown = (value: string) => honestText(decodePercent(value), "target");
+      const to = q === 0 || rest === "" ? [] : [shown(q < 0 ? rest : rest.slice(0, q))];
+      const cc: string[] = [];
+      const bcc: string[] = [];
+      if (q >= 0) {
+        for (const part of rest.slice(q + 1).split("&")) {
+          const eq = part.indexOf("=");
+          if (eq < 0) continue;
+          const name = decodePercent(part.slice(0, eq)).toLowerCase();
+          const list = name === "to" ? to : name === "cc" ? cc : name === "bcc" ? bcc : null;
+          list?.push(shown(part.slice(eq + 1)));
+        }
+      }
+      let text = to.length > 0 ? `Write an email to: ${to.join(", ")}` : "Write an email";
+      if (cc.length > 0) text += `; cc: ${cc.join(", ")}`;
+      if (bcc.length > 0) text += `; bcc: ${bcc.join(", ")}`;
+      return text;
     }
     case "local":
       return "";
