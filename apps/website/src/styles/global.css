@@ -1227,7 +1227,15 @@ body:has(.play-section) footer {
   color: var(--text-dim);
   font-size: 0.8rem;
 }
-#connect-toggle, #connect-back { cursor: pointer; }
+#connect-toggle, #connect-back, #connect-links { cursor: pointer; }
+/* Links off shows on the switch itself, not by colour alone. */
+#connect-links[aria-pressed="false"] { text-decoration-line: line-through; }
+#connect-help {
+  margin: 0;
+  padding: 0.25rem 1rem;
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
 
 #connect-output {
   flex: 1;

@@ -12,6 +12,8 @@ export interface LinkPage {
   fill(text: string): void;
   /** Says `text` in the page's polite live region. */
   announce(text: string): void;
+  /** Moves focus to the input line. */
+  leave(): void;
 }
 
 /** Where a menu opens: at a point in the window, or below its link when null. */
@@ -88,10 +90,21 @@ function setOrRemove(element: Element, name: string, value: string | undefined):
   else element.setAttribute(name, value);
 }
 
-/** Sets a link element's role, Tab stop, ARIA state and look from the engine's view of it. */
+/** Whether `element` is inside a folded section, other than in that section's summary. */
+function folded(element: Element): boolean {
+  for (let fold = element.closest("details:not([open])"); fold !== null; fold = fold.parentElement?.closest("details:not([open])") ?? null) {
+    if (!fold.querySelector(":scope > summary")?.contains(element)) return true;
+  }
+  return false;
+}
+
+/**
+ * Sets a link element's role, Tab stop, ARIA state and look from the engine's view of it. A Tab stop takes
+ * `tabindex="-1"`: the output is the page's one Tab stop, and the page moves focus between the stops inside it.
+ */
 function dress(element: HTMLElement, view: LinkView): void {
   element.setAttribute("role", view.role);
-  setOrRemove(element, "tabindex", view.tabStop ? "0" : undefined);
+  setOrRemove(element, "tabindex", view.tabStop ? "-1" : undefined);
   setOrRemove(element, "aria-label", view.covered ? "Hidden text" : undefined);
   setOrRemove(element, "aria-description", view.tooltip === "" ? undefined : view.tooltip);
   setOrRemove(element, "aria-disabled", view.disabled ? "true" : undefined);
@@ -112,13 +125,23 @@ function lineOf(element: HTMLElement): Element {
 }
 
 /**
- * Makes the links a telnet game sends work on /connect. Owns the page's one link engine, its one tooltip and its one
- * menu, and listens on the output for every link. Game text reaches the page only as text and checked attribute values.
+ * Makes the links a telnet game sends work on /connect. Owns a link engine for each connection, the page's one tooltip
+ * and its one menu, and listens on the output for every link. Game text reaches the page only as text and checked
+ * attribute values.
  */
 export class ConnectLinks {
   private readonly output: HTMLElement;
   private readonly page: LinkPage;
-  private readonly engine: LinkEngine;
+  /**
+   * The engine of each connection whose links may still be on screen, by the prefix its keys take on the page. A
+   * game's keys start again at each connection, so the page prefixes them; an old connection's links stay stopped,
+   * and its spoilers can still be revealed.
+   */
+  private readonly engines = new Map<string, LinkEngine>();
+  private connections = 0;
+  private prefix = "";
+  /** The engine of the latest connection. */
+  private engine: LinkEngine;
   private readonly tooltip: HTMLElement;
   private readonly menu: HTMLElement;
   /** The message each link was last seen in, so a redraw of its line is not seen again. */
@@ -146,7 +169,7 @@ export class ConnectLinks {
   constructor(output: HTMLElement, page: LinkPage) {
     this.output = output;
     this.page = page;
-    this.engine = new LinkEngine({ onEffects: (effects) => this.apply(effects) });
+    this.engine = this.newEngine();
     this.tooltip = document.createElement("div");
     this.tooltip.id = "connect-link-tooltip";
     this.tooltip.setAttribute("role", "tooltip");
@@ -167,6 +190,15 @@ export class ConnectLinks {
       if (!target) return;
       e.preventDefault();
       this.activate(target, e.detail === 0 ? null : { x: e.clientX, y: e.clientY });
+    });
+    output.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Tab") {
+        if (this.tab(e.shiftKey)) e.preventDefault();
+      } else if (e.key === "Escape" || (e.key !== " " && [...e.key].length === 1)) {
+        // Escape, or typing a character, goes to the input line; the character goes with it.
+        this.page.leave();
+      }
     });
     output.addEventListener("keydown", (e) => {
       const menuKey = e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
@@ -215,6 +247,11 @@ export class ConnectLinks {
       this.hideTip(LEAVE_MS);
     });
     output.addEventListener("focusin", (e) => {
+      // Entering the output from the keyboard, from either side, lands on its newest stop.
+      if (e.target === output && !(e.relatedTarget instanceof Node && output.contains(e.relatedTarget)) && output.matches(":focus-visible")) {
+        this.stops().at(-1)?.focus();
+        return;
+      }
       const link = this.target(e.target, ".osc-link[data-link]");
       if (!link) return;
       this.focused = link;
@@ -297,23 +334,28 @@ export class ConnectLinks {
    * redrawn by a later part or a replacing prompt is not seen again. Call it before the page trims scrollback.
    */
   drawn(root: Element, links: LinkTable, message: string): void {
-    const lines = new Map<string, Set<Element>>();
-    const elements = new Map<string, HTMLElement[]>();
-    for (const element of root.querySelectorAll<HTMLElement>(".osc-link[data-link]")) {
+    // A section's summary is a stop inside the output, as a link is.
+    for (const summary of root.querySelectorAll<HTMLElement>("summary")) summary.tabIndex = -1;
+    const found = new Map<string, { record: LinkTable[string]; elements: HTMLElement[]; lines: Set<Element> }>();
+    for (const element of root.querySelectorAll<HTMLElement>(ACTIVATES)) {
       const key = element.dataset.link;
-      if (key === undefined || !Object.hasOwn(links, key)) continue;
-      elements.set(key, [...(elements.get(key) ?? []), element]);
-      const held = lines.get(key) ?? new Set<Element>();
-      held.add(element.closest(SCROLLBACK_LINE) ?? element);
-      lines.set(key, held);
+      // A key drawn before by this message already has the connection's prefix.
+      const raw = key?.startsWith(this.prefix) ? key.slice(this.prefix.length) : key;
+      if (raw === undefined || !Object.hasOwn(links, raw)) continue;
+      element.dataset.link = this.prefix + raw;
+      if (!element.classList.contains("osc-link")) continue;
+      const entry = found.get(this.prefix + raw) ?? { record: links[raw], elements: [], lines: new Set<Element>() };
+      entry.elements.push(element);
+      entry.lines.add(element.closest(SCROLLBACK_LINE) ?? element);
+      found.set(this.prefix + raw, entry);
     }
-    for (const [key, held] of lines) {
+    for (const [key, { record, lines }] of found) {
       if (this.owners.get(key) === message) continue;
       this.owners.set(key, message);
       // A link that arrives hidden is drawn hidden below; the player never saw it hide, so it is not announced.
-      this.apply(this.engine.seen(key, links[key], held.size).filter((effect) => effect.kind !== "hide"));
+      this.apply(this.engine.seen(key, record, lines.size).filter((effect) => effect.kind !== "hide"));
     }
-    for (const [key, found] of elements) this.dress(key, found);
+    for (const [key, { elements }] of found) this.dress(key, elements);
   }
 
   /** `block` is about to leave the scrollback: forget the links it alone still shows. */
@@ -323,8 +365,10 @@ export class ConnectLinks {
       if (element.dataset.link !== undefined) keys.add(element.dataset.link);
     }
     const gone = [...keys].filter((key) => [...this.elements(key)].every((element) => block.contains(element)));
-    this.engine.forget(gone);
-    for (const key of gone) this.owners.delete(key);
+    for (const key of gone) {
+      this.engineOf(key)?.forget([key]);
+      this.owners.delete(key);
+    }
     if (this.tipFor !== null && block.contains(this.tipFor)) this.hideTip(0);
     if (this.menuFor !== null && block.contains(this.menuFor)) this.closeMenu(false);
   }
@@ -344,12 +388,79 @@ export class ConnectLinks {
     this.apply(this.engine.input());
   }
 
-  /** The connection closed. */
+  /** A new connection starts, with links on. The links of earlier connections stay as they are. */
+  start(): void {
+    this.engine = this.newEngine();
+  }
+
+  /** Turns links off or on. Links on screen keep their look but do nothing, and show no tooltip, while off. */
+  setEnabled(on: boolean): void {
+    if (!on) {
+      this.hideTip(0);
+      this.closeMenu(false);
+    }
+    this.apply(this.engine.setEnabled(on));
+  }
+
+  /** The connection closed. A link still waiting to be shown is shown and announced at once. */
   close(): void {
     this.hideTip(0);
     this.closeMenu(false);
     this.endLongPress();
     this.apply(this.engine.close());
+    this.announceNews();
+  }
+
+  /** The page emptied the output: forget every link, and announce nothing more. */
+  clear(): void {
+    this.hideTip(0);
+    this.closeMenu(false);
+    this.endLongPress();
+    clearTimeout(this.newsTimer);
+    this.newsTimer = undefined;
+    this.news = { hidden: 0, shown: [] };
+    // Closing stops each engine's timers; there is nothing left on screen for their effects.
+    for (const engine of this.engines.values()) engine.close();
+    this.engines.clear();
+    this.owners.clear();
+    this.hovered = this.pressed = null;
+    this.focused = this.dismissed = null;
+    this.start();
+  }
+
+  private newEngine(): LinkEngine {
+    const engine = new LinkEngine({ onEffects: (effects) => this.apply(effects) });
+    this.connections += 1;
+    this.prefix = `${this.connections}:`;
+    this.engines.set(this.prefix, engine);
+    return engine;
+  }
+
+  /** The engine that knows link `key`, by the prefix of the connection that drew it. */
+  private engineOf(key: string): LinkEngine | undefined {
+    return this.engines.get(key.slice(0, key.indexOf(":") + 1));
+  }
+
+  /** Moves focus to the next stop in the output, or with `back` the one before, wrapping at the ends. */
+  private tab(back: boolean): boolean {
+    const stops = this.stops();
+    if (stops.length === 0) return false;
+    const from = document.activeElement;
+    let next: HTMLElement | undefined;
+    if (from === this.output || !(from instanceof Node)) next = back ? stops.at(-1) : stops[0];
+    else if (back) next = stops.filter((stop) => (from.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_PRECEDING) !== 0).at(-1);
+    else next = stops.find((stop) => (from.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    if (next === undefined) {
+      next = back ? stops.at(-1) : stops[0];
+      this.page.announce(back ? "Wrapped to the end" : "Wrapped to the start");
+    }
+    next?.focus();
+    return true;
+  }
+
+  /** The output's Tab stops, in order: its links that are stops, and its sections' summaries, outside folded sections. */
+  private stops(): HTMLElement[] {
+    return [...this.output.querySelectorAll<HTMLElement>(".osc-link[tabindex], summary")].filter((stop) => !folded(stop));
   }
 
   private target(from: EventTarget | null, selector: string): HTMLElement | null {
@@ -363,14 +474,14 @@ export class ConnectLinks {
 
   private activate(element: HTMLElement, place: MenuPlace): void {
     const key = element.dataset.link;
-    if (key !== undefined) this.apply(this.engine.activate(key), { link: element, place });
+    if (key !== undefined) this.apply(this.engineOf(key)?.activate(key) ?? [], { link: element, place });
   }
 
   /** The player asked for a link's menu. Says whether that did anything, so the browser's own menu shows if not. */
   private openMenu(link: HTMLElement, place: MenuPlace): boolean {
     const key = link.dataset.link;
     if (key === undefined) return false;
-    const effects = this.engine.openMenu(key);
+    const effects = this.engineOf(key)?.openMenu(key) ?? [];
     this.apply(effects, { link, place });
     return effects.length > 0;
   }
@@ -428,7 +539,7 @@ export class ConnectLinks {
   /** Shows link `key` again and announces its text. A link whose line was removed stays gone. */
   private show(key: string): void {
     const elements = [...this.elements(key)];
-    const view = this.engine.view(key);
+    const view = this.engineOf(key)?.view(key);
     if (elements.length === 0 || !view) return;
     this.dress(key, elements);
     // A spoiler not yet revealed is announced by its name, never by its text.
@@ -440,13 +551,17 @@ export class ConnectLinks {
     this.news.hidden += hidden;
     if (shown !== "") this.news.shown.push(shown);
     if (this.newsTimer !== undefined) return;
-    this.newsTimer = setTimeout(() => {
-      this.newsTimer = undefined;
-      const { hidden: count, shown: texts } = this.news;
-      this.news = { hidden: 0, shown: [] };
-      const said = count === 0 ? texts : [`${count} ${count === 1 ? "link" : "links"} hidden`, ...texts];
-      if (said.length > 0) this.page.announce(said.join(". "));
-    }, BURST_MS);
+    this.newsTimer = setTimeout(() => this.announceNews(), BURST_MS);
+  }
+
+  /** Announces the burst gathered so far, now. */
+  private announceNews(): void {
+    clearTimeout(this.newsTimer);
+    this.newsTimer = undefined;
+    const { hidden: count, shown: texts } = this.news;
+    this.news = { hidden: 0, shown: [] };
+    const said = count === 0 ? texts : [`${count} ${count === 1 ? "link" : "links"} hidden`, ...texts];
+    if (said.length > 0) this.page.announce(said.join(". "));
   }
 
   /** What the pointer and focus are doing to link `key`, for its look. */
@@ -469,14 +584,14 @@ export class ConnectLinks {
 
   /** Dresses `elements`, each drawing link `key`, from the engine's view of it under the pointer and focus. */
   private dress(key: string, elements: Iterable<HTMLElement>): void {
-    const view = this.engine.view(key, this.pointer(key));
+    const view = this.engineOf(key)?.view(key, this.pointer(key));
     if (!view) return;
     for (const element of elements) dress(element, view);
   }
 
   /** Fills the menu with link `key`'s title and items, as text, and opens it at `place` or below `link`. */
   private showMenu(key: string, link: HTMLElement, place: MenuPlace): void {
-    const view = this.engine.menu(key);
+    const view = this.engineOf(key)?.menu(key);
     if (!view) return;
     this.closeMenu(false);
     this.hideTip(0);
@@ -548,7 +663,7 @@ export class ConnectLinks {
     const key = this.menuFor?.dataset.link;
     if (index === undefined || key === undefined || row.getAttribute("aria-disabled") === "true") return;
     this.closeMenu(true);
-    this.apply(this.engine.choose(key, index));
+    this.apply(this.engineOf(key)?.choose(key, index) ?? []);
   }
 
   private endLongPress(): void {
@@ -560,7 +675,7 @@ export class ConnectLinks {
     clearTimeout(this.tipTimer);
     this.tipTimer = setTimeout(() => {
       const key = link.dataset.link;
-      const view = key === undefined ? null : this.engine.view(key);
+      const view = key === undefined ? null : this.engineOf(key)?.view(key);
       const text = view && !view.hidden ? view.tooltip : "";
       if (text === "" || !link.isConnected) {
         this.hideTip(0);

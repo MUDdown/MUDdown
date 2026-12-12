@@ -1,4 +1,4 @@
-import { linksScript, MD_OFF, MD_ON, osc8, startTelnetStub } from "@muddown/harness";
+import { linksScript, MD_OFF, MD_ON, osc8, osc8Open, startTelnetStub } from "@muddown/harness";
 import type { StubStep, TelnetStub } from "@muddown/harness";
 import { LINK_FEATURES } from "@muddown/client";
 import type { Locator, Page } from "@playwright/test";
@@ -693,5 +693,215 @@ test("forgets links that scroll away and keeps the newest working", async ({ pag
     await expect(page.locator("#connect-output").getByText("path 0", { exact: true })).toHaveCount(0);
     await newest.click();
     await expect.poll(() => times(stub, "go 5999")).toBe(1);
+  });
+});
+
+/** The INFO subnegotiation that tells the stub each name it asked about has the value given, as latin1 text. */
+const info = (values: Record<string, string>): string =>
+  "\xff\xfa\x27\x02" + Object.entries(values).map(([name, value]) => `\x03${name}\x01${value}`).join("") + "\xff\xf0";
+/** A stub step that waits for that INFO; a string step would be sent as UTF-8. */
+const expectInfo = (values: Record<string, string>): StubStep => ({ expect: Buffer.from(info(values), "latin1") });
+const ALL_OFF = Object.fromEntries(LINK_FEATURES.map((name) => [name, "0"] as const));
+
+test("moves Tab and Shift+Tab between the output's links and summaries, wrapping, and leaves with Escape or a typed key", async ({ page }) => {
+  const message =
+    osc8("send:north", "north") + " " + osc8("send:south", "south") + " " + osc8("send:east", "east") + "\r\n" +
+    MD_ON + "<details>\r\n<summary>Old news</summary>\r\nAsk about [the mill](<send:ask mill>).\r\n</details>\r\n" + MD_OFF;
+  await play(page, [{ send: message }], async () => {
+    const log = page.getByRole("log");
+    const north = log.getByRole("link", { name: "north" });
+    const south = log.getByRole("link", { name: "south" });
+    const summary = log.locator("summary");
+    const mill = log.getByRole("link", { name: "the mill" });
+    const input = page.locator("#connect-input");
+    const announce = page.locator("#connect-announce");
+    await expect(summary).toHaveText("Old news");
+    await expect(log.getByRole("link", { name: "east" })).toBeVisible();
+    await expect(page.locator("#connect-help")).toContainText("Escape returns to the input line");
+    await recordAnnouncements(page);
+
+    await input.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(summary).toBeFocused();
+    // The link in the folded section is skipped: the summary is the last stop.
+    await page.keyboard.press("Tab");
+    await expect(north).toBeFocused();
+    await expect(announce).toHaveText("Wrapped to the start");
+    await page.keyboard.press("Tab");
+    await expect(south).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(north).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(summary).toBeFocused();
+    await expect(announce).toHaveText("Wrapped to the end");
+    expect(await announced(page)).toEqual(["Wrapped to the start", "Wrapped to the end"]);
+
+    await page.keyboard.press("Enter");
+    await expect(mill).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(mill).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(input).toBeFocused();
+
+    await page.keyboard.press("Shift+Tab");
+    await expect(mill).toBeFocused();
+    await page.keyboard.press("x");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("x");
+
+    // From the buttons above, the output is one stop; Tab then stays inside it.
+    await page.getByRole("button", { name: "Disconnect" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(mill).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(north).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(input).toBeFocused();
+  });
+});
+
+test("turns links off and on with the Links switch, telling the game each time", async ({ page }) => {
+  const message =
+    "You see " + osc8("send:look", "a door", { style: { color: "#ff6600" } }) + " and " +
+    osc8("send:pull%20lever", "the lever", { spoiler: true }) + ".\r\n";
+  await play(page, [
+    { send: message },
+    expectInfo(ALL_OFF),
+    { send: "The " + osc8("send:north", "north road") + " opens.\r\n" },
+    expectInfo(EXPECTED),
+  ], async (stub) => {
+    const log = page.getByRole("log");
+    const output = page.locator("#connect-output");
+    const door = log.getByRole("link", { name: "a door" });
+    const toggle = page.getByRole("button", { name: "Links", exact: true });
+    await expect(door).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    // Beside Disconnect.
+    expect(await toggle.evaluate((el) => el.parentElement?.contains(document.getElementById("connect-toggle")))).toBe(true);
+    const colour = (await lookOf(door)).color;
+    expect(colour).toBe("rgb(255, 102, 0)");
+    await expect(door).toHaveAttribute("tabindex", "-1");
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => received(stub).includes(info(ALL_OFF))).toBe(true);
+    await expect(output).toContainText("The north road opens.");
+    await expect(output.locator(".osc-link").filter({ hasText: "north road" })).toHaveCount(0);
+    await expect(door).not.toHaveAttribute("tabindex");
+    expect((await lookOf(door)).color).toBe(colour);
+    const before = received(stub).length;
+    await door.click();
+    await sendsNothingElse(page, stub, before);
+    await expect(log.locator(".term-echo")).toHaveText(["marker"]);
+
+    const cover = log.getByRole("button", { name: "Hidden text" });
+    await expect(cover).toHaveAttribute("tabindex", "-1");
+    await cover.click();
+    await expect(output.locator(".osc-cover")).toHaveCount(0);
+    await expect(log.getByRole("link", { name: "the lever" })).toHaveCount(1);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => received(stub).includes(info(EXPECTED))).toBe(true);
+    await expect(door).toHaveAttribute("tabindex", "-1");
+    await door.click();
+    await expect.poll(() => times(stub, "look")).toBe(1);
+  });
+});
+
+test("starts with links on after a reload", async ({ page }) => {
+  await play(page, [{ send: osc8("send:look", "a door") + "\r\n" }], async (stub) => {
+    const toggle = page.getByRole("button", { name: "Links", exact: true });
+    await expect(page.getByRole("log").getByRole("link", { name: "a door" })).toBeVisible();
+    await toggle.click();
+    await expect.poll(() => received(stub).includes(info(ALL_OFF))).toBe(true);
+    await page.reload();
+    await page.locator("#connect-address").fill(stub.url);
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect.poll(() => stub.connections()).toBe(2);
+    await expect(page.getByRole("log").getByRole("link", { name: "a door" })).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test("draws a Markdown link sent while links are off as plain text", async ({ page }) => {
+  await play(page, [
+    { send: "ready\r\n" },
+    expectInfo(ALL_OFF),
+    { send: MD_ON + "[look](<send:look>) around\r\n" + MD_OFF + "the end\r\n" },
+  ], async () => {
+    const output = page.locator("#connect-output");
+    await expect(output).toContainText("ready");
+    await page.getByRole("button", { name: "Links", exact: true }).click();
+    await expect(output).toContainText("the end");
+    await expect(output).toContainText("look around");
+    await expect(output.locator(".osc-link")).toHaveCount(0);
+    await expect(page.getByRole("log").getByRole("link")).toHaveCount(0);
+  });
+});
+
+test("stops every link when the game disconnects, and shows a link still waiting", async ({ page }) => {
+  const message =
+    osc8("send:look", "a door") + " " + osc8("https://example.com/", "the website") + " " + osc8("prompt:cast", "a spell") + " " +
+    osc8("send:up", "a ladder", { visibility: { action: "reveal", delay: 600000 } }) + "\r\n" +
+    osc8Open("send:shout") + "still open\r\n";
+  await play(page, [{ send: message }, { expect: "bye\r\n" }, { close: 1000 }], async () => {
+    const output = page.locator("#connect-output");
+    const log = page.getByRole("log");
+    const input = page.locator("#connect-input");
+    await expect(output).toContainText("still open");
+    await expectHidden(linkNamed(page, "a ladder"));
+    await page.evaluate(() => {
+      const opened: string[] = [];
+      Object.assign(window, { opened });
+      window.open = (url) => {
+        opened.push(String(url));
+        return null;
+      };
+    });
+    await recordAnnouncements(page);
+    await input.fill("bye");
+    await input.press("Enter");
+    await expect(page.locator("#connect-status")).toContainText("Disconnected");
+
+    await expect(linkNamed(page, "a ladder")).toBeVisible();
+    await expect(log.getByRole("link", { name: "a ladder" })).toHaveCount(1);
+    await expect.poll(() => announced(page)).toEqual(["a ladder"]);
+    await expect(output.locator(".osc-link[tabindex]")).toHaveCount(0);
+
+    await log.getByRole("link", { name: "a door" }).click();
+    await log.getByRole("link", { name: "the website" }).click();
+    await log.getByRole("link", { name: "a spell" }).click();
+    expect(await page.evaluate(() => Reflect.get(window, "opened"))).toEqual([]);
+    await expect(input).toHaveValue("");
+    await expect(log.locator(".term-echo")).toHaveText(["bye"]);
+
+    // The link the game left open ends with the connection: the page's notice is not part of it.
+    await expect(output.locator(".client-notice").last()).toContainText("Disconnected from");
+    await expect(output.locator(".osc-link")).toHaveText(["a door", "the website", "a spell", "a ladder", "still open"]);
+  });
+});
+
+test("gives a reconnected game working links, and leaves the old session's links stopped", async ({ page }) => {
+  await play(page, [{ send: osc8("send:north", "north") + "\r\n" }, { expect: "bye\r\n" }, { close: 1000 }], async (stub) => {
+    const output = page.locator("#connect-output");
+    const input = page.locator("#connect-input");
+    const links = output.locator(".osc-link").filter({ hasText: "north" });
+    await expect(links).toHaveCount(1);
+    await page.getByRole("button", { name: "Links", exact: true }).click();
+    await input.fill("bye");
+    await input.press("Enter");
+    await expect(page.locator("#connect-status")).toContainText("Disconnected");
+
+    await page.getByRole("button", { name: "Reconnect" }).click();
+    await expect(links).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Links", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(links.first()).not.toHaveAttribute("tabindex");
+    await expect(links.last()).toHaveAttribute("tabindex", "-1");
+    await links.last().click();
+    await expect.poll(() => times(stub, "north")).toBe(1);
+    const before = received(stub).length;
+    await links.first().click();
+    await sendsNothingElse(page, stub, before);
   });
 });

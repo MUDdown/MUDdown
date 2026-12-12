@@ -28,10 +28,12 @@ import Base from "../layouts/Base.astro";
     <div id="connect-session" hidden>
       <div>
         <span id="connect-status" role="status"></span>
+        <button id="connect-links" type="button" aria-pressed="true">Links</button>
         <button id="connect-toggle" type="button">Disconnect</button>
         <button id="connect-back" type="button" hidden>Choose another game</button>
       </div>
       <div id="connect-output" role="log" aria-live="polite" tabindex="0"></div>
+      <p id="connect-help">In the output, Tab moves between links. Escape returns to the input line.</p>
       <div id="connect-announce" class="visually-hidden" role="status"></div>
       <div id="connect-input-row">
         <span id="connect-prompt" aria-hidden="true">&gt;</span>
@@ -68,6 +70,7 @@ import Base from "../layouts/Base.astro";
     const addressError = document.getElementById("connect-address-error")!;
     const sessionView = document.getElementById("connect-session")!;
     const status = document.getElementById("connect-status")!;
+    const linksButton = document.getElementById("connect-links")!;
     const toggle = document.getElementById("connect-toggle")!;
     const back = document.getElementById("connect-back")!;
     const output = document.getElementById("connect-output")!;
@@ -80,7 +83,8 @@ import Base from "../layouts/Base.astro";
     let history = new CommandHistory();
     let size = { cols: 0, rows: 0 };
     const blocks = new Map<string, HTMLElement>();
-    // A telnet game's Markdown links work only as OSC 8 links do: never as the page's own links.
+    // A telnet game's Markdown links work only as OSC 8 links do: never as the page's own links. The transcript reads
+    // this set as each Markdown link arrives, so while links are off it is empty and a Markdown link is drawn as text.
     const linkFeatures = new Set(CONNECT_LINK_FEATURES);
     let transcript = new MarkdownTranscript({ links: "osc8", features: linkFeatures });
     /** The cursor of the block each Markdown message's latest part went to, by the message's id. */
@@ -218,7 +222,19 @@ import Base from "../layouts/Base.astro";
       announce: (text) => {
         announcer.textContent = text;
       },
+      leave: () => input.focus(),
     });
+
+    /** Turns links off or on, telling the game. */
+    function setLinks(on: boolean): void {
+      linksButton.setAttribute("aria-pressed", String(on));
+      linkFeatures.clear();
+      if (on) for (const feature of CONNECT_LINK_FEATURES) linkFeatures.add(feature);
+      session?.setLinks(on);
+      links.setEnabled(on);
+    }
+
+    linksButton.addEventListener("click", () => setLinks(linksButton.getAttribute("aria-pressed") !== "true"));
 
     function setStatus(state: string): void {
       if (target) status.textContent = `${target.label} · ${state}`;
@@ -261,6 +277,11 @@ import Base from "../layouts/Base.astro";
 
     function start(next: Target): void {
       session?.dispose();
+      session = null;
+      // Every connection starts with links on, and with its own link engine.
+      setLinks(true);
+      links.start();
+      linksButton.hidden = false;
       target = next;
       chooser.hidden = true;
       sessionView.hidden = false;
@@ -387,6 +408,8 @@ import Base from "../layouts/Base.astro";
       session?.dispose();
       session = null;
       links.close();
+      // The links of a closed connection stay stopped; there is nothing left to switch.
+      linksButton.hidden = true;
       if (inputHidden) {
         setInputHidden(false);
         input.value = "";
@@ -406,6 +429,7 @@ import Base from "../layouts/Base.astro";
       session?.dispose();
       session = null;
       target = null;
+      links.clear();
       output.replaceChildren();
       blocks.clear();
       cursors.clear();
