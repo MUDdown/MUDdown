@@ -22,11 +22,13 @@ interface MuddownViewProps {
  *   4 = link display text    [text](...)
  *   5 = game scheme          cmd|go|item|npc|player|help
  *   6 = game target          the part after scheme:
- *   7 = link display text    [text](https://...)
- *   8 = external URL
+ *   7 = game scheme          [text](<scheme:target>), the angle-bracket form
+ *   8 = game target          the part after scheme: (any run without < or >)
+ *   9 = link display text    [text](https://...)
+ *  10 = external URL
  */
 const INLINE_RE =
-  /\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`|\[([^\]]+)\]\((cmd|go|item|npc|player|help):([^)]*)\)|\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g;
+  /\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`|\[([^\]]+)\]\((?:(cmd|go|item|npc|player|help):([^)]*)|<(cmd|go|item|npc|player|help):([^<>]*)>)\)|\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g;
 
 function parseInline(
   text: string,
@@ -68,10 +70,10 @@ function parseInline(
           {match[3]}
         </Text>,
       );
-    } else if (match[4] != null && match[5] != null) {
+    } else if (match[4] != null && (match[5] != null || match[7] != null)) {
       // Game link
-      const scheme = match[5];
-      const target = match[6] ?? "";
+      const scheme = match[5] ?? match[7] ?? "";
+      const target = match[6] ?? match[8] ?? "";
       nodes.push(
         <Text
           key={key++}
@@ -83,9 +85,9 @@ function parseInline(
           {match[4]}
         </Text>,
       );
-    } else if (match[7] != null && match[8] != null) {
+    } else if (match[9] != null && match[10] != null) {
       // External link
-      const url = match[8];
+      const url = match[10];
       nodes.push(
         <Text
           key={key++}
@@ -98,7 +100,7 @@ function parseInline(
           }}
           accessibilityRole="link"
         >
-          {match[7]}
+          {match[9]}
         </Text>,
       );
     }

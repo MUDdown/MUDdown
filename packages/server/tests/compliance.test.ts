@@ -323,4 +323,22 @@ describe("runComplianceChecks", () => {
     // 4th argument is conformanceLevel
     expect(calls[0][3]).toBe("text");
   });
+
+  it("counts a command link between angle brackets as an interactive link", async () => {
+    const db = makeMockDb([makeServer()]);
+    const p = runComplianceChecks(db);
+
+    const { handlers } = mockWsInstances[0];
+    handlers["open"]?.();
+    handlers["message"]?.(JSON.stringify({
+      v: 1, id: "msg-02", type: "narrative", timestamp: new Date().toISOString(),
+      muddown: "[go](<go:go north>)",
+    }));
+    handlers["close"]?.();
+
+    await p;
+
+    const calls = (db.updateGameServerCheck as ReturnType<typeof vi.fn>).mock.calls;
+    expect(JSON.parse(calls[0][1] as string).interactiveLinks).toBe(true);
+  });
 });

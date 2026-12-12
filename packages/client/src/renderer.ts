@@ -23,15 +23,19 @@ export function escapeHtml(s: string): string {
  * attributes so the host application can attach its own click handler.
  */
 export function inlineFormat(line: string): string {
-  const safe = escapeHtml(line);
+  // A game link's target is parked behind a placeholder (U+E000, its index, U+E000) until the
+  // end, so the later passes can't rewrite it. Game text can't forge one: U+E000 is dropped first.
+  const targets: string[] = [];
+  const safe = escapeHtml(line).replace(//g, "");
   return safe
+    .replace(
+      /\[([^\]]+)\]\((?:&lt;(cmd|go|item|npc|player|help):((?:(?!&lt;|&gt;).)*)&gt;|(cmd|go|item|npc|player|help):([^)]*))\)/g,
+      (_m, text: string, s1?: string, t1?: string, s2?: string, t2?: string) =>
+        `<a href="#" data-scheme="${s1 ?? s2}" data-target="${targets.push(t1 ?? t2 ?? "") - 1}" class="game-link">${text}</a>`,
+    )
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\*([^*]+)\*/g, "<em>$1</em>")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(
-      /\[([^\]]+)\]\((cmd|go|item|npc|player|help):([^)]*)\)/g,
-      '<a href="#" data-scheme="$2" data-target="$3" class="game-link">$1</a>',
-    )
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, text: string, url: string) => {
       if (/^https?:\/\//i.test(url)) {
         return `<a href="${url}" rel="noopener noreferrer">${text}</a>`;
@@ -40,7 +44,8 @@ export function inlineFormat(line: string): string {
         return `<a href="${url}">${text}</a>`;
       }
       return text;
-    });
+    })
+    .replace(/(\d+)/g, (_m, i: string) => targets[Number(i)]);
 }
 
 /**

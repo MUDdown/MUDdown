@@ -186,8 +186,8 @@ function cleanLabel(label: string): string {
 
 function parseGameLink(match: RegExpMatchArray): RenderedGameLink | undefined {
   const label = cleanLabel(match[1] ?? "");
-  const scheme = (match[2] ?? "").toLowerCase();
-  const rawTarget = (match[3] ?? "").trim();
+  const scheme = (match[2] ?? match[4] ?? "").toLowerCase();
+  const rawTarget = (match[3] ?? match[5] ?? "").trim();
   if (!label || !SUPPORTED_LINK_SCHEMES.has(scheme) || !rawTarget) return undefined;
   const resolved = resolveGameLink(scheme, rawTarget);
   if (!resolved) return undefined;
@@ -201,7 +201,7 @@ export function extractGameLinks(muddown: string): RenderedGameLink[] {
   const links: RenderedGameLink[] = [];
   const dedupe = new Set<string>();
   // Allow escaped characters in labels (for example: `[label\]](go:north)`).
-  const regex = /\[((?:\\.|[^\]])+)\]\(([^:()\s]+):([^\)]+)\)/g;
+  const regex = /\[((?:\\.|[^\]])+)\]\((?:<([^:()\s<>]+):([^<>]*)>|([^:()\s]+):([^\)]+))\)/g;
   for (const match of muddown.matchAll(regex)) {
     const parsed = parseGameLink(match);
     if (!parsed) continue;

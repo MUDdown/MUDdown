@@ -14,7 +14,7 @@ const BLOCK_CLOSE = /^:::\s*$/;
 // \S+? (not \w+) is intentional: supports unquoted values containing
 // hyphens, dots, colons, and slashes (e.g. timestamps, semver strings).
 const ATTR_PAIR = /(\w[\w-]*)=(?:"([^"]*)"|(\S+?)(?=\s|$))/g;
-const GAME_LINK = /\[([^\]]+)\]\((\w+):([^)]*)\)/g;
+const GAME_LINK = /\[([^\]]+)\]\((?:<(\w+):([^<>]*)>|(\w+):([^)]*))\)/g;
 const H2_HEADING = /^## (.+)$/;
 
 const VALID_SCHEMES = new Set<string>(["cmd", "go", "item", "npc", "player", "help", "url"]);
@@ -54,12 +54,12 @@ export function extractLinks(content: string): GameLink[] {
 
   GAME_LINK.lastIndex = 0;
   while ((match = GAME_LINK.exec(content)) !== null) {
-    const scheme = match[2];
+    const scheme = match[2] ?? match[4];
     if (VALID_SCHEMES.has(scheme)) {
       links.push({
         displayText: match[1],
         scheme: scheme as LinkScheme,
-        target: match[3],
+        target: match[3] ?? match[5],
       });
     }
   }

@@ -706,3 +706,38 @@ A bustling plaza with a **stone fountain** in the center.
     expect(links.some(l => l.command === "examine rusty-key")).toBe(true);
   });
 });
+
+describe("renderTerminal — command link between angle brackets", () => {
+  for (const linkMode of ["plain", "numbered", "osc8", "osc8-send"] as const) {
+    it(`${linkMode} mode matches the plain form`, () => {
+      const angled = renderTerminal("- [Attack](<cmd:attack goblin>)", { ansi: false, linkMode });
+      const plain = renderTerminal("- [Attack](cmd:attack goblin)", { ansi: false, linkMode });
+      expect(angled).toEqual(plain);
+    });
+  }
+});
+
+describe("renderTerminal — a rendered game link is not rewritten by later passes", () => {
+  it("keeps a Markdown link inside the command in the send: URI", () => {
+    const { text } = renderTerminal("[Say](<cmd:say [hello](world)>)", { ansi: false, linkMode: "osc8-send" });
+    expect(text).toContain("\x1b]8;;send:say [hello](world)\x1b\\Say\x1b]8;;\x1b\\");
+  });
+
+  it("keeps asterisks in the command", () => {
+    const { text } = renderTerminal("[Say](<cmd:say **x**>)", { ansi: true, linkMode: "osc8-send" });
+    expect(text).toContain("\x1b]8;;send:say **x**\x1b\\");
+  });
+
+  it("does not let game text forge a link placeholder", () => {
+    const { text } = renderTerminal("0 [Go](cmd:go north)", { ansi: false, linkMode: "plain" });
+    expect(text).toBe("0 Go (go north)");
+  });
+
+  it("restores a game link inside an external link's address", () => {
+    for (const linkMode of ["plain", "numbered", "osc8", "osc8-send"] as const) {
+      const { text } = renderTerminal("[t](http://a[x](cmd:y))", { ansi: false, linkMode });
+      expect(text, linkMode).not.toContain("");
+    }
+    expect(renderTerminal("[t](http://a[x](cmd:y))", { ansi: false, linkMode: "plain" }).text).toBe("t (http://ax (y))");
+  });
+});

@@ -211,6 +211,13 @@ describe("renderEnvelope", () => {
     expect(result2.embeds[0]!.description).toBe(
       "See the [spec](https://example.com/spec) for details.",
     );
+    const result3 = renderEnvelope(
+      envelope({
+        type: "room",
+        muddown: "A [stone marker](<cmd:examine marker>) stands here.\n- [North](go:north) — Road",
+      }),
+    );
+    expect(result3.embeds[0]!.description).toBe("A stone marker stands here.\n- North — Road");
   });
 
   it("rewrites GFM tables in the embed description", () => {
@@ -312,6 +319,11 @@ describe("extractGameLinks", () => {
     expect(links).toHaveLength(1);
     expect(links[0]!.label).toBe("North");
     expect(decodeLinkCustomId(links[0]!.customId)).toBe("go north");
+  });
+
+  it("reads a command link written between angle brackets", () => {
+    expect(extractGameLinks('- ["Tell me more"](<cmd:talk crier more>)')).toEqual(extractGameLinks('- ["Tell me more"](cmd:talk crier more)'));
+    expect(extractGameLinks("[x](<cmd:attack goblin>)")).toHaveLength(1);
   });
 
   it("matches labels containing escaped closing brackets", () => {

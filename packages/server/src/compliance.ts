@@ -95,7 +95,7 @@ export function checkServer(hostname: string, port: number | null, protocol: str
         if (/^:::[a-z]+\{/m.test(md)) {
           result.containerBlocks = true;
         }
-        if (/\[.*?\]\((cmd|go):/.test(md)) {
+        if (/\[.*?\]\(<?(cmd|go):/.test(md)) {
           result.interactiveLinks = true;
         }
         if (typeof msg.id === "string" && msg.id.length > 0) {

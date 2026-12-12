@@ -77,9 +77,9 @@ export function isWorldScopeEnvelope(envelope: ServerMessage): boolean {
 /**
  * Match a Markdown link whose destination uses one of the MUDdown interactive
  * schemes (per SPECIFICATION.md §4: `go:`, `cmd:`, `item:`, `npc:`, `player:`,
- * `help:`). Capture group 1 is the visible link text. The destination must
- * not contain `)` so a simple `[^)]*` body is sufficient — MUDdown
- * destinations don't carry parentheses by spec.
+ * `help:`). Capture group 1 is the visible link text. The destination is
+ * either `scheme:target` with no `)`, or `<scheme:target>` with no `<` or `>`
+ * (the form used for a target with a space or parenthesis).
  *
  * Label allows escaped characters (e.g. `[label\]](go:north)`) to match the
  * shape accepted by `extractGameLinks` in render.ts — both surfaces must
@@ -89,7 +89,7 @@ export function isWorldScopeEnvelope(envelope: ServerMessage): boolean {
  * Anchored neither at start-of-line nor end so it matches links anywhere
  * in the body. Multiple links per line are handled by the global flag.
  */
-const INTERACTIVE_LINK = /\[((?:\\.|[^\]])+)\]\((?:go|cmd|item|npc|player|help):[^)]*\)/g;
+const INTERACTIVE_LINK = /\[((?:\\.|[^\]])+)\]\((?:<(?:go|cmd|item|npc|player|help):[^<>]*>|(?:go|cmd|item|npc|player|help):[^)]*)\)/g;
 
 /**
  * Strip MUDdown interactive-scheme links from a body, keeping the visible

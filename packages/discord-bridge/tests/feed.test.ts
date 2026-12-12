@@ -242,4 +242,13 @@ describe("stripInteractiveLinks", () => {
     );
     expect(stripInteractiveLinks("[a\\\\b](go:north)")).toBe("a\\b");
   });
+
+  it("strips links whose target is between angle brackets", () => {
+    expect(
+      stripInteractiveLinks('- ["Farewell."](<cmd:talk sage farewell>)\n- [Attack](<cmd:attack training-dummy>)'),
+    ).toBe('- "Farewell."\n- Attack');
+    expect(stripInteractiveLinks("A [stone marker](<cmd:examine marker>) stands here.")).toBe(
+      "A stone marker stands here.",
+    );
+  });
 });
