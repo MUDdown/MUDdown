@@ -40,28 +40,31 @@ function sgrColor(color: Color, base: 30 | 40): string {
   return `${base + 8};5;${color.index}`;
 }
 
-function styleFields(style: TextStyle): Record<string, unknown> {
+/** The address of each link key, for text that came through the telnet stream; a style's link is otherwise the address itself. */
+type Destinations = ReadonlyMap<string, string>;
+
+function styleFields(style: TextStyle, destinations?: Destinations): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
   if (style.fg) fields.fg = sgrColor(style.fg, 30);
   if (style.bg) fields.bg = sgrColor(style.bg, 40);
   if (style.underline) fields.underline = true;
   if (style.inverse) fields.reverse = true;
-  if (style.link !== undefined) fields.link = { destination: style.link };
+  if (style.link !== undefined) fields.link = { destination: destinations?.get(style.link) ?? style.link };
   return fields;
 }
 
-function toVectorSpan(span: MarkdownSpan): Record<string, unknown> {
+function toVectorSpan(span: MarkdownSpan, destinations?: Destinations): Record<string, unknown> {
   const { style, ...rest } = span;
-  return style ? { ...rest, ...styleFields(style) } : { ...rest };
+  return style ? { ...rest, ...styleFields(style, destinations) } : { ...rest };
 }
 
-function withSpans(record: Record<string, unknown>, spans: MarkdownSpan[] | undefined): Record<string, unknown> {
-  if (spans && spans.length > 0) record.spans = spans.map(toVectorSpan);
+function withSpans(record: Record<string, unknown>, spans: MarkdownSpan[] | undefined, destinations?: Destinations): Record<string, unknown> {
+  if (spans && spans.length > 0) record.spans = spans.map((span) => toVectorSpan(span, destinations));
   return record;
 }
 
 /** A line record in the vectors' shape. `message` is the vector's message index. */
-export function toVectorLine(line: MarkdownLine, message: number): Record<string, unknown> {
+export function toVectorLine(line: MarkdownLine, message: number, destinations?: Destinations): Record<string, unknown> {
   const record: Record<string, unknown> = { kind: line.kind, message };
   if (line.quote) record.quote = line.quote;
   if (line.section) record.section = line.section;
@@ -72,10 +75,10 @@ export function toVectorLine(line: MarkdownLine, message: number): Record<string
       return record;
     case "tableHeader":
       record.align = line.align;
-      record.cells = line.cells.map((cell) => withSpans({ text: cell.text }, cell.spans));
+      record.cells = line.cells.map((cell) => withSpans({ text: cell.text }, cell.spans, destinations));
       return record;
     case "tableRow":
-      record.cells = line.cells.map((cell) => withSpans({ text: cell.text }, cell.spans));
+      record.cells = line.cells.map((cell) => withSpans({ text: cell.text }, cell.spans, destinations));
       return record;
     case "heading":
       record.level = line.level;
@@ -99,15 +102,15 @@ export function toVectorLine(line: MarkdownLine, message: number): Record<string
       break;
   }
   record.text = line.text;
-  return withSpans(record, line.spans);
+  return withSpans(record, line.spans, destinations);
 }
 
 /** A plain line's runs in the vectors' shape: { kind: "plain", text, spans? }. */
-export function toVectorPlain(runs: TextRun[]): Record<string, unknown> {
+export function toVectorPlain(runs: TextRun[], destinations?: Destinations): Record<string, unknown> {
   const spans: Record<string, unknown>[] = [];
   let text = "";
   for (const run of runs) {
-    const fields = run.style ? styleFields(run.style) : {};
+    const fields = run.style ? styleFields(run.style, destinations) : {};
     if (run.text.length > 0 && Object.keys(fields).length > 0) {
       spans.push({ start: text.length, length: run.text.length, ...fields });
     }

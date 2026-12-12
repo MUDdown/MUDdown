@@ -26,11 +26,13 @@ describe("Markdown Text vectors: the client end to end", () => {
     /** The vector message index of each message, by its first envelope's id. */
     const index = new Map<string, number>();
     const tasks = new Map<string, number>();
+    /** The address each link key stands for. */
+    const destinations = new Map<string, string>();
 
     const apply = (message: SessionMessage): void => {
       if (message.type === "terminal") {
         const { lines, prompt, replaces } = message.meta.terminal;
-        const records: Shown[] = lines.map((runs) => ({ kind: "plain", terminal: message.id, record: toVectorPlain(runs) }));
+        const records: Shown[] = lines.map((runs) => ({ kind: "plain", terminal: message.id, record: toVectorPlain(runs, destinations) }));
         const at = replaces === undefined ? -1 : shown.findIndex((line) => line.kind === "plain" && line.terminal === replaces);
         if (at < 0) shown.push(...records);
         else {
@@ -71,6 +73,7 @@ describe("Markdown Text vectors: the client end to end", () => {
     for (const input of vector.input) {
       const chunk = typeof input === "string" ? utf8.encode(input) : Uint8Array.from([IAC, input.telnet === "GA" ? GA : EOR]);
       for (const event of client.receive(chunk)) {
+        if (event.kind === "link") destinations.set(event.key, event.uri);
         if (event.kind === "markdown-line" && !order.includes(event.message)) order.push(event.message);
         builder.event(event).forEach(apply);
       }
@@ -81,7 +84,7 @@ describe("Markdown Text vectors: the client end to end", () => {
       if (line.kind === "plain") return line.record;
       const message = index.get(line.message);
       if (message === undefined) throw new Error(`no message index for ${line.message}`);
-      return toVectorLine(line.line, message);
+      return toVectorLine(line.line, message, destinations);
     });
     expect(lines).toEqual(vector.lines);
   });

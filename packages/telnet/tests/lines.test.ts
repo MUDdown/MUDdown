@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { LineAssembler, MAX_LINE } from "../src/lines.js";
 import { AnsiParser } from "../src/ansi.js";
 import type { AnsiEvent } from "../src/ansi.js";
-import type { TextStyle } from "@muddown/shared";
+import type { LinkRecord, TextStyle } from "@muddown/shared";
 
 const t = (text: string, style?: TextStyle): AnsiEvent => ({ kind: "text", text, style });
 const nl: AnsiEvent = { kind: "newline" };
@@ -143,5 +143,48 @@ describe("LineAssembler", () => {
     expect(lines.quiet()).toHaveLength(1);
     lines.cut();
     expect(lines.push(new AnsiParser().push("rest\n"))).toEqual([{ kind: "line", runs: [{ text: "rest" }], replaces: false }]);
+  });
+});
+
+describe("LineAssembler links", () => {
+  const send = (command: string): LinkRecord => ({ action: { kind: "send", command } });
+  const link = (key: string, record: LinkRecord | null): AnsiEvent => ({ kind: "link", key, uri: "u", record });
+  const END = "\x1b]8;;\x1b\\";
+
+  it("gives a line the records of the keys its runs hold", () => {
+    const a = new LineAssembler();
+    const out = a.push([link("l1", send("a")), t("x", { link: "l1" }), link("l2", send("b")), t("y", { link: "l2" }), nl]);
+    expect(out.filter((e) => e.kind === "line")).toEqual([
+      { kind: "line", runs: [{ text: "x", style: { link: "l1" } }, { text: "y", style: { link: "l2" } }], replaces: false, links: { l1: send("a"), l2: send("b") } },
+    ]);
+  });
+  it("passes link events through, before the text", () => {
+    const a = new LineAssembler();
+    expect(a.push([link("l1", null), t("x", { link: "l1" })]).map((e) => e.kind)).toEqual(["link"]);
+  });
+  it("puts a link's record on both lines it spans", () => {
+    const a = new LineAssembler();
+    const lines = a.push([link("l1", send("a")), t("x", { link: "l1" }), nl, t("y", { link: "l1" }), nl]).filter((e) => e.kind === "line");
+    expect(lines.map((e) => e.links)).toEqual([{ l1: send("a") }, { l1: send("a") }]);
+  });
+  it("does not carry the record of a link that has ended", () => {
+    const a = new LineAssembler();
+    const lines = a.push([link("l1", send("a")), t("x", { link: "l1" }), nl, t("y"), nl]).filter((e) => e.kind === "line");
+    expect(lines[1]).not.toHaveProperty("links");
+  });
+  it("leaves links off a line with only a recordless key", () => {
+    const a = new LineAssembler();
+    const [, line] = a.push([link("l1", null), t("x", { link: "l1" }), nl]);
+    expect(line).not.toHaveProperty("links");
+  });
+  it("gives a prompt its links", () => {
+    const a = new LineAssembler();
+    a.push([link("l1", send("a")), t("> ", { link: "l1" })]);
+    expect(a.promptMark()).toEqual([{ kind: "prompt", runs: [{ text: "> ", style: { link: "l1" } }], replaces: false, links: { l1: send("a") } }]);
+  });
+  it("works from the parser's own events", () => {
+    const p = new AnsiParser({ links: new Set(["OSC_HYPERLINKS", "OSC_HYPERLINKS_SEND"]) });
+    const lines = new LineAssembler().push(p.push(`\x1b]8;;send:go\x1b\\a${END}b\n`)).filter((e) => e.kind === "line");
+    expect(lines[0]?.links).toEqual({ l1: send("go") });
   });
 });

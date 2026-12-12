@@ -1,4 +1,6 @@
-import type { Color, TextStyle } from "@muddown/shared";
+import type { Color, LinkPresets, LinkRecord, TextStyle } from "@muddown/shared";
+import type { LinkFeature } from "./constants.js";
+import { definePreset, readLink, readPreset } from "./links.js";
 
 export const MAX_OSC = 65536;
 export const MAX_CSI = 256;
@@ -8,7 +10,9 @@ export type AnsiEvent =
   | { kind: "newline" }
   | { kind: "tab"; style: TextStyle | undefined }
   | { kind: "bell" }
-  | { kind: "osc"; code: number; data: string };
+  | { kind: "osc"; code: number; data: string }
+  | { kind: "link"; key: string; uri: string; record: LinkRecord | null }
+  | { kind: "presets"; presets: LinkPresets };
 
 type State = "ground" | "esc" | "skip" | "csi" | "osc" | "oscEsc";
 
@@ -110,13 +114,41 @@ function applySgr(current: TextStyle | undefined, params: string): TextStyle | u
 export class AnsiParser {
   private state: State = "ground";
   private style: TextStyle | undefined = undefined;
-  /** The address of the open OSC 8 link; an SGR reset leaves it, an OSC 8 with an empty address ends it. */
+  /** The key of the open OSC 8 link; an SGR reset leaves it, an OSC 8 with an empty address ends it. */
   private link: string | undefined = undefined;
   private buf = "";
+  private readonly features: ReadonlySet<LinkFeature> | undefined;
+  private presets: LinkPresets | undefined = undefined;
+  private linksOn = true;
+  private keys = 0;
+
+  constructor(options: { links?: ReadonlySet<LinkFeature> } = {}) {
+    this.features = options.links;
+  }
+
+  /** Off: a sequence that opens a link ends any open link and opens none. */
+  setLinks(on: boolean): void {
+    this.linksOn = on;
+  }
 
   private runStyle(): TextStyle | undefined {
     const s = cloneStyle(this.style);
     return this.link === undefined ? s : { ...s, link: this.link };
+  }
+
+  private openLink(uri: string, out: AnsiEvent[]): void {
+    const features = this.features;
+    const preset = features?.has("OSC_HYPERLINKS_PRESETS") ? readPreset(uri, features.has("OSC_HYPERLINKS_COMPACT")) : null;
+    if (preset) {
+      this.presets = definePreset(this.presets, preset.name, preset.config);
+      out.push({ kind: "presets", presets: this.presets });
+      return;
+    }
+    if (!this.linksOn) return;
+    const key = `l${++this.keys}`;
+    this.link = key;
+    const context = features && this.presets ? { features, presets: this.presets } : features && { features };
+    out.push({ kind: "link", key, uri, record: context ? readLink(uri, context) : null });
   }
 
   push(text: string): AnsiEvent[] {
@@ -164,7 +196,13 @@ export class AnsiParser {
         const data = m[2] ?? "";
         if (code === 8) {
           const sep = data.indexOf(";");
-          if (sep >= 0) this.link = data.slice(sep + 1) || undefined;
+          if (sep >= 0) {
+            const uri = data.slice(sep + 1);
+            this.link = undefined;
+            out.push({ kind: "osc", code, data });
+            if (uri !== "") this.openLink(uri, out);
+            return;
+          }
         }
         out.push({ kind: "osc", code, data });
       }
