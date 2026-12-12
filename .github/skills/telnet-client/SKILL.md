@@ -9,7 +9,7 @@ The web client plays telnet games over a WebSocket relay (first target: StickMUD
 
 ## The four stages
 
-`packages/telnet` is pure TypeScript: no DOM, no Node built-ins, no timers, no runtime imports. Bytes are `Uint8Array`. Its only outside import is `import type` from `@muddown/shared`. `TelnetClient` (`client.ts`) chains the stages and emits `send`, `line`, `prompt`, `echo`, `bell` and `osc` events.
+`packages/telnet` is pure TypeScript: no DOM, no Node built-ins, no timers, no runtime imports. Bytes are `Uint8Array`. Its only outside import is `import type` from `@muddown/shared`. `TelnetClient` (`client.ts`) chains the stages and emits `send`, `line`, `prompt`, `prompt-end`, `echo`, `bell`, `osc` and `link` events.
 
 | Stage | File | Job |
 |-------|------|-----|
@@ -53,8 +53,8 @@ The link standard is in `packages/spec/standards/osc8-hyperlinks/osc8-hyperlinks
 1. **Negotiation.** `Negotiator` answers a NEW-ENVIRON request for the fifteen names with `"1"` for each feature the client was given and `"0"` for the rest, and remembers which names the game asked about. `TelnetSession` takes `links` (the feature list); `setLinks(on)` is the switch and sends `INFO` for the names the game asked about (all `"0"` while off).
 2. **Stream.** `AnsiParser` (`ansi.ts`) gives every sequence that opens a link a key and emits `{ kind: "link"; key; uri; record }`. `readLink` (`packages/telnet/src/links.ts`, with `link-action.ts`, `link-config.ts`, `link-colors.ts`, `percent.ts`) turns the URI into a `LinkRecord` or `null`. A `preset:` sequence defines a preset (`definePreset`) and makes no link. Runs carry the key; presets clear when the connection closes.
 3. **Messages.** `TelnetMessageBuilder` puts the records in a `links` table beside the lines: `meta.terminal.links` for terminal messages and `links` on a Markdown part. A run's `link` is a key into the table. `SPECIFICATION.md` §6.2.1 and §6.5 describe it.
-4. **Drawing.** `renderTextRuns` and `MarkdownDrawer` wrap the runs of one link on one line in one element that carries only the class `osc-link` and the key (`data-link`). The page then adds the role, Tab stop, look and ARIA from the engine's view (`ConnectLinks`). A link with no record is not wrapped.
-5. **Engine.** `LinkEngine` (`packages/client/src/link-engine.ts`) has no DOM and takes a clock. The page tells it what happened (`seen`, `input`, `output`, `promptEnd`, `activate`, `choose`, `setEnabled`, `close`, `forget`), asks for how a link looks and what it says (`view`, `menuView`), and carries out the `LinkEffect`s it returns (`send`, `fill`, `open`, `menu`, `redraw`, `hide`, `show`).
+4. **Drawing.** `renderTextRuns` and `MarkdownDrawer` wrap the runs of one link on one line in one element that carries only its class (`osc-link`, and `osc-link md-link` for a Markdown link) and the key (`data-link`). The page then adds the role, Tab stop, look and ARIA from the engine's view (`ConnectLinks`). A link with no record is not wrapped.
+5. **Engine.** `LinkEngine` (`packages/client/src/link-engine.ts`) has no DOM and takes a clock. The page tells it what happened (`seen`, `input`, `output`, `promptEnd`, `activate`, `openMenu`, `choose`, `setEnabled`, `close`, `forget`), asks for how a link looks and what it says (`view`, `menu`), and carries out the `LinkEffect`s it returns (`send`, `fill`, `open`, `menu`, `redraw`, `hide`, `show`).
 6. **Page.** `ConnectLinks` (`apps/website/src/lib/connect-links.ts`) is the only code that touches the DOM for links. One listener on the output handles clicks and keys. `send` goes to the session like a typed line (echoed, not added to history), `fill` replaces the input line and moves focus to it, and `open` calls `window.open(url, "_blank", "noopener,noreferrer")`.
 
 ### The engine's rules
@@ -63,7 +63,7 @@ The link standard is in `packages/spec/standards/osc8-hyperlinks/osc8-hyperlinks
 - **Menus.** A link with a menu runs its first item on activation (a `local:` link opens the menu instead). A chosen item runs its own action and never a selection callback. `choose` never changes a selection; only activation does.
 - **Selection.** Groups are kept per window. A link printed `selected: true` in an exclusive group clears the others (with a redraw). The callback adds `selected=true|false` to a `send:`/`prompt:` command (`selectionCallback`); `local:` and web links send nothing.
 - **Look.** The base style, then `any-link`, then the highest-priority state that both applies and has a style (reading 13). A link's own style colour wins over inner run colours (`!important` rules in `global.css`). The page's focus ring shows on every focused link.
-- **Visibility.** The page calls `output()` once for each envelope, then `seen()` for the links that envelope draws (never on a redraw), and `promptEnd()` from `onPromptEnd`. The first prompt after a link is printed does not count. A link that arrives hidden keeps its space even with `wholeline`.
+- **Visibility.** The page calls `output()` once for each envelope, then `seen()` once for each message that draws a link, when that message arrives (never on a redraw), and `promptEnd()` from `onPromptEnd`. The first prompt after a link is printed does not count. A link that arrives hidden keeps its space even with `wholeline`.
 - **Switch and close.** With links off, or after the connection closes or a newer one starts, the links on screen keep their look but do nothing and are `aria-disabled="true"`. A spoiler can still be revealed. On close, timers stop and a link waiting to be shown is shown.
 - **Accessibility.** The output is one Tab stop; Tab and Shift+Tab move between links and wrap, and Escape returns to the input line (Escape first hides a focused link's tooltip, then leaves). A covered spoiler is a button named "Hidden text". Menu items are focusable and show the action as their description; grayed items cannot be chosen. A mail link's description lists every recipient (to, cc, bcc).
 
@@ -73,7 +73,7 @@ The link standard is in `packages/spec/standards/osc8-hyperlinks/osc8-hyperlinks
 |------|-------|
 | Only `send:`, `prompt:`, `local:`, `http:`, `https:` and `mailto:` give a link; every other scheme (`gmcp:`, `telnet:`, `ftp:`, MUDdown's `cmd:` and `go:`) is plain text | `readAction` in `packages/telnet/src/link-action.ts`; rows in `packages/telnet/tests/link-table.json` |
 | A command with a control character is refused; a menu item with one is grayed | `CONTROL` and `readAction` in `link-action.ts`; `checkConfig` in `link-config.ts` |
-| A web address must be absolute `http(s)` with a host; mail is rebuilt from its parts; a recipient with `?`, `&`, `#` or a control character is refused | `readAction` in `link-action.ts` |
+| A web address must be an absolute `http://` or `https://` address with a host; mail is rebuilt from its parts; a recipient with `?`, `&`, `#` or a control character is refused | `readAction` in `link-action.ts` |
 | Percent-decoding never throws | `packages/telnet/src/percent.ts` |
 | Each link is checked once, at arrival; the raw URI travels only on the `link` client event, for the Markdown vector harnesses (ruling P1); no message, drawing or engine call carries it, and a `ClientEvent` consumer must treat it as untrusted | `readLink` in `packages/telnet/src/links.ts` |
 | Game text is escaped; no `a`, `href`, `title` or inline handler is made from a link; the element holds only its key | `renderTextRuns` in `packages/client/src/text-runs.ts`; `MarkdownDrawer` in `packages/client/src/markdown-html.ts` |

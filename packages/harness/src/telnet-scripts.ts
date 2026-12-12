@@ -163,7 +163,17 @@ export function linksDemoScript(): StubStep[] {
     line("telnet:", osc8("telnet:example.com:23", "telnet link")),
     line("send: with a line end (%0A)", osc8("send:a%0Ab", "send with a line break")),
     line("markup as link text", osc8("send:look", "<script>alert(1)</script>")),
-    { send: MD_ON + "[javascript](javascript:alert(1)) [data](data:text/html,x) [cmd](cmd:drop all) [telnet](telnet:example.com:23) [break](<send:a%0Ab>) [<script>alert(1)</script>](<send:look>)\r\n" + MD_OFF },
+    {
+      send:
+        MD_ON +
+        "Markdown javascript: [javascript link](<javascript:alert(1)>)\r\n" +
+        "Markdown data: [data link](<data:text/html,x>)\r\n" +
+        "Markdown cmd: (a MUDdown game link): [cmd link](<cmd:drop all>)\r\n" +
+        "Markdown telnet: [telnet link](<telnet:example.com:23>)\r\n" +
+        "Markdown send: with a line end (%0A): [send with a line break](<send:a%0Ab>)\r\n" +
+        "Markdown markup as link text: [<script>alert(1)</script>](<send:look>)\r\n" +
+        MD_OFF,
+    },
     { send: "\r\n> " },
     { send: bytes(IAC, GA) },
     { wait: 1500 },
