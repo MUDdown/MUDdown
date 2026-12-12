@@ -74,7 +74,7 @@ The web client in `apps/website/src/pages/play.astro` handles these links:
 
 ### Markdown Text rules
 
-MUDdown's Markdown is the Markdown Text dialect (SPECIFICATION.md 0.2.0-draft). Two rules matter when writing content or server output:
+MUDdown's Markdown is the Markdown Text dialect (SPECIFICATION.md 0.3.0-draft). Two rules matter when writing content or server output:
 
 - **One line for each paragraph.** Every newline is a line break in the dialect (each line is read on its own), so do not wrap prose. Room files are tested for this.
 - **Links between angle brackets when the target has a space.** `[Examine](<cmd:examine anvil>)`. The target is taken as written in both forms. In server code use `linkDest()`; in room files `world-integrity.test.ts` fails a spaced target without brackets.

@@ -1,6 +1,6 @@
 # MUDdown Specification
 
-**Version**: 0.2.0-draft  
+**Version**: 0.3.0-draft  
 **Status**: Draft  
 **Date**: 2026-12-07
 
@@ -206,7 +206,7 @@ A YAML frontmatter block at the top of a MUDdown document provides machine-reada
 
 ```markdown
 ---
-muddown: 0.2.0
+muddown: 0.3.0
 server: Northkeep
 region: northkeep
 timestamp: 2026-03-27T10:30:00Z
@@ -271,7 +271,7 @@ A client ignores an envelope whose `type` it does not know, as it ignores `meta`
 
 An envelope of type `room`, `combat`, `dialogue`, `system` or `narrative` MAY carry the `meta` keys below. They carry what the Markdown Text standard lets a game say about a message beside its text. A client that plays a telnet game turns each Markdown message the game sends into a `narrative` envelope that uses them.
 
-The Markdown in such an envelope comes from a third party, the telnet game, and is read as Markdown Text only. A client MUST NOT act on container fence lines or game link schemes in it: a `:::` line is a paragraph, and a link is drawn as its text, with nothing to activate.
+The Markdown in such an envelope comes from a third party, the telnet game, and is read as Markdown Text only. A client MUST NOT act on container fence lines or game link schemes in it: a `:::` line is a paragraph, and a Markdown link whose destination is a game link scheme is drawn as its text.
 
 ```json
 {
@@ -294,11 +294,13 @@ The Markdown in such an envelope comes from a third party, the telnet game, and 
 | `table` | object | Hints for every table in the message. `grid`: `none`, `rows`, `cols` or `all` (lines between rows, between columns, both, or none). `stripes`: `none` or `rows` (every second row below the header is shaded). `rowHeaders`: `true` (the first cell of each row below the header names its row). |
 | `styles` | array | One array for each line of this envelope's `muddown` (the text split at each `\n`), in order, of the ranges of that line that carry colour or an OSC 8 address: `{ "start", "length", "style" }`, counted in UTF-16 code units. `style` is as in §6.5. |
 | `continues` | string | The `id` of the first envelope of the message this envelope carries on. |
+| `links` | object | A table from a key to a link record, for the keys in this envelope's `styles` (see §6.5 for a record). A key with no entry is not a link. |
+| `presets` | object | The presets, by name, in force for the Markdown links in this envelope's `muddown`, as the OSC 8 standard defines them. A message whose lines are read under different presets is sent as separate envelopes. |
 
 - A mark, table hints and updates (§6.2.2) are optional for a client. A client ignores what it does not support, including a mark value it does not know, and shows the message as it would without it.
 - A server MUST NOT rely on a mark alone to say something (§8). What a mark says is also in the message's text.
 - `styles` belongs to the envelope that carries it: each part of a message has its own array for its own lines. If the number of arrays differs from the number of lines in the envelope's `muddown`, a client ignores `styles` for that envelope. An empty `muddown` is one empty line.
-- Colour and style in `styles` are decoration only, as in §6.5. A client MUST NOT make a link from a style's `link`.
+- Colour and style in `styles` are decoration only, as in §6.5. A style's `link` is a key into `links`; a key with no entry is not a link. A client MAY make a link only from a record in `links`, or from a destination it reads under the rules of the OSC 8 standard. It MUST NOT read a telnet game's destination as a MUDdown game link scheme (§4). A client that receives `links` or `presets` over a network MUST check them as it would check a URI before it acts on them.
 - `grid` and `stripes` are hints: a client MAY follow them, ignore them, or let the player overrule them. A client SHOULD pass `rowHeaders` on to assistive technology.
 - `busy` MAY be animated, and MUST NOT be when the player's system asks for reduced motion.
 
@@ -563,13 +565,20 @@ A `terminal` envelope carries text from a game that does not send MUDdown, such 
 | `lines` | array | The lines, in order. Each line is an array of runs `{ "text", "style" }`, where `style` is optional. |
 | `prompt` | `true` | The envelope is a prompt: a single line that has no line end yet. |
 | `replaces` | string | The `id` of an earlier prompt envelope this one takes the place of. |
+| `links` | object | A table from a key to a link record, holding only the keys that the runs of this envelope hold. |
 
-A `style` MAY hold `fg` and `bg`, each a colour (`{ "kind": "palette", "index": 0–255 }` or `{ "kind": "rgb", "r", "g", "b" }`); `true` for any of `bold`, `faint`, `italic`, `underline`, `strike`, `overline` and `inverse`; and `link`, the address of an OSC 8 hyperlink that covers the text.
+A `style` MAY hold `fg` and `bg`, each a colour (`{ "kind": "palette", "index": 0–255 }` or `{ "kind": "rgb", "r", "g", "b" }`); `true` for any of `bold`, `faint`, `italic`, `underline`, `strike`, `overline` and `inverse`; and `link`, the key of the OSC 8 hyperlink that covers the text. A key has an entry in `links` when the client can make a link of it; a key with no entry is not a link.
+
+A link record is `{ "action", "config" }`. `action` is `{ "kind": "send", "command" }`, `{ "kind": "prompt", "text" }`, `{ "kind": "local" }`, `{ "kind": "web", "url" }` or `{ "kind": "mail", "url" }`, for the destinations `send:`, `prompt:`, `local:`, web addresses and `mailto:`. `config` is optional and holds what the link's parameters and presets say, as the OSC 8 standard (`packages/spec/standards/osc8-hyperlinks/osc8-hyperlinks.mediawiki`) defines them: `style`, `tooltip`, `menu`, `title`, `visibility`, `spoiler`, `disabled` and `selection`.
+
+```json
+"links": { "l1": { "action": { "kind": "send", "command": "look north" }, "config": { "tooltip": "Look north" } } }
+```
 
 - `muddown` holds the same text as a fenced code block, so that it is always valid, literal Markdown. The fence is a run of backticks, at least three long and longer than any run of backticks in the text. `muddown` is the opening fence, a newline, the text of the lines (each line's runs joined, the lines joined with `\n`), a newline, and the closing fence, with no newline after it. An envelope whose `lines` is empty has one empty line between the fences. A client that reads `meta.terminal` renders from it; `muddown` is a fallback for one that does not.
 - The text is literal. A client MUST NOT read markup, container blocks or links from it.
 - A client renders the text fixed-width, keeping its spacing. It MAY wrap long lines.
-- Colour and style are decoration only (§8). A client MAY drop them, and MUST NOT make a link from `link`.
+- Colour and style are decoration only (§8). A client MAY drop them. A client MAY make a link only from a record in `links`, or from a destination it reads under the rules of the OSC 8 standard; it MUST NOT read a telnet game's destination as a MUDdown game link scheme (§4). A client that receives `links` over a network MUST check them as it would check a URI.
 - Terminal text goes in the client's output log region (`role="log"` with `aria-live="polite"`). A client shows its own notices, such as the state of the connection, so that game text cannot imitate them.
 - A prompt always travels as an envelope of its own, holding exactly one line. When a prompt turns out to be the start of a longer line, or its line is later completed, the line arrives in an envelope whose `replaces` names the prompt, and the client shows it in the prompt's place. If the client no longer keeps the prompt, it shows the envelope as new.
 - `replaces` is not an update (§6.2.2): it puts a new line in place of a prompt, and is used for prompts only.
@@ -620,7 +629,7 @@ For AI agents, the current game state can be serialized as a single MUDdown docu
 
 ```markdown
 ---
-muddown: 0.2.0
+muddown: 0.3.0
 context: player-state
 player: Tharion
 ---

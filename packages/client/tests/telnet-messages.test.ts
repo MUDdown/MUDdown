@@ -254,4 +254,53 @@ describe("TelnetMessageBuilder", () => {
     expect(builder.event({ kind: "line", runs: [{ text: "b" }], replaces: false })).toEqual([]);
     expect(builder.flush()).toMatchObject([{ id: "m1", meta: { terminal: { lines: [[{ text: "a" }], [{ text: "b" }]] } } }]);
   });
+
+  describe("link tables", () => {
+    const rec = (command: string) => ({ action: { kind: "send" as const, command } });
+    it("puts the records of the keys its runs hold on a terminal message", () => {
+      const out = direct([
+        { kind: "line", runs: [{ text: "a", style: { link: "l1" } }], replaces: false, links: { l1: rec("a") } },
+        { kind: "line", runs: [{ text: "b", style: { link: "l2" } }], replaces: false, links: { l2: rec("b"), l9: rec("z") } },
+      ]);
+      expect(out).toMatchObject([{ meta: { terminal: { links: { l1: rec("a"), l2: rec("b") } } } }]);
+      expect(Object.keys((out[0] as { meta: { terminal: { links: object } } }).meta.terminal.links)).toEqual(["l1", "l2"]);
+    });
+    it("leaves links out of a terminal message with no record", () => {
+      const out = direct([{ kind: "line", runs: [{ text: "a", style: { link: "l1" } }], replaces: false }]);
+      expect(Object.keys((out[0] as { meta: { terminal: object } }).meta.terminal)).toEqual(["lines"]);
+    });
+    it("carries a prompt's records", () => {
+      const out = direct([{ kind: "prompt", runs: [{ text: "a", style: { link: "l1" } }], replaces: false, links: { l1: rec("a") } }]);
+      expect(out).toMatchObject([{ meta: { terminal: { prompt: true, links: { l1: rec("a") } } } }]);
+    });
+    it("carries meta.links for the OSC 8 keys of a Markdown message, and presets", () => {
+      const presets = { p: { tooltip: "t" } };
+      const out = direct([
+        { kind: "markdown-open", message: 0 },
+        { kind: "markdown-line", message: 0, text: "ab", ranges: [{ start: 0, length: 1, style: { link: "l1" } }], links: { l1: rec("a"), l2: rec("b") }, presets },
+        { kind: "markdown-line", message: 0, text: "c", ranges: [], presets },
+      ]);
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({ meta: { links: { l1: rec("a") }, presets } });
+      expect(Object.keys((out[0] as { meta: { links: object } }).meta.links)).toEqual(["l1"]);
+    });
+    it("leaves links and presets out when there are none", () => {
+      const out = direct([
+        { kind: "markdown-open", message: 0 },
+        { kind: "markdown-line", message: 0, text: "a", ranges: [{ start: 0, length: 1, style: { link: "l1" } }] },
+      ]);
+      expect(out[0].meta).toEqual({ styles: [[{ start: 0, length: 1, style: { link: "l1" } }]] });
+    });
+    it("splits a message where the presets change", () => {
+      const out = direct([
+        { kind: "markdown-open", message: 0 },
+        { kind: "markdown-line", message: 0, text: "a", ranges: [], presets: { p: { tooltip: "1" } } },
+        { kind: "markdown-line", message: 0, text: "b", ranges: [], presets: { p: { tooltip: "2" } } },
+      ]);
+      expect(out).toMatchObject([
+        { id: "m1", muddown: "a", meta: { presets: { p: { tooltip: "1" } } } },
+        { id: "m2", muddown: "b", meta: { continues: "m1", presets: { p: { tooltip: "2" } } } },
+      ]);
+    });
+  });
 });

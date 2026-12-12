@@ -26,4 +26,11 @@ describe("buildTerminalMessage", () => {
     const m = buildTerminalMessage([[{ text: "x" }]], { id: "m1", timestamp: "2026-12-06T00:00:00.000Z" });
     expect(Object.keys(m.meta.terminal)).toEqual(["lines"]);
   });
+  it("carries only the records of keys its runs hold", () => {
+    const rec = { action: { kind: "send" as const, command: "look" } };
+    const m = buildTerminalMessage([[{ text: "x", style: { link: "l1" } }]], {
+      id: "m1", timestamp: "T", links: [{ l1: rec, l2: rec }],
+    });
+    expect(m.meta.terminal.links).toEqual({ l1: rec });
+  });
 });

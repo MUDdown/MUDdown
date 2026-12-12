@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { SessionMessage, TerminalMessage } from "@muddown/shared";
-import { DO, IAC, WILL } from "@muddown/telnet";
+import { DO, GA, IAC, SB, SE, WILL } from "@muddown/telnet";
 import { TelnetSession } from "../src/telnet-session.js";
 
 /** Mock WebSocket that stays connecting until a test calls `open()`. */
@@ -467,5 +467,26 @@ describe("TelnetSession", () => {
     vi.advanceTimersByTime(1000);
     expect(handlers.onMessage).not.toHaveBeenCalled();
     expect(handlers.onClose).not.toHaveBeenCalled();
+  });
+
+  it("passes links to the client, sends INFO when they go off, and reports the end of a prompt", () => {
+    const onPromptEnd = vi.fn();
+    const session = new TelnetSession(
+      { url: "wss://example.com:4000", cols: 80, rows: 24, links: ["OSC_HYPERLINKS", "OSC_HYPERLINKS_SEND"] },
+      { onPromptEnd },
+    );
+    session.connect();
+    instances[0].open();
+    instances[0].message(frame(IAC, DO, 39));
+    instances[0].message(frame(IAC, SB, 39, 1, 3, "OSC_HYPERLINKS", IAC, SE));
+    const before = instances[0].sent.length;
+    session.setLinks(false);
+    expect(instances[0].sent.slice(before).map((b) => [...b])).toEqual([
+      [...new Uint8Array(frame(IAC, SB, 39, 2, 3, "OSC_HYPERLINKS", 1, "0", IAC, SE))],
+    ]);
+    instances[0].message(frame("HP> ", IAC, GA));
+    expect(onPromptEnd).toHaveBeenCalledOnce();
+    instances[0].message(frame(IAC, GA));
+    expect(onPromptEnd).toHaveBeenCalledTimes(2);
   });
 });
