@@ -489,4 +489,41 @@ describe("TelnetSession", () => {
     instances[0].message(frame(IAC, GA));
     expect(onPromptEnd).toHaveBeenCalledTimes(2);
   });
+
+  describe("delivers a message before the end of the prompt that follows it", () => {
+    function linkSession() {
+      const order: string[] = [];
+      const shown: SessionMessage[] = [];
+      const session = new TelnetSession(
+        { url: "wss://example.com:4000", cols: 80, rows: 24, links: ["OSC_HYPERLINKS", "OSC_HYPERLINKS_SEND"] },
+        {
+          onMessage: (message) => {
+            order.push("message");
+            shown.push(message);
+          },
+          onPromptEnd: () => order.push("prompt-end"),
+        },
+      );
+      session.connect();
+      instances[0].open();
+      instances[0].message(frame(IAC, DO, 39));
+      instances[0].message(frame(IAC, SB, 39, 1, 3, "OSC_HYPERLINKS", IAC, SE));
+      return { order, shown };
+    }
+    const LINE = "\x1b]8;;send:look\x1b\\hint-link\x1b]8;;\x1b\\\r\n";
+
+    it("a line with a link, then GA with no prompt text", () => {
+      const { order, shown } = linkSession();
+      instances[0].message(frame(LINE, IAC, GA));
+      expect(order).toEqual(["message", "prompt-end"]);
+      expect(shown[0].type === "terminal" && shown[0].meta.terminal.links).toBeTruthy();
+    });
+
+    it("a line with a link, prompt text, then GA", () => {
+      const { order, shown } = linkSession();
+      instances[0].message(frame(LINE, "HP> ", IAC, GA));
+      expect(order).toEqual(["message", "message", "prompt-end"]);
+      expect(shown[0].type === "terminal" && shown[0].meta.terminal.links).toBeTruthy();
+    });
+  });
 });

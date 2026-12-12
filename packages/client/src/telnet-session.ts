@@ -251,6 +251,8 @@ export class TelnetSession {
           guard(() => this.events.onBell?.());
           break;
         case "prompt-end":
+          // Lines held for this batch reach the page before the prompt that follows them ends.
+          emit(this.builder.flush());
           guard(() => this.events.onPromptEnd?.());
           break;
       }

@@ -2,7 +2,7 @@
 
 **Version**: 0.3.0-draft  
 **Status**: Draft  
-**Date**: 2026-12-07
+**Date**: 2026-12-12
 
 ## 1. Introduction
 

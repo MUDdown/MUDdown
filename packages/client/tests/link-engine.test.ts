@@ -215,8 +215,8 @@ describe("LinkEngine: menus", () => {
   });
   it("gives labels, titles and hints in their honest form", () => {
     const e = one(send("attack"), {
-      menu: [{ kind: "item", label: "<b>Hit</b>‮", action: send("a‮b") }],
-      title: { text: "<i>Rat</i>‮" },
+      menu: [{ kind: "item", label: "<b>Hit</b>\u{202E}", action: send("a\u{202E}b") }],
+      title: { text: "<i>Rat</i>\u{202E}" },
     });
     expect(e.menu("k")).toEqual({
       title: { text: "<i>Rat</i>\\u{202E}" },
@@ -336,7 +336,7 @@ describe("LinkEngine: tooltips", () => {
     expect(one(local).view("k")?.tooltip).toBe("");
   });
   it("keeps markup and escapes a direction control", () => {
-    expect(one(send("look"), { tooltip: "<b>bold</b>‮evil" }).view("k")?.tooltip).toBe("<b>bold</b>\\u{202E}evil");
+    expect(one(send("look"), { tooltip: "<b>bold</b>\u{202E}evil" }).view("k")?.tooltip).toBe("<b>bold</b>\\u{202E}evil");
   });
 });
 
