@@ -75,7 +75,7 @@ function commandOf(rest: string): string | null {
 }
 
 function webAction(uri: string): LinkAction | null {
-  if (/[\u0000- \u007f]/.test(uri)) return null;
+  if (/[\u0000- \u007f]/.test(uri) || !/^https?:\/\//i.test(uri)) return null;
   let host: string;
   try {
     host = new URL(uri).host;

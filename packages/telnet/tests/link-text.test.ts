@@ -22,21 +22,21 @@ describe("describeAction", () => {
     expect(() => describeAction({ kind: "mail", url: "mailto:?to=%&cc" })).not.toThrow();
   });
   it("shows the target honestly", () => {
-    expect(describeAction({ kind: "send", command: "say ‮evil" })).toBe("Send: say \\u{202E}evil");
-    expect(describeAction({ kind: "web", url: "https://a‮b" })).toBe("Open browser to: https://a\\u{202E}b");
-    expect(describeAction({ kind: "mail", url: "mailto:a%40b.c‮" })).toBe("Write an email to: a@b.c\\u{202E}");
+    expect(describeAction({ kind: "send", command: "say \u{202E}evil" })).toBe("Send: say \\u{202E}evil");
+    expect(describeAction({ kind: "web", url: "https://a\u{202E}b" })).toBe("Open browser to: https://a\\u{202E}b");
+    expect(describeAction({ kind: "mail", url: "mailto:a%40b.c\u{202E}" })).toBe("Write an email to: a@b.c\\u{202E}");
   });
 });
 
 describe("honestText", () => {
   it("escapes invisible characters in a target", () => {
-    expect(honestText("a​b‮c­d﻿e", "target")).toBe("a\\u{200B}b\\u{202E}c\\u{AD}d\\u{FEFF}e");
-    expect(honestText("‍‌\u{E0067}", "target")).toBe("\\u{200D}\\u{200C}\\u{E0067}");
+    expect(honestText("a\u{200B}b\u{202E}c\u{AD}d\u{FEFF}e", "target")).toBe("a\\u{200B}b\\u{202E}c\\u{AD}d\\u{FEFF}e");
+    expect(honestText("\u{200D}\u{200C}\u{E0067}", "target")).toBe("\\u{200D}\\u{200C}\\u{E0067}");
   });
   it("keeps joiners and tags in written text", () => {
-    const s = "\u{1F468}‍\u{1F373} می‌خواهم \u{E0067}";
+    const s = "\u{1F468}\u{200D}\u{1F373} می\u{200C}خواهم \u{E0067}";
     expect(honestText(s, "written")).toBe(s);
-    expect(honestText("a‮b\tc", "written")).toBe("a\\u{202E}b\\u{9}c");
+    expect(honestText("a\u{202E}b\tc", "written")).toBe("a\\u{202E}b\\u{9}c");
     expect(honestText("\u{E0001}", "written")).toBe("\\u{E0001}");
   });
   it("covers the listed ranges", () => {
