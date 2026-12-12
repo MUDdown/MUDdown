@@ -277,6 +277,13 @@ describe("the osc8 link policy", () => {
     expect(osc8("- [ ] [look](<send:look>)")).toContain('<span class="md-box" role="img" data-state="open" aria-label="not done" data-link="md1"></span>');
     expect(osc8("- [ ] plain")).not.toContain("data-link");
   });
+  it("wraps an OSC 8 key in a code block, and leaves Markdown link syntax there as text", () => {
+    const styles: StyleRange[][] = [[], [{ start: 0, length: 3, style: { link: "l1" } }], [], []];
+    const out = osc8("```\nabc\n[x](<send:x>)\n```", ["l1"], styles.concat([[]]).slice(0, 4));
+    expect(out).toContain('<span class="osc-link" data-link="l1">abc</span>');
+    expect(out).toContain("[x](&lt;send:x&gt;)");
+    expect(out).not.toContain("md-link");
+  });
   it("draws nothing for links without a TelnetLinks", () => {
     expect(html("[look](<send:look>)", { links: "osc8" })).toBe('<p class="md-line">look</p>');
   });

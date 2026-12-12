@@ -219,7 +219,7 @@ export class MarkdownDrawer {
       case "continuation":
         return this.leaf(path, `<p class="md-line md-continuation">${this.inline(line)}</p>`, steps);
       case "code":
-        return this.leaf(path, `<div class="md-line md-code-line">${line.text === "" ? "<br>" : inlineHtml(line.text, line.spans, "none")}</div>`, steps);
+        return this.leaf(path, `<div class="md-line md-code-line">${line.text === "" ? "<br>" : inlineHtml(line.text, line.spans, this.links === "osc8" ? "osc8" : "none", this.telnetLinks)}</div>`, steps);
       case "summary": {
         const text = this.inline(line);
         if (orphan) return this.leaf(path, `<p class="md-line">${text}</p>`, steps);

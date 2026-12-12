@@ -37,7 +37,8 @@ interface Current {
 /** The records of one part: those of its OSC 8 keys and of its Markdown links, drawn so far. */
 class PartLinks implements TelnetLinks {
   table: LinkTable = {};
-  private source: LinkTable = {};
+  /** OSC 8 records of every envelope of the message so far; a redrawn line may hold a key from an earlier one. */
+  private readonly source = new Map<string, LinkRecord>();
   private presets: LinkPresets | undefined;
 
   constructor(private readonly features: ReadonlySet<LinkFeature>, private readonly counter: { next: number }) {}
@@ -45,13 +46,14 @@ class PartLinks implements TelnetLinks {
   /** The next part's envelope: its OSC 8 records and the presets in force for its Markdown links. */
   begin(meta: ServerMessage["meta"]): void {
     this.table = {};
-    this.source = isObject(meta?.links) ? meta.links : {};
+    if (isObject(meta?.links)) for (const [key, record] of Object.entries(meta.links)) this.source.set(key, record);
     this.presets = isObject(meta?.presets) ? meta.presets : undefined;
   }
 
   has(key: string): boolean {
-    if (!Object.hasOwn(this.source, key)) return false;
-    this.table[key] = this.source[key];
+    const record = this.source.get(key);
+    if (record === undefined) return false;
+    this.table[key] = record;
     return true;
   }
 

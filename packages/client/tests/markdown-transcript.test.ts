@@ -234,6 +234,14 @@ describe("MarkdownTranscript", () => {
       expect(stepsToHtml(part.steps)).toBe('<p class="md-line"><span class="osc-link" data-link="l1">abc</span></p>');
       expect(part.links).toEqual({ l1: record });
     });
+    it("keeps the OSC 8 link of a table header redrawn by a later envelope", () => {
+      const record = { action: { kind: "send" as const, command: "look" } };
+      const t = transcript();
+      t.part(narrative("m1", "| ab |", { styles: [[{ start: 2, length: 2, style: { link: "l1" } }]], links: { l1: record } }));
+      const next = t.part(narrative("m2", "|---|", { continues: "m1" }));
+      expect(stepsToHtml(next.steps)).toContain('<span class="osc-link" data-link="l1">ab</span>');
+      expect(next.links).toEqual({ l1: record });
+    });
     it("has no links under another policy", () => {
       expect(new MarkdownTranscript({ links: "none" }).part(narrative("m1", "[x](<send:x>)")).links).toEqual({});
     });
