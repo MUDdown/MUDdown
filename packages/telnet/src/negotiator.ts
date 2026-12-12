@@ -2,6 +2,8 @@ import {
   DO,
   DONT,
   IAC,
+  MARKDOWN_VARIABLE,
+  MARKDOWN_VERSION,
   OPT_CHARSET,
   OPT_ECHO,
   OPT_EOR,
@@ -22,6 +24,8 @@ export interface NegotiatorOptions {
   secure: boolean;
   cols: number;
   rows: number;
+  /** Reported as the user variable MARKDOWN: "1" when true, "0" when false or left out. */
+  markdown?: boolean;
 }
 export type Encoding = "utf-8" | "latin1";
 export type NegotiatorEffect =
@@ -75,12 +79,12 @@ interface EnvName {
   name: string;
 }
 
-/** Reads the names of a NEW-ENVIRON SEND; an empty name (bare VAR/USERVAR) is not a name. */
+/** Reads the names of a NEW-ENVIRON SEND; a bare VAR or USERVAR gives an empty name, asking for every variable of its type. */
 function parseEnvNames(data: Uint8Array): EnvName[] {
   const names: EnvName[] = [];
   let current: { type: number; chars: number[] } | undefined;
   const finish = () => {
-    if (current && current.chars.length > 0) names.push({ type: current.type, name: String.fromCharCode(...current.chars) });
+    if (current) names.push({ type: current.type, name: String.fromCharCode(...current.chars) });
   };
   for (let i = 0; i < data.length; i++) {
     const byte = data[i];
@@ -198,10 +202,16 @@ export class Negotiator {
       ["MTTS", String(mttsValue(this.options.secure))],
       ["TERMINAL_TYPE", this.options.terminalType],
     ]);
+    const knownUser = new Map([[MARKDOWN_VARIABLE, this.options.markdown === true ? String(MARKDOWN_VERSION) : "0"]]);
+    const table = (type: number) => (type === ENV_VAR ? known : knownUser);
+    const every = (type: number): EnvName[] => [...table(type).keys()].map((name) => ({ type, name }));
     const asked = parseEnvNames(request);
-    const wanted = asked.length > 0 ? asked : [...known.keys()].map((name) => ({ type: ENV_VAR, name }));
+    const wanted =
+      asked.length > 0
+        ? asked.flatMap((entry) => (entry.name === "" ? every(entry.type) : [entry]))
+        : [...every(ENV_VAR), ...every(ENV_USERVAR)];
     const body = wanted.flatMap(({ type, name }) => {
-      const value = type === ENV_VAR ? known.get(name) : undefined;
+      const value = table(type).get(name);
       const head = [type, ...escapeEnv(name)];
       return value === undefined ? head : [...head, ENV_VALUE, ...escapeEnv(value)];
     });

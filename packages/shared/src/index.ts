@@ -408,3 +408,14 @@ export interface TerminalMessage {
 }
 
 export type SessionMessage = ServerMessage | TerminalMessage;
+
+export const MARK_NAMES = ["neutral", "ok", "info", "warn", "error", "busy"] as const;
+
+/** One of MARK_NAMES, or a colour as six hexadecimal digits. */
+export type MessageMark = string;
+
+export interface TableHints {
+  grid?: "none" | "rows" | "cols" | "all";
+  stripes?: "none" | "rows";
+  rowHeaders?: true;
+}

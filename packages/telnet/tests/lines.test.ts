@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { LineAssembler, MAX_LINE } from "../src/lines.js";
+import { AnsiParser } from "../src/ansi.js";
 import type { AnsiEvent } from "../src/ansi.js";
 import type { TextStyle } from "@muddown/shared";
 
@@ -66,7 +67,7 @@ describe("LineAssembler", () => {
   });
   it("passes bell and osc through", () => {
     const a = new LineAssembler();
-    expect(a.push([{ kind: "bell" }, { kind: "osc", code: 67, data: "1" }])).toEqual([{ kind: "bell" }, { kind: "osc", code: 67, data: "1" }]);
+    expect(a.push([{ kind: "bell" }, { kind: "osc", code: 67, data: "1" }])).toEqual([{ kind: "bell" }, { kind: "osc", code: 67, data: "1", lineStart: true }]);
   });
   it("pads a tab with no style after a reset", () => {
     const a = new LineAssembler();
@@ -110,5 +111,37 @@ describe("LineAssembler", () => {
     a.push([t("cd")]);
     a.quiet();
     expect(first).toEqual({ kind: "prompt", runs: [{ text: "ab" }], replaces: false });
+  });
+  it("says whether an OSC came before the line's first character", () => {
+    const out = new LineAssembler().push(new AnsiParser().push("\x1b[31m\x1b]67;1\x1b\\ab\x1b]67;0\x1b\\\n"));
+    expect(out.filter((e) => e.kind === "osc").map((e) => e.lineStart)).toEqual([true, false]);
+  });
+  it("counts a prompt shown after a quiet wait as the line's characters until a cut", () => {
+    const lines = new LineAssembler();
+    lines.push(new AnsiParser().push("> "));
+    lines.quiet();
+    expect(lines.push(new AnsiParser().push("\x1b]67;1\x07"))).toEqual([{ kind: "osc", code: 67, data: "1", lineStart: false }]);
+    lines.cut();
+    expect(lines.push(new AnsiParser().push("\x1b]67;1\x07"))).toEqual([{ kind: "osc", code: 67, data: "1", lineStart: true }]);
+  });
+  it("counts an OSC right after a prompt mark as at line start, until the next character", () => {
+    const lines = new LineAssembler();
+    lines.push(new AnsiParser().push("> "));
+    lines.promptMark();
+    expect(lines.push(new AnsiParser().push("\x1b]67;1\x07"))).toEqual([{ kind: "osc", code: 67, data: "1", lineStart: true }]);
+    lines.push(new AnsiParser().push("x"));
+    expect(lines.push(new AnsiParser().push("\x1b]67;1\x07"))).toEqual([{ kind: "osc", code: 67, data: "1", lineStart: false }]);
+  });
+  it("does not merge runs whose styles differ only in their link", () => {
+    expect(new LineAssembler().push([t("a", { bold: true, link: "send:x" }), t("b", bold), nl])).toEqual([
+      { kind: "line", runs: [{ text: "a", style: { bold: true, link: "send:x" } }, { text: "b", style: bold }], replaces: false },
+    ]);
+  });
+  it("starts a new line after a cut", () => {
+    const lines = new LineAssembler();
+    lines.push(new AnsiParser().push("> "));
+    expect(lines.quiet()).toHaveLength(1);
+    lines.cut();
+    expect(lines.push(new AnsiParser().push("rest\n"))).toEqual([{ kind: "line", runs: [{ text: "rest" }], replaces: false }]);
   });
 });

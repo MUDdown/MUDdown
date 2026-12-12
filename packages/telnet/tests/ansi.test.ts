@@ -84,7 +84,7 @@ describe("AnsiParser", () => {
   it("reports tab and bell", () => expect(parse("a\tb\x07")).toEqual([text("a"), { kind: "tab", style: undefined }, text("b"), { kind: "bell" }]));
   it("reports an OSC ended by ST or BEL and keeps the text it wraps", () => {
     expect(parse(`${E}]8;;https://example.com${E}\\link${E}]8;;\x07${E}]67;1${E}\\`)).toEqual([
-      { kind: "osc", code: 8, data: ";https://example.com" }, text("link"),
+      { kind: "osc", code: 8, data: ";https://example.com" }, text("link", { link: "https://example.com" }),
       { kind: "osc", code: 8, data: ";" }, { kind: "osc", code: 67, data: "1" },
     ]);
   });
@@ -94,10 +94,20 @@ describe("AnsiParser", () => {
     expect(parse(`${E}]8;;${"x".repeat(MAX_OSC - 3)}`, "yafter\n")).toEqual([text("yafter"), { kind: "newline" }]);
   });
   it("still accepts an OSC that ends exactly at its limit", () => {
-    expect(parse(`${E}]8;;${"x".repeat(MAX_OSC - 3)}\x07z`)).toEqual([{ kind: "osc", code: 8, data: `;${"x".repeat(MAX_OSC - 3)}` }, text("z")]);
+    expect(parse(`${E}]8;;${"x".repeat(MAX_OSC - 3)}\x07z`)).toEqual([{ kind: "osc", code: 8, data: `;${"x".repeat(MAX_OSC - 3)}` }, text("z", { link: "x".repeat(MAX_OSC - 3) })]);
   });
   it("abandons a CSI at its limit and shows what follows", () => {
     expect(parse(`${E}[${"1".repeat(MAX_CSI)}`, "2after")).toEqual([text("2after")]);
+  });
+  it("abandons an OSC at a line feed and still ends the line", () => {
+    expect(new AnsiParser().push("a\x1b]67;1;mark=ok\nb")).toEqual([
+      { kind: "text", text: "a", style: undefined }, { kind: "newline" }, { kind: "text", text: "b", style: undefined },
+    ]);
+  });
+  it("puts an OSC 8 address on the runs it covers, across an SGR reset", () => {
+    const events = new AnsiParser().push("\x1b]8;;send:x\x1b\\a\x1b[0mb\x1b]8;;\x1b\\c");
+    const text = events.filter((e) => e.kind === "text");
+    expect(text.map((e) => [e.text, e.style?.link])).toEqual([["a", "send:x"], ["b", "send:x"], ["c", undefined]]);
   });
   it("gives the same events wherever the text is cut", () => {
     const sample = `a${E}[1;38;5;208mb${E}]8;;u${E}\\c${E}[0m\n${E}(Bd`;

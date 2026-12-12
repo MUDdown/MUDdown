@@ -22,3 +22,11 @@ export const TELNET_CLIENT_VERSION = "0.1.0";
 export const TELNET_TERMINAL_TYPE = "XTERM-TRUECOLOR";
 
 export const MAX_SUBNEGOTIATION = 65536;
+
+export const MARKDOWN_OSC = 67;
+export const MARKDOWN_VARIABLE = "MARKDOWN";
+export const MARKDOWN_VERSION = 1;
+export const MAX_MARKDOWN_NAMES = 64;
+export const MAX_MARKDOWN_OSC_DATA = 250;
+/** On and off sequences kept for the end of one line; past this, a new one replaces the last. */
+export const MAX_WAITING = 16;

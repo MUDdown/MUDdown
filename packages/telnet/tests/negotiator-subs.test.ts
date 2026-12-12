@@ -16,17 +16,23 @@ const sub = (n: Negotiator, option: number, ...data: number[]) =>
 const env = (...parts: (number | string)[]) => bytes(IAC, SB, 39, ...parts, IAC, SE);
 
 describe("NEW-ENVIRON", () => {
-  const ALL = env(0, 0, "CLIENT_NAME", 1, "MUDdown", 0, "CLIENT_VERSION", 1, "0.1.0", 0, "CHARSET", 1, "UTF-8",
-    0, "MTTS", 1, "781", 0, "TERMINAL_TYPE", 1, "XTERM-TRUECOLOR");
+  const VARS = [0, "CLIENT_NAME", 1, "MUDdown", 0, "CLIENT_VERSION", 1, "0.1.0", 0, "CHARSET", 1, "UTF-8",
+    0, "MTTS", 1, "781", 0, "TERMINAL_TYPE", 1, "XTERM-TRUECOLOR"];
+  const ALL = env(0, ...VARS);
   it("agrees and answers an empty SEND with every variable", () => {
     const n = make();
     expect(sent(ask(n, DO, 39))).toEqual([IAC, WILL, 39]);
-    expect(sent(sub(n, 39, 1))).toEqual(ALL);
+    expect(sent(sub(n, 39, 1))).toEqual(env(0, ...VARS, 3, "MARKDOWN", 1, "0"));
   });
-  it.each([[[1, 0]], [[1, 0, 3]]])("treats SEND %j as a request for everything", (data) => {
+  it("treats a bare VAR as a request for every variable", () => {
     const n = make();
     ask(n, DO, 39);
-    expect(sent(sub(n, 39, ...data))).toEqual(ALL);
+    expect(sent(sub(n, 39, 1, 0))).toEqual(ALL);
+  });
+  it("treats a bare VAR and USERVAR as a request for everything", () => {
+    const n = make();
+    ask(n, DO, 39);
+    expect(sent(sub(n, 39, 1, 0, 3))).toEqual(env(0, ...VARS, 3, "MARKDOWN", 1, "0"));
   });
   it("answers a named SEND with exactly those names, valueless when unknown", () => {
     const n = make();
@@ -47,6 +53,29 @@ describe("NEW-ENVIRON", () => {
   });
   it("stays silent before NEW-ENVIRON is agreed", () => {
     expect(sub(make(), 39, 1)).toEqual([]);
+  });
+  it("reports MARKDOWN as a user variable when asked for it by name", () => {
+    const on = make({ markdown: true });
+    ask(on, DO, 39);
+    expect(sent(sub(on, 39, ...bytes(1, 3, "MARKDOWN")))).toEqual(env(0, 3, "MARKDOWN", 1, "1"));
+    for (const n of [make({ markdown: false }), make()]) {
+      ask(n, DO, 39);
+      expect(sent(sub(n, 39, ...bytes(1, 3, "MARKDOWN")))).toEqual(env(0, 3, "MARKDOWN", 1, "0"));
+    }
+  });
+  it("includes MARKDOWN when asked for every variable, and for every user variable", () => {
+    const n = make({ markdown: true });
+    ask(n, DO, 39);
+    const withMarkdown = env(0, ...VARS, 3, "MARKDOWN", 1, "1");
+    expect(sent(sub(n, 39, 1))).toEqual(withMarkdown);
+    expect(sent(sub(n, 39, 1, 0, 3))).toEqual(withMarkdown);
+    expect(sent(sub(n, 39, 1, 3))).toEqual(env(0, 3, "MARKDOWN", 1, "1"));
+    expect(sent(sub(n, 39, ...bytes(1, 0, "MTTS", 3)))).toEqual(env(0, 0, "MTTS", 1, "781", 3, "MARKDOWN", 1, "1"));
+  });
+  it("answers MARKDOWN asked for as a VAR without a value", () => {
+    const n = make({ markdown: true });
+    ask(n, DO, 39);
+    expect(sent(sub(n, 39, ...bytes(1, 0, "MARKDOWN")))).toEqual(env(0, 0, "MARKDOWN"));
   });
 });
 
