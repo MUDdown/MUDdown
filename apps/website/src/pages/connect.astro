@@ -33,7 +33,7 @@ import Base from "../layouts/Base.astro";
         <button id="connect-back" type="button" hidden>Choose another game</button>
       </div>
       <div id="connect-output" role="log" aria-live="polite" tabindex="0" aria-describedby="connect-help"></div>
-      <p id="connect-help">In the output, Tab moves between links and folding sections. Escape returns to the input line.</p>
+      <p id="connect-help">In the output, Tab moves between links and folding sections. Escape hides a link's tooltip, then returns to the input line.</p>
       <div id="connect-announce" class="visually-hidden" role="status"></div>
       <div id="connect-input-row">
         <span id="connect-prompt" aria-hidden="true">&gt;</span>
@@ -381,11 +381,11 @@ import Base from "../layouts/Base.astro";
             update(() => {
               if (old && replaces !== undefined) {
                 blocks.delete(replaces);
-                old.replaceWith(block);
+                links.replace(old, block, table, owner);
               } else {
                 output.append(block);
+                links.drawn(block, table, owner);
               }
-              links.drawn(block, table, owner);
             });
             transcript.shown(prompt ? "prompt" : "other");
           },

@@ -216,6 +216,8 @@ export class ConnectLinks {
         return;
       }
       e.preventDefault();
+      // A held key repeats its keydown; only the first press activates.
+      if (e.repeat) return;
       this.activate(link, null);
     });
     output.addEventListener("contextmenu", (e) => {
@@ -367,6 +369,25 @@ export class ConnectLinks {
     for (const [key, { elements }] of found) this.dress(key, elements);
   }
 
+  /**
+   * `block`, a redrawn line, takes the place of `old` (see `drawn`). A link focused in `old`, or whose menu is open,
+   * keeps focus: the link with its key in `block` takes it, or the output when there is none. Its menu closes.
+   */
+  replace(old: Element, block: Element, links: LinkTable, message: string): void {
+    const active = document.activeElement;
+    const menuLink = this.menuFor !== null && old.contains(this.menuFor) ? this.menuFor : null;
+    const had = menuLink ?? (active instanceof HTMLElement && old.contains(active) ? active : null);
+    if (this.tipFor !== null && old.contains(this.tipFor)) this.hideTip(0);
+    if (menuLink !== null) this.closeMenu(false);
+    old.replaceWith(block);
+    this.drawn(block, links, message);
+    if (had === null) return;
+    if (this.focused === had) this.focused = null;
+    const key = had.dataset.link;
+    const next = key === undefined ? null : block.querySelector<HTMLElement>(`.osc-link[data-link="${CSS.escape(key)}"]`);
+    (next ?? this.output).focus({ preventScroll: true });
+  }
+
   /** `block` is about to leave the scrollback: forget the links it alone still shows. */
   trimming(block: Element): void {
     const keys = new Set<string>();
@@ -464,7 +485,7 @@ export class ConnectLinks {
     else next = stops.find((stop) => (from.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
     if (next === undefined) {
       next = back ? stops.at(-1) : stops[0];
-      this.page.announce(`${back ? "Wrapped to the end" : "Wrapped to the start"}. Escape returns to the input line.`);
+      this.page.announce(`${back ? "Wrapped to the end" : "Wrapped to the start"}. Escape hides a link's tooltip, then returns to the input line.`);
     }
     next?.focus();
     return true;

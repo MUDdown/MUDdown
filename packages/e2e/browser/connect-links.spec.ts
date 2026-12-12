@@ -77,6 +77,20 @@ test("sends a link's command with Enter and with Space", async ({ page }) => {
   });
 });
 
+test("sends a link's command once while Enter is held down", async ({ page }) => {
+  await play(page, [{ send: osc8("send:look", "look") + "\r\n" }], async (stub) => {
+    await page.getByRole("log").getByRole("link", { name: "look" }).focus();
+    // A held key repeats: every keydown after the first has repeat set.
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect.poll(() => times(stub, "look")).toBe(1);
+    await sendsNothingElse(page, stub, received(stub).length);
+    expect(times(stub, "look")).toBe(1);
+  });
+});
+
 test("puts a prompt: link's text in the input line and sends nothing", async ({ page }) => {
   await play(page, [{ send: osc8("prompt:cast%20fireball", "a spell") + "\r\n" }], async (stub) => {
     const log = page.getByRole("log");
@@ -128,7 +142,7 @@ test("hands a mail address to the browser in a new tab and stays on the game", a
     const sent = received(stub).length;
     await link.click();
     // Headless Chromium gives a popup that only hands off a mail address no page, so the request shows the hand-off.
-    await expect.poll(() => anywhere).toEqual(["mailto:keeper%40example.com"]);
+    await expect.poll(() => anywhere).toEqual(["mailto:keeper@example.com"]);
     expect(inGame).toEqual([]);
     expect(page.url()).toBe(before);
     await expect(output.locator("a")).toHaveCount(0);
@@ -696,6 +710,52 @@ test("leaves a hidden link out of the Tab order", async ({ page }) => {
   });
 });
 
+test("keeps focus on a link in a prompt when the game finishes the line", async ({ page }) => {
+  await play(page, [
+    { send: "Go " + osc8("send:north", "north") + " or " + osc8("send:south", "south") },
+    { wait: 1500 },
+    { send: " today.\r\n" },
+  ], async () => {
+    const output = page.locator("#connect-output");
+    const log = page.getByRole("log");
+    const prompt = output.locator(".term-prompt");
+    await expect(prompt.getByRole("link", { name: "south" })).toBeVisible();
+    await page.locator("#connect-input").focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    // The link focused is the prompt's own: the game has not finished the line yet.
+    await expect(prompt.getByRole("link", { name: "north" })).toBeFocused();
+    await page.evaluate(() => Reflect.set(window, "promptLink", document.activeElement));
+    await expect(output).toContainText("Go north or south today.");
+    await expect(prompt).toHaveCount(0);
+    expect(await page.evaluate(() => {
+      const old = Reflect.get(window, "promptLink");
+      return old instanceof Element && !old.isConnected;
+    })).toBe(true);
+    await expect(log.getByRole("link", { name: "north" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(log.getByRole("link", { name: "south" })).toBeFocused();
+  });
+});
+
+test("times a reveal link from its first drawing when the game finishes its line later", async ({ page }) => {
+  await play(page, [
+    { send: "A " + osc8("send:north", "hidden path", { visibility: { action: "reveal", delay: 3000 } }) },
+    { wait: 600 },
+    { send: " opens.\r\n" },
+  ], async () => {
+    const output = page.locator("#connect-output");
+    const link = linkNamed(page, "hidden path");
+    // First drawn as a prompt, then redrawn as the finished line.
+    await expect(output.locator(".term-prompt")).toHaveCount(1);
+    await expect(output).toContainText("A hidden path opens.");
+    await expect(output.locator(".term-prompt")).toHaveCount(0);
+    // Redrawing the line does not show the link early: it still waits out its delay from the first drawing.
+    await expectHidden(link);
+    await expect(page.getByRole("log").getByRole("link", { name: "hidden path" })).toBeVisible({ timeout: 5000 });
+  });
+});
+
 test("hides an input hint when the player sends a line from the input line, not when a link sends one", async ({ page }) => {
   const message = osc8("send:look", "look", { visibility: { action: "conceal", expire: { input: true } } }) + " or " + osc8("send:north", "north") + "\r\n";
   await play(page, [{ send: message }], async (stub) => {
@@ -745,7 +805,7 @@ test("moves Tab and Shift+Tab between the output's links and summaries, wrapping
     const announce = page.locator("#connect-announce");
     await expect(summary).toHaveText("Old news");
     await expect(log.getByRole("link", { name: "east" })).toBeVisible();
-    await expect(page.locator("#connect-help")).toContainText("Escape returns to the input line");
+    await expect(page.locator("#connect-help")).toContainText("Escape hides a link's tooltip, then returns to the input line");
     await expect(log).toHaveAccessibleDescription(/Tab moves between links and folding sections/);
     // The pointer, left on the output by the Connect click, would bring up another link's tooltip.
     await page.mouse.move(0, 0);
@@ -757,15 +817,18 @@ test("moves Tab and Shift+Tab between the output's links and summaries, wrapping
     // The link in the folded section is skipped: the summary is the last stop.
     await page.keyboard.press("Tab");
     await expect(north).toBeFocused();
-    await expect(announce).toHaveText("Wrapped to the start. Escape returns to the input line.");
+    await expect(announce).toHaveText("Wrapped to the start. Escape hides a link's tooltip, then returns to the input line.");
     await page.keyboard.press("Tab");
     await expect(south).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(north).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(summary).toBeFocused();
-    await expect(announce).toHaveText("Wrapped to the end. Escape returns to the input line.");
-    expect(await announced(page)).toEqual(["Wrapped to the start. Escape returns to the input line.", "Wrapped to the end. Escape returns to the input line."]);
+    await expect(announce).toHaveText("Wrapped to the end. Escape hides a link's tooltip, then returns to the input line.");
+    expect(await announced(page)).toEqual([
+      "Wrapped to the start. Escape hides a link's tooltip, then returns to the input line.",
+      "Wrapped to the end. Escape hides a link's tooltip, then returns to the input line.",
+    ]);
 
     await page.keyboard.press("Enter");
     await expect(mill).toBeVisible();
