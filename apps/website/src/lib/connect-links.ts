@@ -211,13 +211,8 @@ export class ConnectLinks {
           this.page.fill(effect.text);
           break;
         case "open":
-          if (effect.target === "web") window.open(effect.url, "_blank", "noopener,noreferrer");
-          else {
-            // Handed to the browser as a mail link is, from an element that is never in the page.
-            const mail = document.createElement("a");
-            mail.href = effect.url;
-            mail.click();
-          }
+          // A web or mail address opens outside the game's tab, so a mail handler that is a website cannot unload the game.
+          window.open(effect.url, "_blank", "noopener,noreferrer");
           break;
         case "redraw":
           for (const key of effect.keys) {

@@ -110,26 +110,26 @@ test("opens a web address in a new tab with no opener and no referrer", async ({
   });
 });
 
-test("hands a mail address to the browser and stays on the game", async ({ page }) => {
-  // Headless Chromium has no mail program and reports the hand-off as a failed request, so the page's
-  // hand-off is recorded here instead of being carried out.
-  await page.addInitScript(() => {
-    const handed: Array<{ href: string; inPage: boolean }> = [];
-    Reflect.set(window, "__handed", handed);
-    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
-      handed.push({ href: this.href, inPage: this.isConnected });
-    };
-  });
+test("hands a mail address to the browser in a new tab and stays on the game", async ({ page }) => {
   await play(page, [{ send: osc8("mailto:keeper@example.com", "write to the keeper") + "\r\n" }], async (stub) => {
     const output = page.locator("#connect-output");
     const link = page.getByRole("log").getByRole("link", { name: "write to the keeper" });
     await expect(link).toBeVisible();
+    // Mail requests anywhere in the browser, and those the game page made in its own frames.
+    const anywhere: string[] = [];
+    const inGame: string[] = [];
+    page.context().on("request", (request) => {
+      if (request.url().startsWith("mailto:")) anywhere.push(request.url());
+    });
+    page.on("request", (request) => {
+      if (request.url().startsWith("mailto:")) inGame.push(request.url());
+    });
     const before = page.url();
     const sent = received(stub).length;
     await link.click();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, "__handed"))).toEqual([
-      { href: "mailto:keeper%40example.com", inPage: false },
-    ]);
+    // Headless Chromium gives a popup that only hands off a mail address no page, so the request shows the hand-off.
+    await expect.poll(() => anywhere).toEqual(["mailto:keeper%40example.com"]);
+    expect(inGame).toEqual([]);
     expect(page.url()).toBe(before);
     await expect(output.locator("a")).toHaveCount(0);
     // The connection is still open: a typed line reaches the game.
