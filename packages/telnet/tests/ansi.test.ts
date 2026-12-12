@@ -188,12 +188,12 @@ describe("AnsiParser links", () => {
     expect(textsOf(events)).toEqual([["a", "l1"]]);
   });
   describe("with links off", () => {
-    it("ends an open link at END and opens none", () => {
+    it("ends an open link at the switch and opens none", () => {
       const p = new AnsiParser({ links: all });
       p.push(`${OPEN("send:a")}a`);
       p.setLinks(false);
       const events = p.push(`b${END}${OPEN("send:x")}c`);
-      expect(textsOf(events)).toEqual([["b", "l1"], ["c", undefined]]);
+      expect(textsOf(events)).toEqual([["b", undefined], ["c", undefined]]);
       expect(linkOf(events)).toEqual([]);
     });
     it("ends a link open before the switch at the next OPEN", () => {

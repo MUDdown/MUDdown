@@ -126,9 +126,10 @@ export class AnsiParser {
     this.features = options.links;
   }
 
-  /** Off: a sequence that opens a link ends any open link and opens none. */
+  /** Off: ends any open link, and a sequence that opens a link opens none. */
   setLinks(on: boolean): void {
     this.linksOn = on;
+    if (!on) this.link = undefined;
   }
 
   private runStyle(): TextStyle | undefined {
