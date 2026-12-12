@@ -2,7 +2,7 @@
 
 **Project 3 of 6 in Phase 12: links a telnet game sends**
 
-Date: 2026-12-12. Status: draft, waiting for the owner's approval.
+Date: 2026-12-12. Status: approved by the owner on 2026-12-12.
 
 ## Intent
 
