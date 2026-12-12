@@ -1,7 +1,8 @@
 import type { LineStyle, LinkColor, LinkConfig, LinkLook, LinkState, LinkStyle } from "@muddown/shared";
 import { MAX_CONFIG_DEPTH } from "./constants.js";
 import { NAMED_COLORS } from "./link-colors.js";
-import { decodePercent, type LinkContext } from "./links.js";
+import type { LinkContext } from "./link-action.js";
+import { decodePercent } from "./percent.js";
 
 type Json = { [name: string]: unknown };
 
@@ -112,7 +113,8 @@ function readLine(value: unknown): LineStyle | false | undefined {
   const flag = readBoolean(value);
   if (flag !== undefined) return flag ? "solid" : false;
   if (typeof value !== "string") return undefined;
-  return value === "wavy" || value === "dotted" || value === "dashed" ? value : "solid";
+  const text = value.toLowerCase();
+  return text === "wavy" || text === "dotted" || text === "dashed" ? text : "solid";
 }
 
 function readLook(source: Json): LinkLook {

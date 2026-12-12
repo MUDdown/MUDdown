@@ -90,6 +90,7 @@ describe("checkConfig", () => {
     expect(read(false)).toBe(false);
     expect(read("wavy")).toBe("wavy");
     expect(read("dashed")).toBe("dashed");
+    expect(read("WAVY")).toBe("wavy");
     expect(read("TRUE")).toBe("solid");
     expect(read("0")).toBe(false);
     expect(read(1)).toBe("solid");

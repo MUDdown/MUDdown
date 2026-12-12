@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import type { LinkRecord } from "@muddown/shared";
 import { LINK_FEATURES, type LinkFeature } from "../src/constants.js";
-import { readLink, decodePercent } from "../src/links.js";
+import { readLink } from "../src/links.js";
+import { decodePercent } from "../src/percent.js";
 
 interface Row {
   id: string;
