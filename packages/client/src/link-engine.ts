@@ -1,4 +1,4 @@
-import type { LinkAction, LinkLook, LinkMenuItem, LinkRecord, LinkState } from "@muddown/shared";
+import type { LinkAction, LinkLook, LinkMenuItem, LinkRecord, LinkState, LinkVisibility } from "@muddown/shared";
 import { describeAction, honestText, selectionCallback } from "@muddown/telnet";
 
 export interface LinkClock { now(): number; setTimeout(run: () => void, ms: number): unknown; clearTimeout(handle: unknown): void }
@@ -28,6 +28,16 @@ interface Entry {
   visited: boolean;
   selected: boolean;
   hidden: boolean;
+  /**
+   * The change visibility still has to make: show a hidden link at its delay or an event; hide a showing
+   * `conceal` link at an event or by activation; hide a shown `reveal-then-conceal` link by activation only.
+   */
+  pending: "show" | "hide" | "click" | null;
+  /** When the link was seen, for `output`. */
+  seenAt: number;
+  /** Prompt ends since the link was seen. */
+  prompts: number;
+  timer: { handle: unknown } | null;
 }
 
 class TimerHandle {
@@ -56,6 +66,12 @@ function run(action: LinkAction): LinkEffect[] {
   }
 }
 
+/** Whether an expire event can end the wait. */
+function hasEvent(visibility: LinkVisibility): boolean {
+  const expire = visibility.expire;
+  return expire !== undefined && (expire.input || expire.prompt || expire.output);
+}
+
 function firstItem(menu: LinkMenuItem[]): { kind: "item"; label: string; action: LinkAction | null } | undefined {
   for (const item of menu) if (item.kind === "item") return item;
   return undefined;
@@ -66,6 +82,9 @@ export class LinkEngine {
   private readonly links = new Map<string, Entry>();
   private readonly onEffects: (effects: LinkEffect[]) => void;
   private readonly clock: LinkClock;
+  private enabled = true;
+  private closed = false;
+  private lastOutput = -Infinity;
 
   constructor(options: { onEffects: (effects: LinkEffect[]) => void; clock?: LinkClock }) {
     this.onEffects = options.onEffects;
@@ -76,19 +95,91 @@ export class LinkEngine {
   seen(key: string, record: LinkRecord, lines: number): LinkEffect[] {
     const known = this.links.get(key);
     if (known) {
+      // Drawn on more lines: only a link on a single line can hide or show.
       known.lines = lines;
-      return [];
+      this.stopTimer(known);
+      known.pending = null;
+      if (!known.hidden) return [];
+      known.hidden = false;
+      return [{ kind: "show", key }];
     }
     const config = record.config;
     const selected = config?.selection?.selected === true;
-    this.links.set(key, { record, lines, covered: config?.spoiler === true, visited: false, selected, hidden: false });
-    if (!selected || !config?.selection?.exclusive) return [];
+    const entry: Entry = {
+      record, lines, covered: config?.spoiler === true, visited: false, selected,
+      hidden: false, pending: null, seenAt: this.clock.now(), prompts: 0, timer: null,
+    };
+    this.links.set(key, entry);
+    const effects: LinkEffect[] = [];
+    const visibility = config?.visibility;
+    if (visibility && lines === 1 && !this.closed) {
+      if (visibility.action === "conceal") entry.pending = "hide";
+      else if (visibility.delay > 0 || hasEvent(visibility)) {
+        // Reading 12: a link that arrives hidden keeps its space, even with wholeline.
+        entry.hidden = true;
+        entry.pending = "show";
+        effects.push({ kind: "hide", key, wholeline: false });
+        if (visibility.delay > 0) this.startTimer(key, entry, visibility.delay);
+      } else if (visibility.action === "reveal-then-conceal") entry.pending = "click";
+    }
+    if (!selected || !config?.selection?.exclusive) return effects;
     const cleared = this.clearGroup(key, config.selection.group);
-    return cleared.length > 0 ? [{ kind: "redraw", keys: cleared }] : [];
+    if (cleared.length > 0) effects.push({ kind: "redraw", keys: cleared });
+    return effects;
   }
 
   forget(keys: Iterable<string>): void {
-    for (const key of keys) this.links.delete(key);
+    for (const key of keys) {
+      const entry = this.links.get(key);
+      if (entry) this.stopTimer(entry);
+      this.links.delete(key);
+    }
+  }
+
+  /** The player sent a line from the input line. */
+  input(): LinkEffect[] {
+    return this.expire((visibility) => visibility.expire?.input === true);
+  }
+
+  /** The game ended a prompt with GA or EOR. The first after a link is seen does not count for it. */
+  promptEnd(): LinkEffect[] {
+    return this.expire((visibility, entry) => {
+      entry.prompts += 1;
+      return visibility.expire?.prompt === true && entry.prompts >= 2;
+    });
+  }
+
+  /** Game text arrived. It counts for a link when the game was quiet for its outputDelay. */
+  output(): LinkEffect[] {
+    const now = this.clock.now();
+    const quietSince = this.lastOutput;
+    this.lastOutput = now;
+    return this.expire((visibility, entry) =>
+      visibility.expire?.output === true && now - Math.max(quietSince, entry.seenAt) >= visibility.expire.outputDelay);
+  }
+
+  /** Turns links off or on. Links keep their look, timers and events, but do nothing while off. */
+  setEnabled(on: boolean): LinkEffect[] {
+    if (this.closed) return [];
+    this.enabled = on;
+    return this.redrawAll();
+  }
+
+  /** The connection closed: links stop for good, timers stop and every link waiting to be shown is shown. */
+  close(): LinkEffect[] {
+    if (this.closed) return [];
+    this.closed = true;
+    this.enabled = false;
+    const effects: LinkEffect[] = [];
+    for (const [key, entry] of this.links) {
+      this.stopTimer(entry);
+      if (entry.pending === "show") {
+        entry.hidden = false;
+        effects.push({ kind: "show", key });
+      }
+      entry.pending = null;
+    }
+    return [...effects, ...this.redrawAll()];
   }
 
   activate(key: string): LinkEffect[] {
@@ -96,12 +187,13 @@ export class LinkEngine {
     if (!entry) return [];
     const config = entry.record.config;
     // 1. A spoiler not yet revealed is revealed, and nothing else happens.
+    if (entry.hidden) return [];
     if (entry.covered) {
       entry.covered = false;
       return [{ kind: "redraw", keys: [key] }];
     }
-    // 2. A disabled link does nothing more.
-    if (config?.disabled) return [];
+    // 2. A disabled link does nothing more. Nor does any link while links are off.
+    if (config?.disabled || !this.enabled) return [];
     const redraw = [key];
     let action = entry.record.action;
     // 3. A selection changes state, and its callback replaces the command.
@@ -111,9 +203,12 @@ export class LinkEngine {
       if (entry.selected && selection.exclusive) redraw.push(...this.clearGroup(key, selection.group));
       action = selectionCallback(action, entry.selected);
     }
-    // 4. Visibility is not handled yet.
-    // 5. The action runs, or the first menu item's; a local: link with a menu opens it.
+    // 4. A conceal link starts its delay or hides at once; a shown reveal-then-conceal link hides.
     const effects: LinkEffect[] = [];
+    const delay = config?.visibility?.delay ?? 0;
+    if (entry.pending === "click" || (entry.pending === "hide" && delay === 0)) effects.push(...this.settle(key, entry));
+    else if (entry.pending === "hide" && !entry.timer) this.startTimer(key, entry, delay);
+    // 5. The action runs, or the first menu item's; a local: link with a menu opens it.
     if (config?.menu) {
       if (entry.record.action.kind === "local") effects.push({ kind: "menu", key });
       else {
@@ -129,13 +224,13 @@ export class LinkEngine {
 
   openMenu(key: string): LinkEffect[] {
     const entry = this.links.get(key);
-    if (!entry) return [];
+    if (!entry || entry.hidden) return [];
     if (entry.covered) {
       entry.covered = false;
       return [{ kind: "redraw", keys: [key] }];
     }
     const config = entry.record.config;
-    if (config?.disabled || !config?.menu) return [];
+    if (config?.disabled || !config?.menu || !this.enabled) return [];
     return [{ kind: "menu", key }];
   }
 
@@ -154,7 +249,7 @@ export class LinkEngine {
   choose(key: string, item: number): LinkEffect[] {
     const entry = this.links.get(key);
     const config = entry?.record.config;
-    if (!entry || entry.covered || config?.disabled || !config?.menu) return [];
+    if (!entry || entry.hidden || entry.covered || !this.enabled || config?.disabled || !config?.menu) return [];
     const chosen = config.menu[item];
     if (chosen?.kind !== "item" || !chosen.action) return [];
     entry.visited = true;
@@ -176,8 +271,8 @@ export class LinkEngine {
       : "note";
     const view: LinkView = {
       role,
-      tabStop: role !== "note" && !entry.hidden,
-      tooltip: this.tooltip(entry),
+      tabStop: role !== "note" && !entry.hidden && (this.enabled || entry.covered),
+      tooltip: this.enabled ? this.tooltip(entry) : "",
       look: this.look(entry, pointer),
       visited: entry.visited,
       disabled,
@@ -187,6 +282,50 @@ export class LinkEngine {
     };
     if (selection) view.checked = entry.selected;
     return view;
+  }
+
+  /** Runs the change an event makes on every link waiting for one that `counts`. */
+  private expire(counts: (visibility: LinkVisibility, entry: Entry) => boolean): LinkEffect[] {
+    const effects: LinkEffect[] = [];
+    for (const [key, entry] of this.links) {
+      const visibility = entry.record.config?.visibility;
+      if (!visibility || (entry.pending !== "show" && entry.pending !== "hide")) continue;
+      if (counts(visibility, entry)) effects.push(...this.settle(key, entry));
+    }
+    return effects;
+  }
+
+  /** Makes the change a link is waiting for: shows a hidden link, or hides a showing one. */
+  private settle(key: string, entry: Entry): LinkEffect[] {
+    this.stopTimer(entry);
+    if (entry.pending === "show") {
+      entry.hidden = false;
+      entry.pending = entry.record.config?.visibility?.action === "reveal-then-conceal" ? "click" : null;
+      return [{ kind: "show", key }];
+    }
+    entry.hidden = true;
+    entry.pending = null;
+    return [{ kind: "hide", key, wholeline: entry.record.config?.visibility?.wholeline === true }];
+  }
+
+  private startTimer(key: string, entry: Entry, ms: number): void {
+    const timer = {
+      handle: this.clock.setTimeout(() => {
+        if (this.links.get(key) !== entry || entry.timer !== timer) return;
+        this.onEffects(this.settle(key, entry));
+      }, ms),
+    };
+    entry.timer = timer;
+  }
+
+  private stopTimer(entry: Entry): void {
+    if (!entry.timer) return;
+    this.clock.clearTimeout(entry.timer.handle);
+    entry.timer = null;
+  }
+
+  private redrawAll(): LinkEffect[] {
+    return this.links.size > 0 ? [{ kind: "redraw", keys: [...this.links.keys()] }] : [];
   }
 
   /** Clears the other selected links of an exclusive group, giving their keys. */
