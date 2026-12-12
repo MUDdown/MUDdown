@@ -8,3 +8,4 @@ export * from "./client.js";
 export * from "./markdown.js";
 export * from "./links.js";
 export * from "./percent.js";
+export * from "./link-text.js";
