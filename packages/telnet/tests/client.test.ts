@@ -283,7 +283,7 @@ describe("TelnetClient with Markdown", () => {
   describe("links", () => {
     const linked = () =>
       new TelnetClient({ clientName: "MUDdown", clientVersion: "0.1.0", terminalType: "XTERM-TRUECOLOR", secure: true, cols: 80, rows: 24,
-        links: ["OSC_HYPERLINKS", "OSC_HYPERLINKS_SEND", "OSC_HYPERLINKS_PRESETS"] });
+        links: ["OSC_HYPERLINKS", "OSC_HYPERLINKS_SEND", "OSC_HYPERLINKS_PRESETS", "OSC_HYPERLINKS_TOOLTIP"] });
     const link = "\x1b]8;;send:look\x1b\\go\x1b]8;;\x1b\\";
     it("sends INFO when links go off, and a link after it has no key", () => {
       const client = linked();
@@ -304,7 +304,12 @@ describe("TelnetClient with Markdown", () => {
         "\x1b[31mcaf\u00e9\x1b[0m\x1b]8;;\x1b\\\r\nHP> ", IAC, GA,
       );
       const whole = linked().receive(stream);
-      expect(whole.some((e) => e.kind === "prompt-end")).toBe(true);
+      const record = { action: { kind: "send", command: "look" }, config: { tooltip: "Look \u00e9" } };
+      expect(whole.filter((e) => e.kind === "link")).toMatchObject([{ key: "l1", record }]);
+      expect(whole.filter((e) => e.kind === "line")).toMatchObject([
+        { links: { l1: record }, runs: [{ text: "caf\u00e9", style: { link: "l1", fg: { kind: "palette", index: 1 } } }] },
+      ]);
+      expect(whole.at(-1)).toEqual({ kind: "prompt-end" });
       const split = linked();
       const parts = Array.from(stream, (_, i) => split.receive(stream.subarray(i, i + 1))).flat();
       expect(parts).toEqual(whole);
