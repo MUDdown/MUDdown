@@ -18,6 +18,7 @@ function play(stub: TelnetStub, url: string = stub.url) {
     { url, cols: 80, rows: 24, quietMs: 50 },
     {
       onMessage: (message) => {
+        if (message.type !== "terminal") return;
         messages.push(message);
         text += message.meta.terminal.lines.map((line) => line.map((run) => run.text).join("")).join("\n") + "\n";
       },

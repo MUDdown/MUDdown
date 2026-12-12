@@ -34,6 +34,14 @@
         "$TURBO_ROOT$/packages/parser/tests/vectors.ts"
       ]
     },
+    "@muddown/client#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/spec/standards/**",
+        "$TURBO_ROOT$/packages/parser/tests/vectors.ts"
+      ]
+    },
     "@muddown/server#test": {
       "dependsOn": ["build"],
       "inputs": [

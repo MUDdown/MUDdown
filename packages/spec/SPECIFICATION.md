@@ -201,7 +201,7 @@ message-type: room-enter
 
 ## 6. Wire Protocol
 
-MUDdown messages are transmitted over WebSocket as JSON envelopes containing MUDdown content:
+MUDdown messages are transmitted over WebSocket as JSON envelopes containing MUDdown content. There are two exceptions: an `update` envelope (§6.2.2) has an empty `muddown` and is applied, not rendered, and a `terminal` envelope's `muddown` is a fenced fallback for its text (§6.5).
 
 ```json
 {
@@ -239,9 +239,83 @@ MUDdown messages are transmitted over WebSocket as JSON envelopes containing MUD
 | `dialogue` | S→C | NPC dialogue |
 | `system` | S→C | Server notifications. The block's `scope` attribute (see §3.6) determines the audience: `player` (default, single recipient) or `world` (broadcast-eligible). |
 | `narrative` | S→C | Freeform story text |
+| `update` | S→C | A change to the mark or task boxes of a message already shown (§6.2.2) |
+| `terminal` | S→C | Text from a game that does not send MUDdown, carried literally (§6.5) |
 | `command` | C→S | Player command |
 | `input` | C→S | Dialogue/prompt response |
 | `ping`/`pong` | Both | Keepalive |
+
+A client ignores an envelope whose `type` it does not know, as it ignores `meta` keys it does not recognise (§6.4).
+
+#### 6.2.1 Marks, Table Hints and Message Parts
+
+An envelope of type `room`, `combat`, `dialogue`, `system` or `narrative` MAY carry the `meta` keys below. They carry what the Markdown Text standard lets a game say about a message beside its text. A client that plays a telnet game turns each Markdown message the game sends into a `narrative` envelope that uses them.
+
+```json
+{
+  "v": 1,
+  "id": "msg-uuid",
+  "type": "narrative",
+  "timestamp": "2026-03-27T10:30:02Z",
+  "muddown": "| | |\n|:--|--:|\n| Strength | 18 |\n| Dexterity | 14 |",
+  "meta": {
+    "mark": "info",
+    "table": { "stripes": "rows", "rowHeaders": true },
+    "styles": [[], [], [{ "start": 2, "length": 8, "style": { "fg": { "kind": "palette", "index": 3 } } }], []]
+  }
+}
+```
+
+| `meta` key | Type | Meaning |
+|------------|------|---------|
+| `mark` | string | One of `neutral`, `ok`, `info`, `warn`, `error` and `busy`, or a colour as six hexadecimal digits such as `ff8800`. A client that draws marks shows one beside the message's first line, with a colour and a spoken name of its own for each named value. |
+| `table` | object | Hints for every table in the message. `grid`: `none`, `rows`, `cols` or `all` (lines between rows, between columns, both, or none). `stripes`: `none` or `rows` (every second row below the header is shaded). `rowHeaders`: `true` (the first cell of each row below the header names its row). |
+| `styles` | array | One array for each line of this envelope's `muddown` (the text split at each `\n`), in order, of the ranges of that line that carry colour or an OSC 8 address: `{ "start", "length", "style" }`, counted in UTF-16 code units. `style` is as in §6.5. |
+| `continues` | string | The `id` of the first envelope of the message this envelope carries on. |
+
+- A mark, table hints and updates (§6.2.2) are optional for a client. A client ignores what it does not support, including a mark value it does not know, and shows the message as it would without it.
+- A server MUST NOT rely on a mark alone to say something (§8). What a mark says is also in the message's text.
+- `styles` belongs to the envelope that carries it: each part of a message has its own array for its own lines. If the number of arrays differs from the number of lines in the envelope's `muddown`, a client ignores `styles` for that envelope.
+- Colour and style in `styles` are decoration only, as in §6.5. A client MUST NOT make a link from a style's `link`.
+- `grid` and `stripes` are hints: a client MAY follow them, ignore them, or let the player overrule them. A client SHOULD pass `rowHeaders` on to assistive technology.
+- `busy` MAY be animated, and MUST NOT be when the player's system asks for reduced motion.
+
+**Message parts.** The lines of a message that arrive together are sent as one envelope. Lines that arrive later are sent as further envelopes whose `continues` names the first.
+
+- The mark and table hints travel on the first envelope only.
+- Lists, code blocks and sections open at the end of one part stay open in the next.
+- A table does not continue across a prompt. When a prompt (§6.5) is shown between two parts, a table open at the end of the first part ends there.
+- A message that opens and closes with no lines produces no envelope.
+
+#### 6.2.2 Updates
+
+An `update` envelope changes the mark or the task boxes of a message already shown.
+
+```json
+{
+  "v": 1,
+  "id": "msg-uuid",
+  "type": "update",
+  "timestamp": "2026-03-27T10:31:15Z",
+  "muddown": "",
+  "meta": {
+    "update": { "target": "first-msg-uuid", "mark": "ok", "check": [2] }
+  }
+}
+```
+
+| `meta.update` key | Type | Meaning |
+|-------------------|------|---------|
+| `target` | string | The `id` of the first envelope of the message to change |
+| `mark` | string | A new mark, with the values of `meta.mark` (§6.2.1), or `none` to remove the mark |
+| `check` | array of integers | Tasks that become done |
+| `uncheck` | array of integers | Tasks that become not yet done |
+
+- An update never carries text. Its `muddown` is always empty, and it is applied, not rendered. Only the mark and the task boxes change; a task's text and its place in the list stay as sent.
+- `check` and `uncheck` count the message's tasks from 1, in the order they were sent, across all its parts. Every task counts, including a nested task, a numbered one, and one inside a block quote or a folded section. A line the dialect does not read as a task does not count, such as `- [ ]` with no text after it.
+- A client ignores an update whose `target` it does not know or no longer keeps. It ignores a task number the message does not have, a task named in both `check` and `uncheck`, and a mark value it does not know, and applies the rest of the update.
+- Updates are optional for a client. A client that draws marks MUST apply an update's `mark`, so that a server can rely on a `busy` mark being resolved wherever it is shown. A client that applies updates applies `check` and `uncheck` wherever it shows the task. A client that shows a task's `[ ]` as literal text need not.
+- A client MUST NOT change a task's box on its own, for example when the player clicks it. The box changes when an update says so.
 
 ### 6.3 Endpoints
 
@@ -438,6 +512,45 @@ A server SHOULD tell a client when it has finished handling a command.
 **Connection readiness.** The last envelope of the connect burst, the envelopes the server sends synchronously when a connection opens (welcome, room, inventory state), carries `meta.ready: true`. Output produced later (deferred narrative, error notices from deferred work, other players' actions) MAY arrive after it. A client MAY wait for it before sending its first command.
 
 Clients MUST ignore `meta` keys they do not recognise, and MUST NOT render an envelope whose `muddown` is empty.
+
+### 6.5 Terminal Text
+
+A `terminal` envelope carries text from a game that does not send MUDdown, such as a telnet game a client reaches through a relay. The text is carried as data, with its colours beside it, and is never written into MUDdown markup, so nothing in it can close a block or become a link.
+
+```json
+{
+  "v": 1,
+  "id": "msg-uuid",
+  "type": "terminal",
+  "timestamp": "2026-03-27T10:30:03Z",
+  "muddown": "```\nThe Iron Gate\nObvious exits: north, south\n```",
+  "meta": {
+    "terminal": {
+      "lines": [
+        [{ "text": "The Iron Gate", "style": { "fg": { "kind": "palette", "index": 3 }, "bold": true } }],
+        [{ "text": "Obvious exits: north, south" }]
+      ]
+    }
+  }
+}
+```
+
+| `meta.terminal` key | Type | Meaning |
+|---------------------|------|---------|
+| `lines` | array | The lines, in order. Each line is an array of runs `{ "text", "style" }`, where `style` is optional. |
+| `prompt` | `true` | The envelope is a prompt: a single line that has no line end yet. |
+| `replaces` | string | The `id` of an earlier prompt envelope this one takes the place of. |
+
+A `style` MAY hold `fg` and `bg`, each a colour (`{ "kind": "palette", "index": 0–255 }` or `{ "kind": "rgb", "r", "g", "b" }`); `true` for any of `bold`, `faint`, `italic`, `underline`, `strike`, `overline` and `inverse`; and `link`, the address of an OSC 8 hyperlink that covers the text.
+
+- `muddown` holds the same text as a fenced code block, so that it is always valid, literal Markdown. The fence is a run of backticks, at least three long and longer than any run of backticks in the text. `muddown` is the opening fence, a newline, the text of the lines (each line's runs joined, the lines joined with `\n`), a newline, and the closing fence, with no newline after it. An envelope whose `lines` is empty has one empty line between the fences. A client that reads `meta.terminal` renders from it; `muddown` is a fallback for one that does not.
+- The text is literal. A client MUST NOT read markup, container blocks or links from it.
+- A client renders the text fixed-width, keeping its spacing. It MAY wrap long lines.
+- Colour and style are decoration only (§8). A client MAY drop them, and MUST NOT make a link from `link`.
+- Terminal text goes in the client's output log region (`role="log"` with `aria-live="polite"`). A client shows its own notices, such as the state of the connection, so that game text cannot imitate them.
+- A prompt always travels as an envelope of its own, holding exactly one line. When a prompt turns out to be the start of a longer line, or its line is later completed, the line arrives in an envelope whose `replaces` names the prompt, and the client shows it in the prompt's place. If the client no longer keeps the prompt, it shows the envelope as new.
+- `replaces` is not an update (§6.2.2): it puts a new line in place of a prompt, and is used for prompts only.
+- Terminal envelopes and the parts of a Markdown message are shown in the order they arrive. A prompt between two parts of a message is a terminal envelope of its own.
 
 ## 7. AI Integration Hooks
 

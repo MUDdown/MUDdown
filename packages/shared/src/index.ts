@@ -113,7 +113,14 @@ export interface ServerMessage {
   type: "room" | "combat" | "dialogue" | "system" | "narrative";
   timestamp: string;
   muddown: string;
-  meta?: { inventoryState?: WireInventoryState; commandId?: string; commandDone?: true; ready?: true; [key: string]: unknown };
+  meta?: {
+    inventoryState?: WireInventoryState; commandId?: string; commandDone?: true; ready?: true;
+    styles?: StyleRange[][];   // for each line of muddown, ranges that carry colour or an OSC 8 address
+    mark?: MessageMark;
+    table?: TableHints;
+    continues?: string;        // id of the first envelope of the message this one carries on
+    [key: string]: unknown;
+  };
 }
 
 type CommandMessage = { v: 1; id: string; type: "command"; timestamp: string; command: string; args?: string[] };
@@ -407,7 +414,24 @@ export interface TerminalMessage {
   };
 }
 
-export type SessionMessage = ServerMessage | TerminalMessage;
+/** Changes a message already shown. It never carries text. */
+export interface UpdateMessage {
+  v: 1;
+  id: string;
+  type: "update";
+  timestamp: string;
+  muddown: "";
+  meta: {
+    update: {
+      target: string;           // id of the first envelope of the message
+      mark?: MessageMark | "none";
+      check?: number[];         // tasks of the message, counted from 1 across all its parts
+      uncheck?: number[];
+    };
+  };
+}
+
+export type SessionMessage = ServerMessage | TerminalMessage | UpdateMessage;
 
 export const MARK_NAMES = ["neutral", "ok", "info", "warn", "error", "busy"] as const;
 
