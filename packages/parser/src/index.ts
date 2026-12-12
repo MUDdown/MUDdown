@@ -196,3 +196,7 @@ function parseYamlSimple(yaml: string): Record<string, string> {
   }
   return result;
 }
+
+export { parseInline } from "./inline.js";
+export { LineReader, MAX_QUOTE_DEPTH, MAX_LIST_DEPTH, MAX_SECTION_DEPTH, MAX_TABLE_COLUMNS, MAX_LINE_LENGTH } from "./line-reader.js";
+export type { ReadResult } from "./line-reader.js";

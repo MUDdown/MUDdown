@@ -22,6 +22,10 @@
     "@muddown/desktop#test": {
       "dependsOn": ["^build"]
     },
+    "@muddown/parser#test": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/spec/standards/**"]
+    },
     "@muddown/server#test": {
       "dependsOn": ["build"],
       "inputs": [
