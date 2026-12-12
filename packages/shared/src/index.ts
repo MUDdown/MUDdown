@@ -471,5 +471,5 @@ export interface LinkConfig {
 }
 export interface LinkRecord { action: LinkAction; config?: LinkConfig }
 export type LinkTable = { [key: string]: LinkRecord };
-/** Presets by name, each a configuration as parsed JSON with short names expanded. Not yet checked. */
+/** Presets by name, each a configuration as parsed JSON, with short names expanded only when the client reports COMPACT. Not yet checked. */
 export type LinkPresets = { readonly [name: string]: unknown };

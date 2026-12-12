@@ -4,7 +4,7 @@ import { decodePercent } from "./percent.js";
 
 export interface LinkContext { features: ReadonlySet<LinkFeature>; presets?: LinkPresets }
 
-const SCHEME = /^([a-z][a-z0-9+.-]*):/;
+const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 export const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const MAIL_FIELDS = ["to", "cc", "bcc", "subject", "body"] as const;
 const MAIL_FIELD_NAMES = new Set<string>(MAIL_FIELDS);
@@ -17,9 +17,9 @@ const CONFIG_FEATURES: readonly LinkFeature[] = LINK_FEATURES.slice(
   LINK_FEATURES.indexOf("OSC_HYPERLINKS_COMPACT") + 1,
 );
 
-/** The scheme of a URI, or null when it has none. */
+/** The scheme of a URI in lower case, or null when it has none. Scheme names are read in any letter case (RFC 3986 §3.1). */
 export function schemeOf(uri: string): string | null {
-  return SCHEME.exec(uri)?.[1] ?? null;
+  return SCHEME.exec(uri)?.[1]?.toLowerCase() ?? null;
 }
 
 /** Whether `config` is a reserved parameter: any variable from STYLE_BASIC to COMPACT is reported. */
@@ -37,6 +37,7 @@ function reservedNames(features: ReadonlySet<LinkFeature>): ReadonlySet<string> 
 /**
  * The query of a URI, as start and end offsets: after its first `?`. Web and mail addresses end it at
  * the first `#` after it, and have none when a `#` comes first; on other schemes `#` is part of the query.
+ * `config` and `preset` are read from here; the mail action reads its own fields from the first `?` to the end of the URI, `#` included.
  */
 function queryBounds(uri: string, fragments: boolean): { start: number; end: number } | null {
   const q = uri.indexOf("?");
@@ -74,19 +75,21 @@ function commandOf(rest: string): string | null {
   return CONTROL.test(text) ? null : text;
 }
 
+/** A web action whose address is the parsed `URL.href`, so what is shown is what the browser opens. */
 function webAction(uri: string): LinkAction | null {
   if (/[\u0000- \u007f]/.test(uri) || !/^https?:\/\//i.test(uri)) return null;
-  let host: string;
+  let url: URL;
   try {
-    host = new URL(uri).host;
+    url = new URL(uri);
   } catch {
     return null;
   }
-  return host === "" ? null : { kind: "web", url: uri };
+  return url.host === "" ? null : { kind: "web", url: url.href };
 }
 
+/** A list of addresses, encoded with `,` and `@` left as written (RFC 6068 allows both). */
 function encodeAddresses(list: string): string {
-  return encodeURIComponent(list).replace(/%2C/gi, ",");
+  return encodeURIComponent(list).replace(/%2C/gi, ",").replace(/%40/gi, "@");
 }
 
 function mailAction(rest: string): LinkAction | null {

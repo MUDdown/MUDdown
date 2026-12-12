@@ -4,7 +4,7 @@ import { decodePercent } from "./percent.js";
 const ESCAPE_TARGET = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/gu;
 const ESCAPE_WRITTEN = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E001F}]/gu;
 
-/** Text with invisible and direction-reordering characters shown as \u{…}. "written" keeps U+200C, U+200D and the tag characters. */
+/** Text with the listed invisible and direction characters shown as \u{…}. "written" keeps U+200C, U+200D and the tag characters. */
 export function honestText(text: string, kind: "target" | "written"): string {
   return text.replace(kind === "target" ? ESCAPE_TARGET : ESCAPE_WRITTEN, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`);
 }
@@ -65,7 +65,10 @@ function withSelected(text: string, selected: boolean): string {
   return `${base}?${params.join("&")}`;
 }
 
-/** The action a selection link runs: the command with `selected` added to its query. Other kinds are returned unchanged. */
+/**
+ * The action a selection link runs: the command with `selected=true|false` added to its query, which is percent-encoded
+ * again, and any earlier `selected` parameter replaced. Other kinds are returned unchanged.
+ */
 export function selectionCallback(action: LinkAction, selected: boolean): LinkAction {
   if (action.kind === "send") return { kind: "send", command: withSelected(action.command, selected) };
   if (action.kind === "prompt") return { kind: "prompt", text: withSelected(action.text, selected) };

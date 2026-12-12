@@ -60,7 +60,7 @@ function expandConfig(config: Json): Json {
   return top;
 }
 
-/** The standard's reading 2 applies: `json` is decoded here, once. */
+/** Parses a `config` value. Values are percent-decoded once, after the query is split into parameters, so `json` is decoded here. */
 export function parseConfig(json: string, compact: boolean): { [name: string]: unknown } | null {
   let value: unknown;
   try {

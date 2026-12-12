@@ -13,6 +13,12 @@ describe("readPreset", () => {
       config: { style: { color: "red", bold: true }, tooltip: "Danger" },
     });
   });
+  it("reads a configuration sent as raw JSON, as in the standard's example", () => {
+    expect(readPreset('preset:danger?config={"s":{"c":"red","b":true}}', true)).toEqual({
+      name: "danger",
+      config: { style: { color: "red", bold: true } },
+    });
+  });
   it("keeps short names when not compact", () => {
     expect(readPreset(`preset:danger?config=${C({ t: "x" })}`, false)).toEqual({ name: "danger", config: { t: "x" } });
   });

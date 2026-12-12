@@ -48,4 +48,10 @@ describe("decodePercent", () => {
     expect(decodePercent("%E2%82")).toBe("%E2%82");
     expect(decodePercent("100%")).toBe("100%");
   });
+  it("keeps only the triplets that are not valid UTF-8", () => {
+    expect(decodePercent("caf%E9%20noir")).toBe("caf%E9 noir");
+    expect(decodePercent("%E2%82%C3%A9")).toBe("%E2%82é");
+    expect(decodePercent("%C3%A9%FF%E2%82%AC")).toBe("é%FF€");
+    expect(decodePercent("%ED%A0%80%41")).toBe("%ED%A0%80A");
+  });
 });
