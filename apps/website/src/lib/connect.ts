@@ -1,8 +1,12 @@
-import type { GameAddressProblem } from "@muddown/client";
+import { LINK_FEATURES } from "@muddown/client";
+import type { GameAddressProblem, LinkFeature } from "@muddown/client";
 
 export const MAX_SCROLLBACK_LINES = 5000;
 /** The elements that count as lines of scrollback: terminal lines and Markdown lines. */
 export const SCROLLBACK_LINE = ".term-line, .md-line";
+
+/** The link features the page reports: every one but `gmcp:` links, which wait for GMCP. */
+export const CONNECT_LINK_FEATURES: readonly LinkFeature[] = LINK_FEATURES.filter((name) => name !== "OSC_HYPERLINKS_GMCP");
 
 const GAME_HASH = /^#game=([a-z0-9-]{1,40})$/;
 

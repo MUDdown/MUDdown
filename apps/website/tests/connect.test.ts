@@ -1,13 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../src/lib/connect.js";
+import { CONNECT_LINK_FEATURES, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../src/lib/connect.js";
 import { TELNET_GAMES } from "../src/data/telnet-games.js";
-import { parseGameAddress } from "@muddown/client";
+import { LINK_FEATURES, parseGameAddress } from "@muddown/client";
 
 describe("gameIdFromHash", () => {
   it.each([["#game=stickmud", "stickmud"], ["#game=a-1", "a-1"], ["", undefined], ["#other=x", undefined],
     ["#game=", undefined], ["#game=Bad_Id", undefined], ["#game=wss://evil.example", undefined], [`#game=${"a".repeat(41)}`, undefined],
     ["#game=a&x=1", undefined],
   ])("%s", (hash, id) => expect(gameIdFromHash(hash)).toBe(id));
+});
+describe("CONNECT_LINK_FEATURES", () => {
+  it("is every link feature but gmcp: links", () => {
+    expect(CONNECT_LINK_FEATURES).toEqual(LINK_FEATURES.filter((name) => name !== "OSC_HYPERLINKS_GMCP"));
+    expect(CONNECT_LINK_FEATURES).toHaveLength(14);
+  });
 });
 describe("terminalSize", () => {
   it("divides and floors", () => expect(terminalSize(805, 410, 8, 20)).toEqual({ cols: 100, rows: 20 }));

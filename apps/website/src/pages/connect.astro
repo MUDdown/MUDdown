@@ -48,7 +48,8 @@ import Base from "../layouts/Base.astro";
 
   <script>
     import { CommandHistory, MarkdownTranscript, TelnetSession, parseGameAddress, renderTextRuns } from "@muddown/client";
-    import { MAX_SCROLLBACK_LINES, SCROLLBACK_LINE, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
+    import { CONNECT_LINK_FEATURES, MAX_SCROLLBACK_LINES, SCROLLBACK_LINE, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
+    import { ConnectLinks } from "../lib/connect-links.ts";
     import { applySteps, setMark } from "../lib/markdown-dom.ts";
     import type { BlockCursor } from "../lib/markdown-dom.ts";
     import { TELNET_GAMES } from "../data/telnet-games.ts";
@@ -79,8 +80,9 @@ import Base from "../layouts/Base.astro";
     let history = new CommandHistory();
     let size = { cols: 0, rows: 0 };
     const blocks = new Map<string, HTMLElement>();
-    // A telnet game's links are never made live.
-    let transcript = new MarkdownTranscript({ links: "none" });
+    // A telnet game's Markdown links work only as OSC 8 links do: never as the page's own links.
+    const linkFeatures = new Set(CONNECT_LINK_FEATURES);
+    let transcript = new MarkdownTranscript({ links: "osc8", features: linkFeatures });
     /** The cursor of the block each Markdown message's latest part went to, by the message's id. */
     const cursors = new Map<string, BlockCursor>();
     /** The first block of each Markdown message still on screen, which holds its mark, by the message's id. */
@@ -159,6 +161,7 @@ import Base from "../layouts/Base.astro";
           cursors.delete(id);
           transcript.forget(id);
         }
+        links.trimming(oldest);
         oldest.remove();
       }
       if (following) output.scrollTop = output.scrollHeight;
@@ -196,6 +199,23 @@ import Base from "../layouts/Base.astro";
       });
       transcript.shown("other");
     }
+
+    /** Sends a line the way a typed one is sent, echoing it unless input is hidden. False when not connected. */
+    function sendLine(line: string): boolean {
+      const hidden = inputHidden;
+      if (!session?.send(line)) return false;
+      if (!hidden) echo(line);
+      return true;
+    }
+
+    // A link's command is sent and echoed like a typed line, and is not added to the input history.
+    const links = new ConnectLinks(output, {
+      send: sendLine,
+      fill: (text) => {
+        input.value = text;
+        input.focus();
+      },
+    });
 
     function setStatus(state: string): void {
       if (target) status.textContent = `${target.label} · ${state}`;
@@ -249,7 +269,7 @@ import Base from "../layouts/Base.astro";
       size = measure();
 
       const current: TelnetSession = new TelnetSession(
-        { url: next.url, cols: size.cols, rows: size.rows, encoding: next.encoding, markdown: true },
+        { url: next.url, cols: size.cols, rows: size.rows, encoding: next.encoding, markdown: true, links: CONNECT_LINK_FEATURES },
         {
           onOpen: () => {
             notice(`Connected to ${next.host}.`);
@@ -289,6 +309,7 @@ import Base from "../layouts/Base.astro";
                   cursors.set(part.message, cursor);
                 }
                 applySteps(cursor, part.steps, previous);
+                links.drawn(cursor.root, part.links, part.message);
               });
               return;
             }
@@ -321,12 +342,15 @@ import Base from "../layouts/Base.astro";
               return;
             }
             if (message.type !== "terminal") return;
-            const { lines, prompt, replaces } = message.meta.terminal;
+            const { lines, prompt, replaces, links: table = {} } = message.meta.terminal;
             const block = document.createElement("div");
             block.className = prompt ? "term-block term-prompt" : "term-block";
             block.dataset.id = message.id;
-            block.innerHTML = renderTextRuns(lines);
+            block.innerHTML = renderTextRuns(lines, table);
             const old = replaces === undefined ? undefined : blocks.get(replaces);
+            // A replacing prompt redraws the line of the message it replaces, so its links stay that message's.
+            const owner = old?.dataset.message ?? message.id;
+            block.dataset.message = owner;
             blocks.set(message.id, block);
             update(() => {
               if (old && replaces !== undefined) {
@@ -335,9 +359,11 @@ import Base from "../layouts/Base.astro";
               } else {
                 output.append(block);
               }
+              links.drawn(block, table, owner);
             });
             transcript.shown(prompt ? "prompt" : "other");
           },
+          onPromptEnd: () => links.promptEnd(),
           onInputHidden: (hidden) => {
             const wasHidden = inputHidden;
             setInputHidden(hidden);
@@ -355,6 +381,7 @@ import Base from "../layouts/Base.astro";
     function end(info: { code: number; reason: string; opened: boolean }): void {
       session?.dispose();
       session = null;
+      links.close();
       if (inputHidden) {
         setInputHidden(false);
         input.value = "";
@@ -380,7 +407,7 @@ import Base from "../layouts/Base.astro";
       firsts.clear();
       due = null;
       announcer.textContent = "";
-      transcript = new MarkdownTranscript({ links: "none" });
+      transcript = new MarkdownTranscript({ links: "osc8", features: linkFeatures });
       input.value = "";
       setInputHidden(false);
       status.textContent = "";
@@ -397,11 +424,10 @@ import Base from "../layouts/Base.astro";
         e.preventDefault();
         const value = input.value;
         const hidden = inputHidden;
-        if (!session?.send(value)) return;
+        if (!sendLine(value)) return;
         input.value = "";
-        if (hidden) return;
-        history.push(value);
-        echo(value);
+        links.input();
+        if (!hidden) history.push(value);
       } else if (e.key === "ArrowUp" && !inputHidden) {
         e.preventDefault();
         const previous = history.up();
