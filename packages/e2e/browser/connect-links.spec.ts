@@ -718,6 +718,8 @@ test("moves Tab and Shift+Tab between the output's links and summaries, wrapping
     await expect(summary).toHaveText("Old news");
     await expect(log.getByRole("link", { name: "east" })).toBeVisible();
     await expect(page.locator("#connect-help")).toContainText("Escape returns to the input line");
+    // The pointer, left on the output by the Connect click, would bring up another link's tooltip.
+    await page.mouse.move(0, 0);
     await recordAnnouncements(page);
 
     await input.focus();
@@ -740,6 +742,13 @@ test("moves Tab and Shift+Tab between the output's links and summaries, wrapping
     await expect(mill).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(mill).toBeFocused();
+    // The first Escape hides the link's tooltip and keeps focus; the next returns to the input line.
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveText("Send: ask mill");
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toBeHidden();
+    await expect(mill).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(input).toBeFocused();
 
@@ -755,6 +764,14 @@ test("moves Tab and Shift+Tab between the output's links and summaries, wrapping
     await expect(mill).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(north).toBeFocused();
+    // With no tooltip showing, one Escape returns to the input line.
+    await page.keyboard.press("Shift+Tab");
+    await expect(mill).toBeFocused();
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveText("Send: ask mill");
+    await page.keyboard.press("Shift+Tab");
+    await expect(summary).toBeFocused();
+    await expect(tooltip).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(input).toBeFocused();
   });
@@ -788,22 +805,30 @@ test("turns links off and on with the Links switch, telling the game each time",
     await expect(output).toContainText("The north road opens.");
     await expect(output.locator(".osc-link").filter({ hasText: "north road" })).toHaveCount(0);
     await expect(door).not.toHaveAttribute("tabindex");
+    await expect(door).toHaveAttribute("aria-disabled", "true");
     expect((await lookOf(door)).color).toBe(colour);
     const before = received(stub).length;
-    await door.click();
+    // A stopped link is marked disabled, so Playwright clicks it only when forced.
+    await door.click({ force: true });
     await sendsNothingElse(page, stub, before);
     await expect(log.locator(".term-echo")).toHaveText(["marker"]);
 
     const cover = log.getByRole("button", { name: "Hidden text" });
     await expect(cover).toHaveAttribute("tabindex", "-1");
+    // A covered spoiler can still be revealed, so it is not disabled; once revealed it is a stopped link.
+    await expect(cover).not.toHaveAttribute("aria-disabled");
     await cover.click();
     await expect(output.locator(".osc-cover")).toHaveCount(0);
-    await expect(log.getByRole("link", { name: "the lever" })).toHaveCount(1);
+    const lever = log.getByRole("link", { name: "the lever" });
+    await expect(lever).toHaveCount(1);
+    await expect(lever).toHaveAttribute("aria-disabled", "true");
 
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => received(stub).includes(info(EXPECTED))).toBe(true);
     await expect(door).toHaveAttribute("tabindex", "-1");
+    await expect(door).not.toHaveAttribute("aria-disabled");
+    await expect(lever).not.toHaveAttribute("aria-disabled");
     await door.click();
     await expect.poll(() => times(stub, "look")).toBe(1);
   });
@@ -868,10 +893,13 @@ test("stops every link when the game disconnects, and shows a link still waiting
     await expect(log.getByRole("link", { name: "a ladder" })).toHaveCount(1);
     await expect.poll(() => announced(page)).toEqual(["a ladder"]);
     await expect(output.locator(".osc-link[tabindex]")).toHaveCount(0);
+    await expect(output.locator(".osc-link")).toHaveCount(5);
+    await expect(output.locator('.osc-link:not([aria-disabled="true"])')).toHaveCount(0);
 
-    await log.getByRole("link", { name: "a door" }).click();
-    await log.getByRole("link", { name: "the website" }).click();
-    await log.getByRole("link", { name: "a spell" }).click();
+    // Stopped links are marked disabled, so Playwright clicks them only when forced.
+    await log.getByRole("link", { name: "a door" }).click({ force: true });
+    await log.getByRole("link", { name: "the website" }).click({ force: true });
+    await log.getByRole("link", { name: "a spell" }).click({ force: true });
     expect(await page.evaluate(() => Reflect.get(window, "opened"))).toEqual([]);
     await expect(input).toHaveValue("");
     await expect(log.locator(".term-echo")).toHaveText(["bye"]);
@@ -897,11 +925,13 @@ test("gives a reconnected game working links, and leaves the old session's links
     await expect(links).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Links", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(links.first()).not.toHaveAttribute("tabindex");
+    await expect(links.first()).toHaveAttribute("aria-disabled", "true");
     await expect(links.last()).toHaveAttribute("tabindex", "-1");
+    await expect(links.last()).not.toHaveAttribute("aria-disabled");
     await links.last().click();
     await expect.poll(() => times(stub, "north")).toBe(1);
     const before = received(stub).length;
-    await links.first().click();
+    await links.first().click({ force: true });
     await sendsNothingElse(page, stub, before);
   });
 });

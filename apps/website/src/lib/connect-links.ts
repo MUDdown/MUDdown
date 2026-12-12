@@ -101,13 +101,15 @@ function folded(element: Element): boolean {
 /**
  * Sets a link element's role, Tab stop, ARIA state and look from the engine's view of it. A Tab stop takes
  * `tabindex="-1"`: the output is the page's one Tab stop, and the page moves focus between the stops inside it.
+ * A `stopped` link (links off, or its connection closed) is disabled, unless it is a spoiler that can still be revealed.
  */
-function dress(element: HTMLElement, view: LinkView): void {
+function dress(element: HTMLElement, view: LinkView, stopped: boolean): void {
+  const disabled = view.disabled || (stopped && !view.covered && view.role !== "note");
   element.setAttribute("role", view.role);
   setOrRemove(element, "tabindex", view.tabStop ? "-1" : undefined);
   setOrRemove(element, "aria-label", view.covered ? "Hidden text" : undefined);
   setOrRemove(element, "aria-description", view.tooltip === "" ? undefined : view.tooltip);
-  setOrRemove(element, "aria-disabled", view.disabled ? "true" : undefined);
+  setOrRemove(element, "aria-disabled", disabled ? "true" : undefined);
   setOrRemove(element, "aria-checked", view.checked === undefined ? undefined : String(view.checked));
   setOrRemove(element, "aria-haspopup", view.hasMenu ? "menu" : undefined);
   setOrRemove(element, "aria-hidden", view.hidden ? "true" : undefined);
@@ -140,8 +142,9 @@ export class ConnectLinks {
   private readonly engines = new Map<string, LinkEngine>();
   private connections = 0;
   private prefix = "";
-  /** The engine of the latest connection. */
+  /** The engine of the latest connection, and whether its links work: on, and the connection open. */
   private engine: LinkEngine;
+  private linksOn = true;
   private readonly tooltip: HTMLElement;
   private readonly menu: HTMLElement;
   /** The message each link was last seen in, so a redraw of its line is not seen again. */
@@ -195,6 +198,9 @@ export class ConnectLinks {
       if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "Tab") {
         if (this.tab(e.shiftKey)) e.preventDefault();
+      } else if (e.key === "Escape" && !this.tooltip.hidden && this.tipFor === document.activeElement) {
+        // Escape first hides the focused link's tooltip, keeping focus; the document's listener hides it.
+        return;
       } else if (e.key === "Escape" || (e.key !== " " && [...e.key].length === 1)) {
         // Escape, or typing a character, goes to the input line; the character goes with it.
         this.page.leave();
@@ -391,6 +397,7 @@ export class ConnectLinks {
   /** A new connection starts, with links on. The links of earlier connections stay as they are. */
   start(): void {
     this.engine = this.newEngine();
+    this.linksOn = true;
   }
 
   /** Turns links off or on. Links on screen keep their look but do nothing, and show no tooltip, while off. */
@@ -399,6 +406,7 @@ export class ConnectLinks {
       this.hideTip(0);
       this.closeMenu(false);
     }
+    this.linksOn = on;
     this.apply(this.engine.setEnabled(on));
   }
 
@@ -407,6 +415,7 @@ export class ConnectLinks {
     this.hideTip(0);
     this.closeMenu(false);
     this.endLongPress();
+    this.linksOn = false;
     this.apply(this.engine.close());
     this.announceNews();
   }
@@ -584,9 +593,12 @@ export class ConnectLinks {
 
   /** Dresses `elements`, each drawing link `key`, from the engine's view of it under the pointer and focus. */
   private dress(key: string, elements: Iterable<HTMLElement>): void {
-    const view = this.engineOf(key)?.view(key, this.pointer(key));
+    const engine = this.engineOf(key);
+    const view = engine?.view(key, this.pointer(key));
     if (!view) return;
-    for (const element of elements) dress(element, view);
+    // An older connection's links are stopped for good.
+    const stopped = engine !== this.engine || !this.linksOn;
+    for (const element of elements) dress(element, view, stopped);
   }
 
   /** Fills the menu with link `key`'s title and items, as text, and opens it at `place` or below `link`. */
