@@ -1,5 +1,5 @@
 import { LinkEngine } from "@muddown/client";
-import type { LinkEffect, LinkView, MarkdownPart } from "@muddown/client";
+import type { LinkEffect, LinkPointer, LinkView, MarkdownPart } from "@muddown/client";
 import { SCROLLBACK_LINE } from "./connect.js";
 
 type LinkTable = MarkdownPart["links"];
@@ -12,12 +12,19 @@ export interface LinkPage {
   fill(text: string): void;
 }
 
+/** Where a menu opens: at a point in the window, or below its link when null. */
+type MenuPlace = { x: number; y: number } | null;
+
 /** The elements a click or a key activates: a link, and a task's box, which carries its text's first link. */
 const ACTIVATES = ".osc-link[data-link], .md-box[data-link]";
 /** How long the pointer rests on a link before its tooltip shows. */
 const REST_MS = 400;
 /** How long the tooltip waits before hiding, so the pointer can move onto it. */
 const LEAVE_MS = 150;
+/** How long a touch rests on a link before its menu opens. */
+const LONG_PRESS_MS = 500;
+/** How far, in pixels, a touch may move and still open the menu. */
+const LONG_PRESS_SLOP = 10;
 const LINE_STYLES = new Set(["solid", "wavy", "dotted", "dashed"]);
 /** The inline properties a link's look sets; each redraw clears them first. */
 const LOOK_PROPERTIES = [
@@ -29,18 +36,22 @@ const isByte = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= 255
 const rgb = (c: LinkColor | undefined): string | undefined =>
   c !== undefined && isByte(c.r) && isByte(c.g) && isByte(c.b) ? `rgb(${c.r}, ${c.g}, ${c.b})` : undefined;
 
-/** Sets a link's look as checked inline styles. A property the look leaves out keeps the text's own formatting. */
-function paint(element: HTMLElement, look: LinkLook): void {
+/**
+ * Sets a link's look as checked inline styles. A property the look sets wins over the text's own formatting inside
+ * the link; one it leaves out keeps that formatting. A spoiler not yet revealed is one colour on its background.
+ */
+function paint(element: HTMLElement, look: LinkLook, covered: boolean): void {
   const style = element.style;
   for (const name of LOOK_PROPERTIES) style.removeProperty(name);
-  const color = rgb(look.color);
+  const bg = rgb(look.bg) ?? (covered ? "var(--link-cover)" : undefined);
+  const color = covered ? bg : rgb(look.color);
   if (color !== undefined) style.setProperty("color", color);
-  const bg = rgb(look.bg);
   if (bg !== undefined) style.setProperty("background-color", bg);
   if (look.bold !== undefined) style.setProperty("font-weight", look.bold ? "700" : "400");
   if (look.italic !== undefined) style.setProperty("font-style", look.italic ? "italic" : "normal");
   const lines: Array<[string, LinkLook["underline"]]> = [["underline", look.underline], ["overline", look.overline], ["line-through", look.strikethrough]];
-  if (lines.some(([, value]) => value !== undefined)) {
+  const anyLine = lines.some(([, value]) => value !== undefined);
+  if (anyLine) {
     const on = lines.filter(([, value]) => value !== undefined && value !== false);
     style.setProperty("text-decoration-line", on.length === 0 ? "none" : on.map(([name]) => name).join(" "));
     // CSS draws every line of an element in one style: the first line's.
@@ -49,6 +60,23 @@ function paint(element: HTMLElement, look: LinkLook): void {
   }
   const decoration = rgb(look.decorationColor);
   if (decoration !== undefined) style.setProperty("text-decoration-color", decoration);
+  element.classList.toggle("look-color", color !== undefined);
+  element.classList.toggle("look-bg", bg !== undefined);
+  element.classList.toggle("look-bold", look.bold !== undefined);
+  element.classList.toggle("look-italic", look.italic !== undefined);
+  element.classList.toggle("look-lines", anyLine);
+}
+
+/** Hides a spoiler's text from assistive technology until it is revealed, by wrapping it. */
+function cover(element: HTMLElement, covered: boolean): void {
+  const wrap = element.querySelector(":scope > .osc-cover");
+  if (covered && wrap === null) {
+    const span = document.createElement("span");
+    span.className = "osc-cover";
+    span.setAttribute("aria-hidden", "true");
+    span.append(...element.childNodes);
+    element.append(span);
+  } else if (!covered && wrap !== null) wrap.replaceWith(...wrap.childNodes);
 }
 
 function setOrRemove(element: Element, name: string, value: string | undefined): void {
@@ -56,26 +84,33 @@ function setOrRemove(element: Element, name: string, value: string | undefined):
   else element.setAttribute(name, value);
 }
 
-/** Sets a link element's role, Tab stop, ARIA state and look from the engine's view of it. */
-function dress(element: HTMLElement, view: LinkView): void {
+/**
+ * Sets a link element's role, Tab stop, ARIA state and look from the engine's view of it. `ownFocus` says the game
+ * gave the link a focus look, which then takes the place of the page's focus ring.
+ */
+function dress(element: HTMLElement, view: LinkView, ownFocus: boolean): void {
   element.setAttribute("role", view.role);
   setOrRemove(element, "tabindex", view.tabStop ? "0" : undefined);
+  setOrRemove(element, "aria-label", view.covered ? "Hidden text" : undefined);
   setOrRemove(element, "aria-description", view.tooltip === "" ? undefined : view.tooltip);
   setOrRemove(element, "aria-disabled", view.disabled ? "true" : undefined);
   setOrRemove(element, "aria-checked", view.checked === undefined ? undefined : String(view.checked));
   setOrRemove(element, "aria-haspopup", view.hasMenu ? "menu" : undefined);
-  paint(element, view.look);
+  element.classList.toggle("own-focus", ownFocus);
+  cover(element, view.covered);
+  paint(element, view.look, view.covered);
 }
 
 /**
- * Makes the links a telnet game sends work on /connect. Owns the page's one link engine and its one tooltip,
- * and listens on the output for every link. Game text reaches the page only as text and checked attribute values.
+ * Makes the links a telnet game sends work on /connect. Owns the page's one link engine, its one tooltip and its one
+ * menu, and listens on the output for every link. Game text reaches the page only as text and checked attribute values.
  */
 export class ConnectLinks {
   private readonly output: HTMLElement;
   private readonly page: LinkPage;
   private readonly engine: LinkEngine;
   private readonly tooltip: HTMLElement;
+  private readonly menu: HTMLElement;
   /** The message each link was last seen in, so a redraw of its line is not seen again. */
   private readonly owners = new Map<string, string>();
   /** The link the tooltip is for. */
@@ -83,6 +118,17 @@ export class ConnectLinks {
   /** The link whose tooltip Escape dismissed; it stays hidden until the pointer leaves that link. */
   private dismissed: HTMLElement | null = null;
   private tipTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The link the open menu is for, and each of the menu's items with its place in the link's menu. */
+  private menuFor: HTMLElement | null = null;
+  private readonly rows = new Map<HTMLElement, number>();
+  /** The keys of the link under the pointer and the link pressed, and the link element with focus. */
+  private hovered: string | null = null;
+  private pressed: string | null = null;
+  private focused: HTMLElement | null = null;
+  /** A touch resting on a link, which opens its menu when it rests long enough. */
+  private longPress: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** A long press opened a menu; the click its release makes does nothing. */
+  private swallowClick = false;
 
   constructor(output: HTMLElement, page: LinkPage) {
     this.output = output;
@@ -92,39 +138,82 @@ export class ConnectLinks {
     this.tooltip.id = "connect-link-tooltip";
     this.tooltip.setAttribute("role", "tooltip");
     this.tooltip.hidden = true;
-    output.after(this.tooltip);
+    this.menu = document.createElement("div");
+    this.menu.id = "connect-link-menu";
+    this.menu.setAttribute("role", "menu");
+    this.menu.hidden = true;
+    output.after(this.tooltip, this.menu);
 
     output.addEventListener("click", (e) => {
+      if (this.swallowClick) {
+        this.swallowClick = false;
+        e.preventDefault();
+        return;
+      }
       const target = this.target(e.target, ACTIVATES);
       if (!target) return;
       e.preventDefault();
-      this.activate(target);
+      this.activate(target, e.detail === 0 ? null : { x: e.clientX, y: e.clientY });
     });
     output.addEventListener("keydown", (e) => {
-      if (e.isComposing || (e.key !== "Enter" && e.key !== " ")) return;
+      const menuKey = e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
+      if (e.isComposing || (e.key !== "Enter" && e.key !== " " && !menuKey)) return;
       const link = this.target(e.target, ".osc-link[data-link]");
       if (!link) return;
+      if (menuKey) {
+        if (this.openMenu(link, null)) e.preventDefault();
+        return;
+      }
       e.preventDefault();
-      this.activate(link);
+      this.activate(link, null);
+    });
+    output.addEventListener("contextmenu", (e) => {
+      // Outside a link, or on a link with no menu, the browser's own menu shows.
+      const link = this.target(e.target, ".osc-link[data-link]");
+      if (link && this.openMenu(link, { x: e.clientX, y: e.clientY })) e.preventDefault();
+    });
+    output.addEventListener("pointerdown", (e) => {
+      this.swallowClick = false;
+      const link = this.target(e.target, ".osc-link[data-link]");
+      if (!link) return;
+      if (e.button === 0) this.set("pressed", link.dataset.link ?? null);
+      if (e.pointerType !== "touch") return;
+      this.endLongPress();
+      const place = { x: e.clientX, y: e.clientY };
+      const timer = setTimeout(() => {
+        this.longPress = null;
+        if (this.openMenu(link, place)) this.swallowClick = true;
+      }, LONG_PRESS_MS);
+      this.longPress = { ...place, timer };
     });
     output.addEventListener("pointerover", (e) => {
       const link = this.target(e.target, ".osc-link[data-link]");
-      if (!link || link === this.dismissed) return;
+      if (!link) return;
+      this.set("hovered", link.dataset.link ?? null);
+      if (link === this.dismissed) return;
       if (link === this.tipFor && !this.tooltip.hidden) clearTimeout(this.tipTimer);
       else this.showTip(link, REST_MS);
     });
     output.addEventListener("pointerout", (e) => {
       const link = this.target(e.target, ".osc-link[data-link]");
       if (!link || (e.relatedTarget instanceof Node && link.contains(e.relatedTarget))) return;
+      this.set("hovered", null);
       if (link === this.dismissed) this.dismissed = null;
       this.hideTip(LEAVE_MS);
     });
     output.addEventListener("focusin", (e) => {
       const link = this.target(e.target, ".osc-link[data-link]");
-      if (link?.matches(":focus-visible")) this.showTip(link, 0);
+      if (!link) return;
+      this.focused = link;
+      this.redraw(link.dataset.link === undefined ? [] : [link.dataset.link]);
+      if (link.matches(":focus-visible")) this.showTip(link, 0);
     });
     output.addEventListener("focusout", (e) => {
       if (this.tipFor !== null && e.target === this.tipFor) this.hideTip(0);
+      const focused = this.focused;
+      if (focused === null || e.target !== focused) return;
+      this.focused = null;
+      this.redraw(focused.dataset.link === undefined ? [] : [focused.dataset.link]);
     });
     this.tooltip.addEventListener("pointerenter", () => clearTimeout(this.tipTimer));
     this.tooltip.addEventListener("pointerleave", () => this.hideTip(0));
@@ -132,6 +221,61 @@ export class ConnectLinks {
       if (e.key !== "Escape" || this.tooltip.hidden) return;
       this.dismissed = this.tipFor?.matches(":hover") ? this.tipFor : null;
       this.hideTip(0);
+    });
+    document.addEventListener("pointermove", (e) => {
+      const press = this.longPress;
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > LONG_PRESS_SLOP) this.endLongPress();
+    });
+    for (const type of ["pointerup", "pointercancel"]) {
+      document.addEventListener(type, () => {
+        this.endLongPress();
+        this.set("pressed", null);
+      });
+    }
+    // A press anywhere outside the menu closes it.
+    document.addEventListener("pointerdown", (e) => {
+      if (this.menuFor !== null && !(e.target instanceof Node && this.menu.contains(e.target))) this.closeMenu(false);
+    }, true);
+
+    this.menu.addEventListener("contextmenu", (e) => e.preventDefault());
+    this.menu.addEventListener("click", (e) => {
+      const row = e.target instanceof Element ? e.target.closest<HTMLElement>('[role="menuitem"]') : null;
+      if (row) this.choose(row);
+    });
+    this.menu.addEventListener("keydown", (e) => {
+      const rows = [...this.rows.keys()];
+      const at = rows.findIndex((row) => row === document.activeElement);
+      let next: number | undefined;
+      switch (e.key) {
+        case "ArrowDown":
+          next = (at + 1) % rows.length;
+          break;
+        case "ArrowUp":
+          next = at <= 0 ? rows.length - 1 : at - 1;
+          break;
+        case "Home":
+          next = 0;
+          break;
+        case "End":
+          next = rows.length - 1;
+          break;
+        case "Enter":
+        case " ":
+          if (at >= 0) this.choose(rows[at]);
+          break;
+        case "Escape":
+        case "Tab":
+          this.closeMenu(true);
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      if (next !== undefined) rows[next]?.focus();
+    });
+    this.menu.addEventListener("focusout", (e) => {
+      if (e.relatedTarget instanceof Node && !this.menu.contains(e.relatedTarget)) this.closeMenu(false);
     });
   }
 
@@ -142,11 +286,11 @@ export class ConnectLinks {
   drawn(root: Element, links: LinkTable, message: string): void {
     this.apply(this.engine.output());
     const lines = new Map<string, Set<Element>>();
-    const elements: Array<{ key: string; element: HTMLElement }> = [];
+    const elements = new Map<string, HTMLElement[]>();
     for (const element of root.querySelectorAll<HTMLElement>(".osc-link[data-link]")) {
       const key = element.dataset.link;
       if (key === undefined || !Object.hasOwn(links, key)) continue;
-      elements.push({ key, element });
+      elements.set(key, [...(elements.get(key) ?? []), element]);
       const held = lines.get(key) ?? new Set<Element>();
       held.add(element.closest(SCROLLBACK_LINE) ?? element);
       lines.set(key, held);
@@ -156,10 +300,7 @@ export class ConnectLinks {
       this.owners.set(key, message);
       this.apply(this.engine.seen(key, links[key], held.size));
     }
-    for (const { key, element } of elements) {
-      const view = this.engine.view(key);
-      if (view) dress(element, view);
-    }
+    for (const [key, found] of elements) this.dress(key, found);
   }
 
   /** `block` is about to leave the scrollback: forget the links it alone still shows. */
@@ -168,11 +309,11 @@ export class ConnectLinks {
     for (const element of block.querySelectorAll<HTMLElement>(".osc-link[data-link]")) {
       if (element.dataset.link !== undefined) keys.add(element.dataset.link);
     }
-    const gone = [...keys].filter((key) =>
-      [...this.output.querySelectorAll(`.osc-link[data-link="${CSS.escape(key)}"]`)].every((element) => block.contains(element)));
+    const gone = [...keys].filter((key) => [...this.elements(key)].every((element) => block.contains(element)));
     this.engine.forget(gone);
     for (const key of gone) this.owners.delete(key);
     if (this.tipFor !== null && block.contains(this.tipFor)) this.hideTip(0);
+    if (this.menuFor !== null && block.contains(this.menuFor)) this.closeMenu(false);
   }
 
   /** The game ended a prompt with GA or EOR. */
@@ -188,6 +329,8 @@ export class ConnectLinks {
   /** The connection closed. */
   close(): void {
     this.hideTip(0);
+    this.closeMenu(false);
+    this.endLongPress();
     this.apply(this.engine.close());
   }
 
@@ -196,12 +339,26 @@ export class ConnectLinks {
     return found !== null && this.output.contains(found) ? found : null;
   }
 
-  private activate(element: HTMLElement): void {
-    const key = element.dataset.link;
-    if (key !== undefined) this.apply(this.engine.activate(key));
+  private elements(key: string): NodeListOf<HTMLElement> {
+    return this.output.querySelectorAll<HTMLElement>(`.osc-link[data-link="${CSS.escape(key)}"]`);
   }
 
-  private apply(effects: LinkEffect[]): void {
+  private activate(element: HTMLElement, place: MenuPlace): void {
+    const key = element.dataset.link;
+    if (key !== undefined) this.apply(this.engine.activate(key), { link: element, place });
+  }
+
+  /** The player asked for a link's menu. Says whether that did anything, so the browser's own menu shows if not. */
+  private openMenu(link: HTMLElement, place: MenuPlace): boolean {
+    const key = link.dataset.link;
+    if (key === undefined) return false;
+    const effects = this.engine.openMenu(key);
+    this.apply(effects, { link, place });
+    return effects.length > 0;
+  }
+
+  /** `from` is the link the player used, and where a menu it opens goes. */
+  private apply(effects: LinkEffect[], from?: { link: HTMLElement; place: MenuPlace }): void {
     for (const effect of effects) {
       switch (effect.kind) {
         case "send":
@@ -215,14 +372,10 @@ export class ConnectLinks {
           window.open(effect.url, "_blank", "noopener,noreferrer");
           break;
         case "redraw":
-          for (const key of effect.keys) {
-            const view = this.engine.view(key);
-            if (!view) continue;
-            for (const element of this.output.querySelectorAll<HTMLElement>(`.osc-link[data-link="${CSS.escape(key)}"]`)) dress(element, view);
-          }
+          this.redraw(effect.keys);
           break;
         case "menu":
-          // Menus arrive with Task 13.
+          if (from) this.showMenu(effect.key, from.link, from.place);
           break;
         case "hide":
         case "show":
@@ -230,6 +383,114 @@ export class ConnectLinks {
           break;
       }
     }
+  }
+
+  /** What the pointer and focus are doing to link `key`, for its look. */
+  private pointer(key: string): LinkPointer {
+    const focused = this.focused;
+    const focus = focused !== null && focused.dataset.link === key;
+    return { hover: this.hovered === key, active: this.pressed === key, focus, focusVisible: focus && focused.matches(":focus-visible") };
+  }
+
+  private set(which: "hovered" | "pressed", key: string | null): void {
+    const old = this[which];
+    if (old === key) return;
+    this[which] = key;
+    this.redraw([old, key].filter((k) => k !== null));
+  }
+
+  private redraw(keys: string[]): void {
+    for (const key of keys) this.dress(key, this.elements(key));
+  }
+
+  /** Dresses `elements`, each drawing link `key`, from the engine's view of it under the pointer and focus. */
+  private dress(key: string, elements: Iterable<HTMLElement>): void {
+    const view = this.engine.view(key, this.pointer(key));
+    if (!view) return;
+    const ownFocus = JSON.stringify(this.engine.view(key, { focus: true, focusVisible: true })?.look) !== JSON.stringify(this.engine.view(key)?.look);
+    for (const element of elements) dress(element, view, ownFocus);
+  }
+
+  /** Fills the menu with link `key`'s title and items, as text, and opens it at `place` or below `link`. */
+  private showMenu(key: string, link: HTMLElement, place: MenuPlace): void {
+    const view = this.engine.menu(key);
+    if (!view) return;
+    this.closeMenu(false);
+    this.hideTip(0);
+    const menu = this.menu;
+    if (view.title) {
+      const title = document.createElement("div");
+      title.id = "connect-link-menu-title";
+      title.className = "link-menu-title";
+      title.setAttribute("role", "none");
+      title.textContent = view.title.text;
+      if (view.title.look) paint(title, view.title.look, false);
+      menu.append(title);
+      menu.removeAttribute("aria-label");
+      menu.setAttribute("aria-labelledby", title.id);
+    } else {
+      menu.removeAttribute("aria-labelledby");
+      menu.setAttribute("aria-label", link.textContent ?? "");
+    }
+    view.items.forEach((item, index) => {
+      if (item.kind === "separator") {
+        const rule = document.createElement("div");
+        rule.setAttribute("role", "separator");
+        menu.append(rule);
+        return;
+      }
+      const row = document.createElement("div");
+      row.setAttribute("role", "menuitem");
+      row.tabIndex = -1;
+      const label = document.createElement("span");
+      label.textContent = item.label;
+      row.append(label);
+      if (item.hint !== "") {
+        // What the item does, shown beside a label that another player may have written.
+        row.setAttribute("aria-description", item.hint);
+        const hint = document.createElement("span");
+        hint.className = "link-menu-hint";
+        hint.setAttribute("aria-hidden", "true");
+        hint.textContent = item.hint;
+        row.append(hint);
+      }
+      if (!item.enabled) row.setAttribute("aria-disabled", "true");
+      this.rows.set(row, index);
+      menu.append(row);
+    });
+    this.menuFor = link;
+    menu.hidden = false;
+    const box = link.getBoundingClientRect();
+    const size = menu.getBoundingClientRect();
+    const x = place?.x ?? box.left;
+    const y = place?.y ?? box.bottom;
+    menu.style.left = `${Math.round(Math.max(0, Math.min(x, window.innerWidth - size.width)))}px`;
+    menu.style.top = `${Math.round(Math.max(0, Math.min(y, window.innerHeight - size.height)))}px`;
+    this.rows.keys().next().value?.focus();
+  }
+
+  /** Closes the menu, and with `refocus` puts focus back on its link. */
+  private closeMenu(refocus: boolean): void {
+    const link = this.menuFor;
+    if (link === null) return;
+    this.menuFor = null;
+    if (refocus && link.isConnected) link.focus();
+    this.rows.clear();
+    this.menu.hidden = true;
+    this.menu.replaceChildren();
+  }
+
+  private choose(row: HTMLElement): void {
+    const index = this.rows.get(row);
+    const key = this.menuFor?.dataset.link;
+    if (index === undefined || key === undefined || row.getAttribute("aria-disabled") === "true") return;
+    this.closeMenu(true);
+    this.apply(this.engine.choose(key, index));
+  }
+
+  private endLongPress(): void {
+    if (this.longPress) clearTimeout(this.longPress.timer);
+    this.longPress = null;
   }
 
   private showTip(link: HTMLElement, delay: number): void {

@@ -1,7 +1,7 @@
 import { linksScript, MD_OFF, MD_ON, osc8, startTelnetStub } from "@muddown/harness";
 import type { StubStep, TelnetStub } from "@muddown/harness";
 import { LINK_FEATURES } from "@muddown/client";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { FIXTURE_WORLD } from "../fixture-world.js";
 import { expect, test, useBrowserServer } from "./fixtures.js";
 
@@ -252,5 +252,250 @@ test("makes no link and no markup from a hostile message", async ({ page }) => {
     await expect(links).toHaveText("<script>alert(1)</script>");
     await expect(output.locator(".osc-link")).toHaveCount(1);
     expect(dialogs).toEqual([]);
+  });
+});
+
+/** A link's computed look, and the colour of the first run inside it with a colour of its own. */
+async function lookOf(link: Locator): Promise<{ color: string; background: string; weight: string; line: string; lineStyle: string; inner: string }> {
+  return link.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const run = el.querySelector("[class^='fg-'], [class*=' fg-']");
+    const inner = run === null ? style : getComputedStyle(run);
+    return {
+      color: style.color, background: style.backgroundColor, weight: style.fontWeight,
+      line: style.textDecorationLine, lineStyle: style.textDecorationStyle, inner: inner.color,
+    };
+  });
+}
+
+/** Where an element's box is; fails when it has none. */
+async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const found = await locator.boundingBox();
+  if (found === null) throw new Error("no box");
+  return found;
+}
+
+const SWORD = { title: "A silver sword", menu: [{ Look: "send:look sword" }, "-", { Wield: "send:wield sword" }, { Target: "gmcp:X.Y" }] };
+
+test("opens a link's menu with a right click, at the pointer, and runs the item chosen", async ({ page }) => {
+  await play(page, [{ send: "You see " + osc8("send:look%20sword", "a sword", SWORD) + " here.\r\n" }], async (stub) => {
+    const log = page.getByRole("log");
+    const link = log.getByRole("link", { name: "a sword" });
+    const menu = page.getByRole("menu");
+    await expect(link).toHaveAttribute("aria-haspopup", "menu");
+    await expect(menu).toBeHidden();
+
+    await link.click({ button: "right", position: { x: 3, y: 3 } });
+    await expect(menu).toBeVisible();
+    await expect(menu).toHaveAccessibleName("A silver sword");
+    await expect(menu).toContainText("A silver sword");
+    await expect(menu.getByRole("menuitem")).toHaveCount(3);
+    await expect(menu.getByRole("menuitem", { disabled: false })).toHaveCount(2);
+    await expect(menu.getByRole("menuitem", { name: "Look", exact: true, disabled: false })).toHaveAccessibleDescription("Send: look sword");
+    await expect(menu.getByRole("menuitem", { name: "Wield", exact: true, disabled: false })).toHaveAccessibleDescription("Send: wield sword");
+    await expect(menu.getByRole("menuitem", { name: "Target", exact: true, disabled: true })).toHaveCount(1);
+    await expect(menu.getByRole("separator")).toHaveCount(1);
+    const [at, opened] = [await box(link), await box(menu)];
+    expect(Math.abs(opened.x - (at.x + 3))).toBeLessThan(2);
+    expect(Math.abs(opened.y - (at.y + 3))).toBeLessThan(2);
+
+    await menu.getByRole("menuitem", { name: "Wield", exact: true }).click();
+    await expect.poll(() => times(stub, "wield sword")).toBe(1);
+    await expect(menu).toBeHidden();
+    await link.click();
+    await expect.poll(() => times(stub, "look sword")).toBe(1);
+    expect(times(stub, "wield sword")).toBe(1);
+  });
+});
+
+test("opens a link's menu from the keyboard at the link, moves with arrows, chooses with Enter, closes with Escape", async ({ page }) => {
+  await play(page, [{ send: "You see " + osc8("send:look%20sword", "a sword", SWORD) + " here.\r\n" }], async (stub) => {
+    const link = page.getByRole("log").getByRole("link", { name: "a sword" });
+    const menu = page.getByRole("menu");
+    const look = menu.getByRole("menuitem", { name: "Look", exact: true });
+    const wield = menu.getByRole("menuitem", { name: "Wield", exact: true });
+    await link.focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(menu).toBeVisible();
+    await expect(look).toBeFocused();
+    const [at, opened] = [await box(link), await box(menu)];
+    expect(Math.abs(opened.x - at.x)).toBeLessThan(2);
+    expect(opened.y).toBeGreaterThanOrEqual(at.y + at.height - 1);
+    await page.keyboard.press("ArrowDown");
+    await expect(wield).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(link).toBeFocused();
+    expect(times(stub, "wield sword")).toBe(0);
+
+    await page.keyboard.press("ContextMenu");
+    await expect(look).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => times(stub, "wield sword")).toBe(1);
+    await expect(menu).toBeHidden();
+    await expect(link).toBeFocused();
+    expect(times(stub, "look sword")).toBe(0);
+  });
+});
+
+test("leaves the browser's own menu alone outside a link", async ({ page }) => {
+  await play(page, [{ send: "Plain words and " + osc8("send:look%20sword", "a sword", SWORD) + "\r\n" }], async () => {
+    const output = page.locator("#connect-output");
+    await expect(page.getByRole("log").getByRole("link", { name: "a sword" })).toBeVisible();
+    await page.evaluate(() =>
+      document.addEventListener("contextmenu", (e) => {
+        document.body.dataset.prevented = String(e.defaultPrevented);
+      }),
+    );
+    await output.locator(".term-line").first().click({ button: "right", position: { x: 2, y: 2 } });
+    await expect(page.locator("body")).toHaveAttribute("data-prevented", "false");
+    await expect(page.getByRole("menu")).toBeHidden();
+  });
+});
+
+test("opens a local: link's menu on a plain click and shows its labels as plain text", async ({ page }) => {
+  await play(page, [{ send: osc8("local:chest", "a chest", { menu: [{ "<b>x</b>": "send:open chest" }] }) + "\r\n" }], async (stub) => {
+    const chest = page.getByRole("log").getByRole("button", { name: "a chest" });
+    const menu = page.getByRole("menu");
+    await chest.click();
+    await expect(menu).toBeVisible();
+    await expect(menu).toHaveAccessibleName("a chest");
+    const item = menu.getByRole("menuitem", { name: "<b>x</b>", exact: true });
+    await expect(item).toHaveCount(1);
+    await expect(menu.locator("b")).toHaveCount(0);
+    await item.click();
+    await expect.poll(() => times(stub, "open chest")).toBe(1);
+  });
+});
+
+test("opens a link's menu with a long press on a touch screen", async ({ page }) => {
+  await play(page, [{ send: osc8("send:look%20sword", "a sword", SWORD) + "\r\n" }], async (stub) => {
+    const link = page.getByRole("log").getByRole("link", { name: "a sword" });
+    const menu = page.getByRole("menu");
+    const at = await box(link);
+    const touch = { pointerType: "touch", isPrimary: true, button: 0, clientX: at.x + 2, clientY: at.y + 2 };
+    await link.dispatchEvent("pointerdown", touch);
+    await expect(menu).toBeVisible();
+    await link.dispatchEvent("pointerup", touch);
+    await link.dispatchEvent("click", { clientX: at.x + 2, clientY: at.y + 2 });
+    await menu.getByRole("menuitem", { name: "Wield", exact: true }).click();
+    await expect.poll(() => times(stub, "wield sword")).toBe(1);
+    expect(times(stub, "look sword")).toBe(0);
+  });
+});
+
+test("draws a link's style over the text's own colour", async ({ page }) => {
+  const style = { style: { color: "#ff6600", bold: true, underline: "dotted" } };
+  await play(page, [{ send: osc8("send:look", "\x1b[32mgreen\x1b[0m lamp", style) + "\r\n" }], async () => {
+    const link = page.getByRole("log").getByRole("link", { name: "green lamp" });
+    await expect(link).toBeVisible();
+    const look = await lookOf(link);
+    expect(look.color).toBe("rgb(255, 102, 0)");
+    expect(look.inner).toBe("rgb(255, 102, 0)");
+    expect(look.weight).toBe("700");
+    expect(look.line).toContain("underline");
+    expect(look.lineStyle).toBe("dotted");
+  });
+});
+
+test("draws a link's hover, press, visited and focus states", async ({ page }) => {
+  const states = { style: { color: "#0000ff", hover: { color: "#ff0000" }, active: { color: "#ffff00" }, visited: { color: "#800080" } } };
+  const focused = { style: { focus: { color: "#00ff00" } } };
+  const message = osc8("send:look", "a lamp", states) + " " + osc8("send:north", "north", focused) + " " + osc8("send:south", "south") + "\r\n";
+  await play(page, [{ send: message }], async (stub) => {
+    const log = page.getByRole("log");
+    const lamp = log.getByRole("link", { name: "a lamp" });
+    const color = async (link: Locator) => (await lookOf(link)).color;
+    await expect(lamp).toBeVisible();
+    expect(await color(lamp)).toBe("rgb(0, 0, 255)");
+    await lamp.hover();
+    await expect.poll(() => color(lamp)).toBe("rgb(255, 0, 0)");
+    await page.mouse.down();
+    await expect.poll(() => color(lamp)).toBe("rgb(255, 255, 0)");
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+    await expect.poll(() => color(lamp)).toBe("rgb(0, 0, 255)");
+    await lamp.click();
+    await expect.poll(() => times(stub, "look")).toBe(1);
+    await expect.poll(() => color(lamp)).toBe("rgb(255, 0, 0)");
+    await page.mouse.move(0, 0);
+    await expect.poll(() => color(lamp)).toBe("rgb(128, 0, 128)");
+
+    const north = log.getByRole("link", { name: "north" });
+    const south = log.getByRole("link", { name: "south" });
+    await lamp.focus();
+    await page.keyboard.press("Tab");
+    await expect(north).toBeFocused();
+    await expect.poll(() => color(north)).toBe("rgb(0, 255, 0)");
+    expect(await north.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+    await page.keyboard.press("Tab");
+    await expect(south).toBeFocused();
+    await expect.poll(() => color(north)).not.toBe("rgb(0, 255, 0)");
+    expect(await south.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+  });
+});
+
+test("hides a spoiler's text from sight and from assistive technology until the first click", async ({ page }) => {
+  await play(page, [{ send: "The answer: " + osc8("send:pull%20lever", "pull the \x1b[31mred\x1b[0m lever", { spoiler: true }) + "\r\n" }], async (stub) => {
+    const log = page.getByRole("log");
+    const cover = log.getByRole("button");
+    await expect(cover).toHaveCount(1);
+    await expect(cover).toHaveAccessibleDescription("Click to reveal");
+    expect(await log.ariaSnapshot()).not.toContain("lever");
+    const hidden = await lookOf(cover);
+    expect(hidden.color).toBe(hidden.background);
+    expect(hidden.inner).toBe(hidden.background);
+    expect(hidden.background).not.toBe(await page.locator("#connect-output").evaluate((el) => getComputedStyle(el).backgroundColor));
+
+    const before = received(stub).length;
+    await cover.click();
+    const link = log.getByRole("link", { name: "pull the red lever" });
+    await expect(link).toHaveCount(1);
+    await expect(log.getByRole("button")).toHaveCount(0);
+    const shown = await lookOf(link);
+    expect(shown.color).not.toBe(shown.background);
+    await sendsNothingElse(page, stub, before);
+    await link.click();
+    await expect.poll(() => times(stub, "pull lever")).toBe(1);
+  });
+});
+
+test("does nothing on a disabled link but still shows its tooltip", async ({ page }) => {
+  await play(page, [{ send: osc8("send:open%20vault", "the vault", { disabled: true, tooltip: "Needs a brass key" }) + "\r\n" }], async (stub) => {
+    const link = page.getByRole("log").getByRole("link", { name: "the vault" });
+    await expect(link).toHaveAttribute("aria-disabled", "true");
+    const before = received(stub).length;
+    await link.click({ force: true });
+    await sendsNothingElse(page, stub, before);
+    await link.hover({ force: true });
+    await expect(page.getByRole("tooltip")).toHaveText("Needs a brass key");
+  });
+});
+
+test("keeps a radio group and a checkbox, and tells the game each new state", async ({ page }) => {
+  const message =
+    osc8("send:stance%20defensive", "defensive", { selection: { group: "stance", value: "defensive", selected: true } }) + " " +
+    osc8("send:stance%20aggressive", "aggressive", { selection: { group: "stance", value: "aggressive" } }) + " " +
+    osc8("send:hints", "combat hints", { selection: { group: "prefs", value: "hints", exclusive: false } }) + "\r\n";
+  await play(page, [{ send: message }], async (stub) => {
+    const log = page.getByRole("log");
+    const defensive = log.getByRole("radio", { name: "defensive" });
+    const aggressive = log.getByRole("radio", { name: "aggressive" });
+    const hints = log.getByRole("checkbox", { name: "combat hints" });
+    await expect(defensive).toBeChecked();
+    await expect(aggressive).not.toBeChecked();
+    await aggressive.click();
+    await expect.poll(() => times(stub, "stance aggressive?selected=true")).toBe(1);
+    await expect(aggressive).toBeChecked();
+    await expect(defensive).not.toBeChecked();
+
+    await expect(hints).not.toBeChecked();
+    await hints.click();
+    await expect.poll(() => times(stub, "hints?selected=true")).toBe(1);
+    await expect(hints).toBeChecked();
+    await hints.click();
+    await expect.poll(() => times(stub, "hints?selected=false")).toBe(1);
+    await expect(hints).not.toBeChecked();
   });
 });

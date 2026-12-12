@@ -1494,7 +1494,46 @@ body:has(.play-section) footer {
 #connect-output .osc-link:not([role="note"]),
 #connect-output .md-box[data-link] { cursor: pointer; }
 #connect-output .md-link { color: var(--accent); text-decoration-line: underline; }
+/* The page's focus ring, on a link whose style gives no focus look of its own; a focus look takes its place. */
 #connect-output .osc-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#connect-output .osc-link.own-focus:focus-visible { outline: none; }
+/* A spoiler not yet revealed: one colour for text and background, unlike the window's. */
+#connect-output { --link-cover: color-mix(in srgb, var(--text) 40%, var(--bg-surface)); }
+/* A property a link's look sets wins over the text's own formatting inside the link. */
+#connect-output .osc-link.look-color * { color: inherit !important; }
+#connect-output .osc-link.look-bg * { background-color: transparent !important; }
+#connect-output .osc-link.look-bold * { font-weight: inherit !important; }
+#connect-output .osc-link.look-italic * { font-style: inherit !important; }
+#connect-output .osc-link.look-lines * { text-decoration-line: none !important; }
+
+/* One menu for every link, filled with plain text. */
+#connect-link-menu {
+  position: fixed;
+  z-index: 101;
+  min-width: 10rem;
+  max-width: 24rem;
+  padding: 0.25rem 0;
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  color: var(--text-bright);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--accent-dim);
+  border-radius: 4px;
+}
+#connect-link-menu[hidden] { display: none; }
+#connect-link-menu .link-menu-title,
+#connect-link-menu [role="menuitem"] {
+  padding: 0.25rem 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#connect-link-menu .link-menu-title { color: var(--text-dim); font-weight: 600; }
+#connect-link-menu [role="menuitem"] { display: flex; justify-content: space-between; gap: 1rem; cursor: pointer; }
+#connect-link-menu [role="menuitem"]:is(:hover, :focus) { background-color: var(--bg-hover); outline: none; }
+#connect-link-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#connect-link-menu [role="menuitem"][aria-disabled="true"] { color: var(--text-dim); cursor: default; }
+#connect-link-menu .link-menu-hint { color: var(--text-dim); font-size: 0.75rem; }
+#connect-link-menu [role="separator"] { margin: 0.25rem 0; border-top: 1px solid var(--border-elevated); }
 
 /* One tooltip for every link, filled with plain text. */
 #connect-link-tooltip {
