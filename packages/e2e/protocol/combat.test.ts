@@ -1,5 +1,6 @@
 import { startServer } from "@muddown/harness";
 import type { Session } from "@muddown/harness";
+import { extractLinks } from "@muddown/parser";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_WORLD } from "./helpers.js";
 
@@ -50,9 +51,13 @@ it("a seeded fight with the training dummy runs to the dummy's defeat", async ()
     }
 
     expect(rounds).toEqual([
-      ':::combat{round=1 initiative="player:PLAYER,npc:training-dummy"}\n## Round 1\n\n**@PLAYER** attacks **Training Dummy**...\n*Roll: 1 + 2 = 3 vs AC 8* — **Miss!**\n\n**Training Dummy** attacks **@PLAYER**...\n*Roll: 11 + 0 = 11 vs AC 10* — **Hit!**\nDamage: 1 → @PLAYER HP: 19/20\n\n@PLAYER HP: 19/20\n\n## Actions\n- [Attack](cmd:attack training-dummy)\n- [Flee](cmd:flee)\n:::',
-      ':::combat{round=2 initiative="player:PLAYER,npc:training-dummy"}\n## Round 2\n\n**@PLAYER** attacks **Training Dummy**...\n*Roll: 20 + 2 = 22 vs AC 8* — **Hit!**\nDamage: 2 → Training Dummy HP: 4/6\n\n**Training Dummy** attacks **@PLAYER**...\n*Roll: 13 + 0 = 13 vs AC 10* — **Hit!**\nDamage: 1 → @PLAYER HP: 18/20\n\n@PLAYER HP: 18/20\n\n## Actions\n- [Attack](cmd:attack training-dummy)\n- [Flee](cmd:flee)\n:::',
+      ':::combat{round=1 initiative="player:PLAYER,npc:training-dummy"}\n## Round 1\n\n**@PLAYER** attacks **Training Dummy**...\n*Roll: 1 + 2 = 3 vs AC 8* — **Miss!**\n\n**Training Dummy** attacks **@PLAYER**...\n*Roll: 11 + 0 = 11 vs AC 10* — **Hit!**\nDamage: 1 → @PLAYER HP: 19/20\n\n@PLAYER HP: 19/20\n\n## Actions\n- [Attack](<cmd:attack training-dummy>)\n- [Flee](cmd:flee)\n:::',
+      ':::combat{round=2 initiative="player:PLAYER,npc:training-dummy"}\n## Round 2\n\n**@PLAYER** attacks **Training Dummy**...\n*Roll: 20 + 2 = 22 vs AC 8* — **Hit!**\nDamage: 2 → Training Dummy HP: 4/6\n\n**Training Dummy** attacks **@PLAYER**...\n*Roll: 13 + 0 = 13 vs AC 10* — **Hit!**\nDamage: 1 → @PLAYER HP: 18/20\n\n@PLAYER HP: 18/20\n\n## Actions\n- [Attack](<cmd:attack training-dummy>)\n- [Flee](cmd:flee)\n:::',
       ':::combat{round=3 initiative="player:PLAYER,npc:training-dummy"}\n## Round 3\n\n**@PLAYER** attacks **Training Dummy**...\n*Roll: 9 + 2 = 11 vs AC 8* — **Hit!**\nDamage: 4 → Training Dummy HP: 0/6\n\n**Training Dummy** collapses!\n:::',
+    ]);
+    expect(extractLinks(rounds[0])).toEqual([
+      { displayText: "Attack", scheme: "cmd", target: "attack training-dummy" },
+      { displayText: "Flee", scheme: "cmd", target: "flee" },
     ]);
 
     // The dummy's defeat is reported, and the player ends at 18/20 hp.

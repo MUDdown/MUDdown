@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { escapeHtml, inlineFormat, renderMuddown } from "../src/renderer.js";
+import { escapeHtml, renderMuddown } from "../src/renderer.js";
 
 describe("escapeHtml", () => {
   it("escapes &, <, >, double quotes, and single quotes", () => {
@@ -17,136 +17,54 @@ describe("escapeHtml", () => {
   });
 });
 
-describe("inlineFormat", () => {
-  it("renders bold text", () => {
-    expect(inlineFormat("**bold**")).toBe("<strong>bold</strong>");
+describe("renderMuddown", () => {
+  it("strips container fences and reads the dialect", () => {
+    expect(renderMuddown(':::room{id="x"}\n# Hall\nA cold room.\n\n## Exits\n- [North](go:north)\n:::')).toBe(
+      '<h1 class="md-line">Hall</h1><p class="md-line">A cold room.</p><div class="md-line md-blank"></div><h2 class="md-line">Exits</h2>' +
+      '<ul><li><span class="md-line md-item-text"><a href="#" class="game-link" data-scheme="go" data-target="north">North</a></span></li></ul>');
   });
 
-  it("renders italic text", () => {
-    expect(inlineFormat("*italic*")).toBe("<em>italic</em>");
+  it("reads CRLF line ends as it reads LF ones", () => {
+    const room = ':::room{id="x"}\n# Hall\n```\ncode\n```\n<details>\n<summary>More</summary>\nHidden.\n</details>\n- [North](go:north)\n:::';
+    expect(renderMuddown(room.replace(/\n/g, "\r\n"))).toBe(renderMuddown(room));
   });
 
-  it("renders inline code", () => {
-    expect(inlineFormat("`code`")).toBe("<code>code</code>");
+  it("draws two lines of text as two paragraphs", () => {
+    expect(renderMuddown("one\ntwo")).toBe('<p class="md-line">one</p><p class="md-line">two</p>');
   });
 
-  it("renders game links with data attributes", () => {
-    const result = inlineFormat("[North](go:north)");
-    expect(result).toContain('data-scheme="go"');
-    expect(result).toContain('data-target="north"');
-    expect(result).toContain('class="game-link"');
-    expect(result).toContain(">North</a>");
+  it("makes a command with a space a link only between angle brackets", () => {
+    expect(renderMuddown("[open](<cmd:open chest>)")).toContain('data-target="open chest"');
+    expect(renderMuddown("[open](cmd:open chest)")).not.toContain("<a");
   });
 
-  it("renders regular links as normal anchors", () => {
-    expect(inlineFormat("[text](http://example.com)")).toBe(
-      '<a href="http://example.com" rel="noopener noreferrer">text</a>',
-    );
-  });
-
-  it("renders https links with rel noopener", () => {
-    expect(inlineFormat("[text](https://example.com)")).toContain('rel="noopener noreferrer"');
-  });
-
-  it("renders root-relative links without rel", () => {
-    expect(inlineFormat("[home](/index)")).toBe('<a href="/index">home</a>');
-  });
-
-  it("strips disallowed schemes to plain text", () => {
-    expect(inlineFormat("[click](javascript:void)")).toBe("click");
-    expect(inlineFormat("[click](data:text/html,hi)")).toBe("click");
-  });
-
-  it("escapes HTML in the source text", () => {
-    expect(inlineFormat("<script>alert(1)</script>")).toBe(
-      "&lt;script&gt;alert(1)&lt;/script&gt;",
-    );
-  });
-
-  it("handles all game link schemes", () => {
-    // Schemes match the regex in renderer.ts and LinkScheme in @muddown/shared
-    for (const scheme of ["go", "cmd", "item", "npc", "player", "help"]) {
-      const result = inlineFormat(`[label](${scheme}:target)`);
-      expect(result).toContain(`data-scheme="${scheme}"`);
+  it("keeps the six game schemes, web links and site paths live, and nothing else", () => {
+    for (const scheme of ["cmd", "go", "item", "npc", "player", "help"]) {
+      expect(renderMuddown(`[x](${scheme}:target)`)).toBe(
+        `<p class="md-line"><a href="#" class="game-link" data-scheme="${scheme}" data-target="target">x</a></p>`);
+    }
+    expect(renderMuddown("[open chest](<cmd:open chest>)")).toBe(
+      '<p class="md-line"><a href="#" class="game-link" data-scheme="cmd" data-target="open chest">open chest</a></p>');
+    expect(renderMuddown('[site](https://example.com "A title")')).toBe(
+      '<p class="md-line"><a href="https://example.com" rel="noopener noreferrer" title="A title">site</a></p>');
+    expect(renderMuddown("[site](http://example.com)")).toBe(
+      '<p class="md-line"><a href="http://example.com" rel="noopener noreferrer">site</a></p>');
+    expect(renderMuddown("[home](/play)")).toBe('<p class="md-line"><a href="/play">home</a></p>');
+    for (const bad of ["javascript:alert(1)", "data:text/html,x", "//evil.example", "send:look", "local:"]) {
+      expect(renderMuddown(`[x](${bad})`)).toBe('<p class="md-line">x</p>');
     }
   });
-});
 
-describe("renderMuddown", () => {
-  it("strips container block fences", () => {
-    const md = ':::room{id="town" region="northkeep"}\n# Town\nHello\n:::';
-    const html = renderMuddown(md);
-    expect(html).not.toContain(":::");
-    expect(html).toContain("<h1>");
-    expect(html).toContain("Hello");
+  it("keeps a line of code that looks like a container fence", () => {
+    expect(renderMuddown(':::room{id="x"}\n```\n:::\n:::room{id="y"}\n```\n:::')).toBe(
+      '<pre class="md-code"><div class="md-line md-code-line">:::</div><div class="md-line md-code-line">:::room{id=&quot;y&quot;}</div></pre>');
   });
 
-  it("renders headings at levels 1-3", () => {
-    expect(renderMuddown("# H1")).toContain("<h1>");
-    expect(renderMuddown("## H2")).toContain("<h2>");
-    expect(renderMuddown("### H3")).toContain("<h3>");
-  });
-
-  it("renders unordered lists", () => {
-    const html = renderMuddown("- item one\n- item two");
-    expect(html).toContain("<ul>");
-    expect(html).toContain("<li>item one</li>");
-    expect(html).toContain("<li>item two</li>");
-    expect(html).toContain("</ul>");
-  });
-
-  it("renders paragraphs", () => {
-    const html = renderMuddown("Hello world");
-    expect(html).toBe("<p>Hello world</p>");
-  });
-
-  it("renders blockquotes", () => {
-    const html = renderMuddown("> quoted text");
-    expect(html).toContain("<blockquote>");
-    expect(html).toContain("quoted text");
-    expect(html).toContain("</blockquote>");
-  });
-
-  it("renders tables and skips separator rows", () => {
-    const md = "| A | B |\n|---|---|\n| 1 | 2 |";
-    const html = renderMuddown(md);
-    expect(html).toContain("<table>");
-    expect(html).toContain("<td>A</td>");
-    expect(html).toContain("<td>2</td>");
-    expect(html).not.toContain("---");
-    expect(html).toContain("</table>");
+  it("escapes markup in the text", () => {
+    expect(renderMuddown("<script>alert(1)</script>")).toBe('<p class="md-line">&lt;script&gt;alert(1)&lt;/script&gt;</p>');
   });
 
   it("handles empty input", () => {
     expect(renderMuddown("")).toBe("");
-  });
-
-  it("applies inline formatting inside blocks", () => {
-    const html = renderMuddown("- **bold** item");
-    expect(html).toContain("<strong>bold</strong>");
-  });
-});
-
-describe("command link between angle brackets", () => {
-  it("renders the same as the plain form", () => {
-    expect(inlineFormat("[open chest](<cmd:open chest>)")).toBe(inlineFormat("[open chest](cmd:open chest)"));
-    expect(inlineFormat("[open chest](<cmd:open chest>)")).toContain('data-target="open chest"');
-  });
-
-  it("does not link an unknown scheme", () => {
-    expect(inlineFormat("[x](<javascript:alert(1)>)")).not.toContain("<a");
-  });
-
-  it("keeps a Markdown link and asterisks inside the target", () => {
-    expect(inlineFormat("[Say](<cmd:say [hello](world)>)")).toContain('data-target="say [hello](world)"');
-    expect(inlineFormat("[Say](<cmd:say **x**>)")).toContain('data-target="say **x**"');
-  });
-
-  it("still formats the link text", () => {
-    expect(inlineFormat("[**Go**](cmd:go north)")).toBe('<a href="#" data-scheme="cmd" data-target="go north" class="game-link"><strong>Go</strong></a>');
-  });
-
-  it("does not let game text forge a target placeholder", () => {
-    expect(inlineFormat("0 [Go](cmd:go north)")).toBe('0 <a href="#" data-scheme="cmd" data-target="go north" class="game-link">Go</a>');
   });
 });

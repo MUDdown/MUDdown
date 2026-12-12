@@ -1,9 +1,68 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LineReader } from "@muddown/parser";
 import type { WorldMap } from "../src/world.js";
 import { loadWorld } from "../src/world.js";
 
-function describeWorldInvariants(label: string, load: () => WorldMap): void {
+function roomFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      if (entry !== "items" && entry !== "npcs") files.push(...roomFiles(path));
+    } else if (entry.endsWith(".md")) {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+/** `file:line` of each paragraph line that directly follows a paragraph line at the same quote and section depth. */
+function wrappedParagraphs(dir: string): string[] {
+  const found: string[] = [];
+  for (const file of roomFiles(dir)) {
+    const raw = readFileSync(file, "utf-8");
+    const match = raw.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
+    const offset = match ? match[0].split("\n").length - 1 : 0;
+    const reader = new LineReader();
+    let previous: { quote: number; section: number } | null = null;
+    raw.slice(match ? match[0].length : 0).split(/\r?\n/).forEach((text, index) => {
+      if (/^:::[\w-]*(\{[^}]*\})?\s*$/.test(text)) return;
+      for (const line of reader.line(text).lines) {
+        if (line.kind !== "paragraph") {
+          previous = null;
+          continue;
+        }
+        const here = { quote: line.quote ?? 0, section: line.section ?? 0 };
+        if (previous && previous.quote === here.quote && previous.section === here.section) {
+          found.push(`${file}:${offset + index + 1}`);
+        }
+        previous = here;
+      }
+    });
+  }
+  return found;
+}
+
+/** `file:line` of each game link in a room body whose target has a space and is not between angle brackets. */
+function spacedLinks(dir: string): string[] {
+  const found: string[] = [];
+  for (const file of roomFiles(dir)) {
+    const raw = readFileSync(file, "utf-8");
+    const match = raw.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
+    const offset = match ? match[0].split("\n").length - 1 : 0;
+    raw.slice(match ? match[0].length : 0).split(/\r?\n/).forEach((text, index) => {
+      if (/\]\((cmd|go|item|npc|player|help):[^)<>]* [^)]*\)/.test(text)) {
+        found.push(`${file}:${offset + index + 1}`);
+      }
+    });
+  }
+  return found;
+}
+
+function describeWorldInvariants(label: string, load: () => WorldMap, dir: string): void {
   describe(`world invariants — ${label}`, () => {
     let world: WorldMap;
     let warnCalls: unknown[][] = [];
@@ -130,6 +189,14 @@ function describeWorldInvariants(label: string, load: () => WorldMap): void {
       }
     });
 
+    it("room files have one line for each paragraph", () => {
+      expect(wrappedParagraphs(dir)).toEqual([]);
+    });
+
+    it("room files put a game link's target between angle brackets when it has a space", () => {
+      expect(spacedLinks(dir)).toEqual([]);
+    });
+
     it("every room frontmatter id matches its container id", () => {
       for (const [roomId, room] of world.rooms) {
         expect(room.attributes.id).toBe(roomId);
@@ -139,10 +206,10 @@ function describeWorldInvariants(label: string, load: () => WorldMap): void {
   });
 }
 
-describeWorldInvariants("production Northkeep", () => loadWorld());
-describeWorldInvariants("e2e fixture testland", () =>
-  loadWorld(fileURLToPath(new URL("../../e2e/world", import.meta.url))),
-);
+const productionDir = fileURLToPath(new URL("../world", import.meta.url));
+const fixtureDir = fileURLToPath(new URL("../../e2e/world", import.meta.url));
+describeWorldInvariants("production Northkeep", () => loadWorld(), productionDir);
+describeWorldInvariants("e2e fixture testland", () => loadWorld(fixtureDir), fixtureDir);
 
 describe("loadWorld — production Northkeep data", () => {
   let world: WorldMap;

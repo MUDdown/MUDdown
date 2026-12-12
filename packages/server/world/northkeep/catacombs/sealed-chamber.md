@@ -11,10 +11,7 @@ items:
 :::room{id="sealed-chamber" region="catacombs" lighting="dark"}
 # Sealed Chamber
 
-A heavy stone door, now open a crack, reveals a circular chamber carved
-from living rock. [Glyphs](cmd:examine glyphs) pulse faintly on the walls, their
-light too dim to read by. At the center stands a stone sarcophagus, its lid
-slightly ajar. The silence here is absolute — even your breathing sounds muffled.
+A heavy stone door, now open a crack, reveals a circular chamber carved from living rock. [Glyphs](<cmd:examine glyphs>) pulse faintly on the walls, their light too dim to read by. At the center stands a stone sarcophagus, its lid slightly ajar. The silence here is absolute — even your breathing sounds muffled.
 
 ## Exits
 - [South](go:south) — Ossuary

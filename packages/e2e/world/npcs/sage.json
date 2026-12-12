@@ -3,6 +3,7 @@
   "name": "Sage",
   "description": "An old sage in a grey robe.",
   "location": "parlor",
+  "backstory": "The sage keeps the lore of the testland and answers travellers' questions.",
   "dialogue": {
     "start": {
       "text": "Greetings, traveller. What would you know?",

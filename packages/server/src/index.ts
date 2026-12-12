@@ -6,13 +6,13 @@ import { PLAYER_DEFAULTS, CLASS_STATS, WS_CLOSE_QUIT, WS_CLOSE_DISPLACED, CHARAC
 import { loadWorld, type WorldMap } from "./world.js";
 import {
   dirAliases, findItemByName, findNpcInRoom, findUnclaimedIndex,
-  escapeMarkdownLinkLabel, escapeMarkdownLinkDest, escapeDialogueText,
+  escapeMarkdownLinkLabel, linkDest, escapeDialogueText,
   resolveAttack, formatAttackLine, getPlayerAttackBonus, getPlayerDamage, getPlayerAc,
   resetPlayerAfterDefeat, stripHtmlComments, buildInventoryState, TokenBucket,
   getHelpEntry, helpEntries, buildHelpBlock, buildHelpTable, buildHintBlock, buildLoreBlock,
   buildWorldBroadcastBlock,
   isValidCommand, buildHintContext, extractNarrativeDescription,
-  sanitizeRoomDescription, buildNarrativeImpression,
+  sanitizeRoomDescription, sanitizeUntrustedText, buildNarrativeImpression,
   buildTalkFillerMessages, buildStatsPayload,
   getClientIp, canAcceptFeedConnection,
   findDisplacedSessions, displaceSession, resolvePort, parseSeed, seedRandom, random,
@@ -1068,13 +1068,14 @@ async function handleHint(ws: WebSocket, session: PlayerSession): Promise<void> 
 
     const result = await generateHint(llmConfig, ctx);
     if (result) {
-      const validCommands = result.suggestedCommands.filter(isValidCommand);
+      // A backtick or line end would break the code span each command is shown in.
+      const validCommands = result.suggestedCommands.filter((c) => isValidCommand(c) && !/[`\r\n]/.test(c));
       send(ws, {
         v: 1,
         id: randomUUID(),
         type: "system",
         timestamp: new Date().toISOString(),
-        muddown: buildHintBlock(result.hint, validCommands),
+        muddown: buildHintBlock(sanitizeUntrustedText(result.hint), validCommands),
       });
       return;
     }
@@ -1138,7 +1139,7 @@ async function handleLore(ws: WebSocket, session: PlayerSession, query: string):
           id: randomUUID(),
           type: "system",
           timestamp: new Date().toISOString(),
-          muddown: buildLoreBlock(answer.answer, sources),
+          muddown: buildLoreBlock(sanitizeUntrustedText(answer.answer), sources),
         });
         return;
       }
@@ -1382,10 +1383,10 @@ function sendDialogueNode(ws: WebSocket, npc: NpcDefinition, nodeId: string, nod
     for (const resp of node.responses) {
       const label = escapeMarkdownLinkLabel(resp.text);
       if (resp.next === null) {
-        const dest = escapeMarkdownLinkDest(`cmd:talk ${npc.id} end`);
+        const dest = linkDest(`cmd:talk ${npc.id} end`);
         lines.push(`- ["${label}"](${dest})`);
       } else {
-        const dest = escapeMarkdownLinkDest(`cmd:talk ${npc.id} ${resp.next}`);
+        const dest = linkDest(`cmd:talk ${npc.id} ${resp.next}`);
         lines.push(`- ["${label}"](${dest})`);
       }
     }
@@ -1408,8 +1409,8 @@ function sanitizeLlmField(text: string): string {
 
 function sendLlmDialogue(ws: WebSocket, npc: NpcDefinition, result: GeneratedDialogue): void {
   const safeMood = sanitizeLlmField(result.mood).replace(/["\}]/g, "") || "neutral";
-  const safeSpeech = sanitizeLlmField(result.speech);
-  const safeNarrative = result.narrative ? sanitizeLlmField(result.narrative) : "";
+  const safeSpeech = sanitizeUntrustedText(result.speech);
+  const safeNarrative = result.narrative ? sanitizeUntrustedText(result.narrative) : "";
   const lines: string[] = [];
   lines.push(`:::dialogue{npc="${npc.id}" mood="${safeMood}"}`);
   lines.push(`> **${npc.name}** says, "${escapeDialogueText(safeSpeech)}"`);
@@ -1422,7 +1423,7 @@ function sendLlmDialogue(ws: WebSocket, npc: NpcDefinition, result: GeneratedDia
     lines.push("## Responses");
     for (const resp of result.responses) {
       const label = escapeMarkdownLinkLabel(resp);
-      const dest = escapeMarkdownLinkDest(`cmd:talk ${npc.id} ${resp}`);
+      const dest = linkDest(`cmd:talk ${npc.id} ${resp}`);
       lines.push(`- ["${label}"](${dest})`);
     }
   }
@@ -1602,7 +1603,7 @@ function handleAttack(ws: WebSocket, session: PlayerSession, arg: string): void 
   lines.push(`@${session.name} HP: ${session.hp}/${session.maxHp}`);
   lines.push("");
   lines.push("## Actions");
-  lines.push(`- [Attack](cmd:attack ${escapeMarkdownLinkDest(npc.id)})`);
+  lines.push(`- [Attack](${linkDest(`cmd:attack ${npc.id}`)})`);
   lines.push(`- [Flee](cmd:flee)`);
   lines.push(":::");
 
@@ -2029,7 +2030,7 @@ function handleCombine(ws: WebSocket, session: PlayerSession, arg: string): void
 }
 
 function broadcast(sender: PlayerSession, message: string): void {
-  const muddown = `**${sender.name}** says: "${message}"`;
+  const muddown = `**${sender.name}** says: "${sanitizeUntrustedText(message)}"`;
   for (const [ws, s] of sessions) {
     if (s.currentRoom === sender.currentRoom) {
       send(ws, {

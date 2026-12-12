@@ -140,6 +140,11 @@ export class LineReader {
   /** The summary the last line returned, until a summary line fills it in. Only the line straight after it can. */
   private summary: Summary | null = null;
 
+  /** Whether a code block is open: the next line is read as code or closes it. */
+  get inCode(): boolean {
+    return this.fence !== null;
+  }
+
   /** Read one Markdown line (no line end, escape sequences already removed). */
   line(text: string, ranges?: StyleRange[]): ReadResult {
     const result = this.read(text, ranges);

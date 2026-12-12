@@ -100,6 +100,11 @@ describe("renderMarkdownMessage", () => {
       '<h1 class="md-line">Hall</h1><p class="md-line"><span class="fg-1">red</span></p>');
     expect(html(":::system\nx\n:::")).toBe('<p class="md-line">x</p>');
   });
+  it("keeps a fence-shaped line inside a code block as a line of code", () => {
+    expect(html("```\n:::\n```")).toBe('<pre class="md-code"><div class="md-line md-code-line">:::</div></pre>');
+    expect(html("~~~\n:::system\n:::room{id=\"x\"}\n~~~\n:::")).toBe(
+      '<pre class="md-code"><div class="md-line md-code-line">:::system</div><div class="md-line md-code-line">:::room{id=&quot;x&quot;}</div></pre>');
+  });
   it("draws nothing for an empty message", () => { expect(html("")).toBe(""); });
 });
 

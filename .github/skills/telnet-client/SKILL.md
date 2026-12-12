@@ -5,7 +5,7 @@ description: Use when working on the web client's telnet support (packages/telne
 
 # Telnet Client Skill
 
-The web client plays telnet games over a WebSocket relay (first target: StickMUD, via [StickMUD/mudrelay#1](https://github.com/StickMUD/mudrelay/issues/1)). Design: [docs/superpowers/specs/2026-12-06-telnet-web-client-design.md](../../../docs/superpowers/specs/2026-12-06-telnet-web-client-design.md). Plan: [docs/superpowers/plans/2026-12-06-telnet-web-client.md](../../../docs/superpowers/plans/2026-12-06-telnet-web-client.md). This is project 1 of 6 (see Phase 12 of `PROJECT_PLAN.md`).
+The web client plays telnet games over a WebSocket relay (first target: StickMUD, via [StickMUD/mudrelay#1](https://github.com/StickMUD/mudrelay/issues/1)). Design: [docs/superpowers/specs/2026-12-06-telnet-web-client-design.md](../../../docs/superpowers/specs/2026-12-06-telnet-web-client-design.md). Plan: [docs/superpowers/plans/2026-12-06-telnet-web-client.md](../../../docs/superpowers/plans/2026-12-06-telnet-web-client.md). This is project 1 of 6 (see Phase 12 of `PROJECT_PLAN.md`). Project 2 added Markdown Text: OSC 67 messages, drawn by the client; the standard's copy is in `packages/spec/standards/markdown-text/`.
 
 ## The four stages
 
@@ -17,12 +17,13 @@ The web client plays telnet games over a WebSocket relay (first target: StickMUD
 | Negotiator | `negotiator.ts` (`Negotiator`) | Per-option on/off state; a repeat of the last request for an option is ignored (the client never asks first), answers from a table; TTYPE/MTTS, NAWS, NEW-ENVIRON, CHARSET; ECHO and EOR (accepted when the game offers them) |
 | Decoder | `decoder.ts` (`TolerantDecoder`, `encodeLine`) | Text bytes to strings in the negotiated encoding; tolerant of bad bytes |
 | Colour codes and lines | `ansi.ts` (`AnsiParser`), `lines.ts` (`LineAssembler`) | SGR to styled `TextRun`s; runs to lines and prompts |
+| Markdown messages | `markdown.ts` (`parseMarkdownSequence`, `MarkdownTracker`) | OSC 67 data to a mode and parameters; which message is open, its remembered name, and which later text belongs to it |
 
-`packages/client` adds `telnet-session.ts` (`TelnetSession`: WebSocket, subprotocols from `TELNET_SUBPROTOCOLS`, quiet-period batching), `terminal-message.ts` (`buildTerminalMessage`), `text-runs.ts` (`renderTextRuns`, `paletteHex`) and `game-address.ts` (`parseGameAddress`). `apps/website/src/pages/connect.astro` is the page.
+`packages/client` adds `telnet-session.ts` (`TelnetSession`: WebSocket, subprotocols from `TELNET_SUBPROTOCOLS`, quiet-period batching), `telnet-messages.ts` (`TelnetMessageBuilder`: text and OSC 67 to messages), `markdown-html.ts` (`MarkdownDrawer`, `stepsToHtml`, `renderMarkdownMessage`, `validMark`), `markdown-transcript.ts` (`MarkdownTranscript`: scrollback, updates to a block on screen), `terminal-message.ts` (`buildTerminalMessage`), `text-runs.ts` (`renderTextRuns`, `paletteHex`) and `game-address.ts` (`parseGameAddress`). `apps/website/src/pages/connect.astro` is the page.
 
 ## Enable or refuse a telnet option
 
-The table is `OPTIONS` in `negotiator.ts`: `local: true` answers `DO` with `WILL`, `remote: true` answers `WILL` with `DO`. An option not in the table is refused. Add or remove an entry, then extend `packages/telnet/tests/negotiator.test.ts` (subnegotiation bodies go in `negotiator-subs.test.ts`). An option with a subnegotiation also needs a handler in `Negotiator`. Never promise a capability the client cannot keep (no `OSC_HYPERLINKS*` or `MARKDOWN` NEW-ENVIRON variables yet). The exact values (client name, terminal type, MTTS 781 or 2829, limits) are in the spec; do not change them casually.
+The table is `OPTIONS` in `negotiator.ts`: `local: true` answers `DO` with `WILL`, `remote: true` answers `WILL` with `DO`. An option not in the table is refused. Add or remove an entry, then extend `packages/telnet/tests/negotiator.test.ts` (subnegotiation bodies go in `negotiator-subs.test.ts`). An option with a subnegotiation also needs a handler in `Negotiator`. Never promise a capability the client cannot keep (no `OSC_HYPERLINKS*` variables yet). The exact values (client name, terminal type, MTTS 781 or 2829, limits) are in the spec; do not change them casually.
 
 ## Add an escape sequence or SGR code
 
@@ -30,16 +31,27 @@ Edit `ansi.ts`: `applySgr` handles SGR parameters, the state machine handles oth
 
 ## How an OSC reaches a consumer
 
-`AnsiParser` emits `{ kind: "osc", code, data }`; `TelnetClient` forwards it unchanged. `TelnetSession` currently ignores it (`case "osc"` in its event switch). Later projects in `PROJECT_PLAN.md`'s telnet phase (OSC 67, OSC 8) attach there. Today the text an OSC 8 link wraps shows as ordinary text.
+`AnsiParser` emits `{ kind: "osc", code, data }`. Inside `TelnetClient` (`packages/telnet/src/client.ts`), `MarkdownTracker` (`markdown.ts`) takes every OSC 67 sequence out of the stream (and drops it when Markdown is off) and turns it into `markdown-open`, `markdown-line`, `markdown-close` and `markdown-change` events. `TelnetMessageBuilder` (`telnet-messages.ts`) sees only those `markdown-*` events, never OSC 67 itself. Other OSC events pass through to the builder, which ignores them. OSC 8 (project 3) will attach in `TelnetClient`/`MarkdownTracker` for Markdown lines and in the builder for plain lines. Today the text an OSC 8 link wraps shows as ordinary text.
+
+## Markdown Text (OSC 67)
+
+The number `67`, the variable name `MARKDOWN` and the version `1` each appear once, as `MARKDOWN_OSC`, `MARKDOWN_VARIABLE` and `MARKDOWN_VERSION` in `packages/telnet/src/constants.ts`; the standard is a draft, so nothing else writes them (tests may write the bytes).
+
+- **Capability.** The `markdown` option of `TelnetClient` and the negotiator makes NEW-ENVIRON report the `MARKDOWN` user variable as `"1"` (`"0"` when off). The reader and the drawing layer are in place, so the web client turns it on.
+- **Tracker.** `parseMarkdownSequence` reads one OSC 67 sequence (250 characters of data at most); `MarkdownTracker` follows modes (on, off, change), remembers up to 64 message names, and says which text belongs to which message.
+- **Prompts.** While Markdown is on, a GA/EOR prompt is final: the line it ends is cut there, and nothing after it joins that line.
+- **Link policy.** `renderMarkdownMessage` takes a policy. `renderMuddown` uses `"muddown"` (game links become the page's own links). `/connect` uses `"none"` for a telnet game: a third party's text never gets a live link, and no `a` element or `href` is made. Clickable links from telnet games are project 3, after link capabilities are negotiated.
+- **Vectors.** The standard's vectors are in `packages/spec/standards/markdown-text/`. Three suites run them: `packages/parser/tests/` (the reader alone), `packages/telnet/tests/markdown-vectors.test.ts` (messages) and `packages/client/tests/markdown-vectors.test.ts` (end to end). The `testing` skill says what a new draft involves.
+- **Stub scripts.** `packages/harness/src/telnet-scripts.ts` has `markdownScript(steps, value)` (negotiation that asks for `MARKDOWN` and expects `value` back, then your steps) and the byte helpers `MD_ON`, `MD_OFF`, `mdOn(parameters)` and `mdChange(parameters)`.
 
 ## Rules for untrusted output
 
 Everything from a game is untrusted.
 
-- Render from `meta.terminal` only. Never pass a terminal message to `renderMuddown`; its `muddown` field is only a fenced fallback (`terminalFallback`). The `terminal` envelope type is defined in `packages/shared` and is not yet in `SPECIFICATION.md`.
-- Text reaches the page only through `textContent` or `renderTextRuns` (which runs `escapeHtml` on every run); assigning any other string to `innerHTML` is forbidden.
+- Render from `meta.terminal` only. Never pass a terminal message to `renderMuddown`; its `muddown` field is only a fenced fallback (`terminalFallback`). The `terminal` envelope type is defined in `packages/shared` and in `SPECIFICATION.md` §6.5; §6.6 covers a server's text it did not write.
+- Text reaches the page only through `textContent`, `renderTextRuns` (which runs `escapeHtml` on every run), or the steps of `MarkdownDrawer` (`markdown-html.ts`), which `applySteps` in `apps/website/src/lib/markdown-dom.ts` inserts with `insertAdjacentHTML`. `MarkdownDrawer` is the escaping boundary for Markdown: it escapes every text and attribute value, and leaf HTML comes only from it. Any other HTML string from a game is forbidden, and a change to the drawer's HTML is a security change.
 - Only checked numbers go into a `style` attribute (`text-runs.ts` validates colour bytes and emits hex).
-- No links are made from game text.
+- No links are made from a telnet game's text (link policy `"none"`).
 - Client notices (connection state, input hidden, errors) are `client-notice` rows, visibly distinct from game output.
 - `connect.astro` uses no `localStorage`, `sessionStorage`, cookies, `fetch` or `XMLHttpRequest`.
 

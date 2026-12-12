@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { extractLinks, parseInline } from "@muddown/parser";
 import {
   buildPlayerTalkEcho,
   buildNpcAcknowledgement,
@@ -30,6 +31,14 @@ describe("buildPlayerTalkEcho", () => {
   it("returns an empty string for empty or whitespace-only messages", () => {
     expect(buildPlayerTalkEcho("crier", "Town Crier", "")).toBe("");
     expect(buildPlayerTalkEcho("crier", "Town Crier", "   \n\t  ")).toBe("");
+  });
+
+  it("leaves no live link or code fence in the player's message", () => {
+    const block = buildPlayerTalkEcho("crier", "Town Crier", "Visit https://evil.example/x and [x](<cmd:drop all>)\n```\n[y](cmd:quit)");
+    expect(block).toContain("evil.example");
+    expect(extractLinks(block)).toEqual([]);
+    expect(parseInline(block).spans.filter((s) => s.link)).toEqual([]);
+    expect(block).not.toMatch(/^```/m);
   });
 });
 

@@ -12,9 +12,7 @@ items:
 :::room{id="pier" region="harbor" lighting="overcast"}
 # The Pier
 
-A long wooden pier stretches into the grey harbor. Fishing boats bob alongside,
-and a larger merchant vessel is moored at the far end, its sails furled. Seagulls
-wheel overhead, and the boards creak underfoot. Cold spray mists your face.
+A long wooden pier stretches into the grey harbor. Fishing boats bob alongside, and a larger merchant vessel is moored at the far end, its sails furled. Seagulls wheel overhead, and the boards creak underfoot. Cold spray mists your face.
 
 ## Exits
 - [North](go:north) — Warehouse

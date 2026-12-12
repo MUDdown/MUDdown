@@ -11,8 +11,7 @@ items:
 :::room{id="guard-tower" region="northkeep" lighting="bright"}
 # Guard Tower
 
-A small circular room atop the gate tower. Arrow slits look out over the
-northern road and the town below. A cold wind whistles through the stones.
+A small circular room atop the gate tower. Arrow slits look out over the northern road and the town below. A cold wind whistles through the stones.
 
 ## Exits
 - [Down](go:down) — The Iron Gate

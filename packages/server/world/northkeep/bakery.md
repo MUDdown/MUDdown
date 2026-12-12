@@ -11,9 +11,7 @@ items:
 :::room{id="bakery" region="northkeep" lighting="warm"}
 # Bakery Lane
 
-The narrow lane is filled with the heavenly aroma of baking bread. A stout
-halfling woman tends a brick oven through an open shop front. Flour dusts
-every surface.
+The narrow lane is filled with the heavenly aroma of baking bread. A stout halfling woman tends a brick oven through an open shop front. Flour dusts every surface.
 
 ## Exits
 - [West](go:west) — Town Square

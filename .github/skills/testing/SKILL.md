@@ -164,6 +164,18 @@ beforeAll(() => {
 
 Tests that need a running server and the WebSocket protocol belong in the end-to-end suites instead; see the `e2e-harness` skill.
 
+## Markdown Text Vectors
+
+The standard's copy and test vectors live in `packages/spec/standards/markdown-text/` (`markdown-test-vectors.json`, `VECTORS.md`); do not edit them. Three suites run the same vectors at different depths:
+
+| Suite | What it checks |
+|-------|----------------|
+| `packages/parser/tests/` (`tests/vectors.ts` has the helpers) | The reader alone, one vector at a time |
+| `packages/telnet/tests/markdown-vectors.test.ts` | Messages from OSC 67 and text |
+| `packages/client/tests/markdown-vectors.test.ts` | End to end, through to the drawn result |
+
+A new draft of the standard: replace the files in that directory (the standard, `VECTORS.md`, `markdown-test-vectors.json`, `README.md`), run the three suites, and take each failure to the reader, the tracker or the drawing layer, not to the vector. Update the counts the suites state if the vector list grew.
+
 ## Key Conventions
 
 1. **New helpers go in `helpers.ts`** — exported pure functions that are easy to unit test.

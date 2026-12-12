@@ -87,7 +87,14 @@ The `:::room{...}` opening fence must include:
 - `go:north` — Movement links (used in Exits section)
 - `npc:id` — NPC reference links (used in Present section)
 - `item:id` — Item reference links (used in Items section)
-- `cmd:command` — Arbitrary command links (e.g., `cmd:examine anvil`)
+- `cmd:command` — Arbitrary command links (e.g., `[Examine](<cmd:examine anvil>)`; a target with a space goes between angle brackets)
+
+## Markdown Text World Rules
+
+MUDdown's Markdown is the Markdown Text dialect, and `world-integrity.test.ts` enforces two rules on room bodies:
+
+- **One line for each paragraph.** Do not hard-wrap prose: every newline is a line break in the dialect, and a wrapped paragraph fails the test.
+- **Angle brackets around a spaced target.** A game link whose target has a space is written `[label](<scheme:target with space>)`; without the brackets the test fails.
 
 ## Region Organization
 
