@@ -9,6 +9,6 @@ export type { TestServer, SeedCharacterInput, SeededCharacter } from "./test-ser
 export { startStaticSite } from "./static-site.js";
 export { startTelnetStub } from "./telnet-stub.js";
 export type { StubStep, TelnetStub, TelnetStubOptions } from "./telnet-stub.js";
-export { loginScript } from "./telnet-scripts.js";
+export { loginScript, markdownScript, MD_ON, MD_OFF, mdOn, mdChange } from "./telnet-scripts.js";
 export { startRelay } from "./relay.js";
 export type { Relay, RelayOptions } from "./relay.js";

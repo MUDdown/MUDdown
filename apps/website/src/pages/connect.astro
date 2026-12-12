@@ -32,6 +32,7 @@ import Base from "../layouts/Base.astro";
         <button id="connect-back" type="button" hidden>Choose another game</button>
       </div>
       <div id="connect-output" role="log" aria-live="polite" tabindex="0"></div>
+      <div id="connect-announce" class="visually-hidden" role="status"></div>
       <div id="connect-input-row">
         <span id="connect-prompt" aria-hidden="true">&gt;</span>
         <input
@@ -46,8 +47,10 @@ import Base from "../layouts/Base.astro";
   </section>
 
   <script>
-    import { CommandHistory, TelnetSession, parseGameAddress, renderTextRuns } from "@muddown/client";
-    import { MAX_SCROLLBACK_LINES, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
+    import { CommandHistory, MarkdownTranscript, TelnetSession, parseGameAddress, renderTextRuns } from "@muddown/client";
+    import { MAX_SCROLLBACK_LINES, SCROLLBACK_LINE, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
+    import { applySteps, setMark } from "../lib/markdown-dom.ts";
+    import type { BlockCursor } from "../lib/markdown-dom.ts";
     import { TELNET_GAMES } from "../data/telnet-games.ts";
 
     interface Target {
@@ -68,6 +71,7 @@ import Base from "../layouts/Base.astro";
     const back = document.getElementById("connect-back")!;
     const output = document.getElementById("connect-output")!;
     const input = document.querySelector<HTMLInputElement>("#connect-input")!;
+    const announcer = document.getElementById("connect-announce")!;
 
     let session: TelnetSession | null = null;
     let target: Target | null = null;
@@ -75,6 +79,17 @@ import Base from "../layouts/Base.astro";
     let history = new CommandHistory();
     let size = { cols: 0, rows: 0 };
     const blocks = new Map<string, HTMLElement>();
+    // A telnet game's links are never made live.
+    let transcript = new MarkdownTranscript({ links: "none" });
+    /** The cursor of the block each Markdown message's latest part went to, by the message's id. */
+    const cursors = new Map<string, BlockCursor>();
+    /** The first block of each Markdown message still on screen, which holds its mark, by the message's id. */
+    const firsts = new Map<string, HTMLElement>();
+    /**
+     * The open Markdown message's next block, when the transcript has started one that the page has not made
+     * because its parts drew nothing so far. `first` says the message has no block yet, so this one takes its mark.
+     */
+    let due: { message: string; first: boolean; mark?: string } | null = null;
 
     // ── Choosing a game ─────────────────────────────────────────────
 
@@ -130,11 +145,20 @@ import Base from "../layouts/Base.astro";
     function update(change: () => void): void {
       const following = output.scrollHeight - output.scrollTop - output.clientHeight <= 4;
       change();
-      let lines = output.getElementsByClassName("term-line").length;
+      let lines = output.querySelectorAll(SCROLLBACK_LINE).length;
       while (lines > MAX_SCROLLBACK_LINES && output.firstElementChild) {
         const oldest = output.firstElementChild;
-        lines -= oldest.getElementsByClassName("term-line").length;
-        if (oldest instanceof HTMLElement && oldest.dataset.id !== undefined) blocks.delete(oldest.dataset.id);
+        lines -= oldest.querySelectorAll(SCROLLBACK_LINE).length;
+        if (oldest instanceof HTMLElement && oldest.dataset.id !== undefined) {
+          blocks.delete(oldest.dataset.id);
+          if (firsts.get(oldest.dataset.id) === oldest) firsts.delete(oldest.dataset.id);
+        }
+        // A message whose latest block scrolls away can no longer be added to.
+        for (const [id, cursor] of cursors) {
+          if (!oldest.contains(cursor.root)) continue;
+          cursors.delete(id);
+          transcript.forget(id);
+        }
         oldest.remove();
       }
       if (following) output.scrollTop = output.scrollHeight;
@@ -145,6 +169,7 @@ import Base from "../layouts/Base.astro";
       row.className = "client-notice";
       row.textContent = text;
       update(() => output.append(row));
+      transcript.shown("other");
     }
 
     function echo(text: string): void {
@@ -169,6 +194,7 @@ import Base from "../layouts/Base.astro";
         block.append(line);
         output.append(block);
       });
+      transcript.shown("other");
     }
 
     function setStatus(state: string): void {
@@ -223,13 +249,77 @@ import Base from "../layouts/Base.astro";
       size = measure();
 
       const current: TelnetSession = new TelnetSession(
-        { url: next.url, cols: size.cols, rows: size.rows, encoding: next.encoding },
+        { url: next.url, cols: size.cols, rows: size.rows, encoding: next.encoding, markdown: true },
         {
           onOpen: () => {
             notice(`Connected to ${next.host}.`);
             setStatus("Connected");
           },
           onMessage: (message) => {
+            if (message.type === "narrative") {
+              const part = transcript.part(message);
+              if (part.first) {
+                // A message that drew nothing has no block, so nothing on screen can change it.
+                if (due?.first === true) transcript.forget(due.message);
+                due = { message: part.message, first: true, mark: part.mark };
+              } else if (!part.sameBlock && due === null) {
+                due = { message: part.message, first: false };
+              }
+              // A part that draws nothing makes no block; the message's next part that draws something starts it.
+              if (part.steps.length === 0) return;
+              const start = due;
+              due = null;
+              update(() => {
+                // A part goes into the block of the part before it, or starts a new block.
+                const previous = cursors.get(part.message);
+                let cursor = start === null ? previous : undefined;
+                if (cursor === undefined) {
+                  const block = document.createElement("div");
+                  block.className = "md-block";
+                  block.dataset.id = part.message;
+                  const body = document.createElement("div");
+                  body.className = "md-body";
+                  block.append(body);
+                  if (start?.first === true) {
+                    firsts.set(part.message, block);
+                    if (start.mark !== undefined) setMark(block, start.mark);
+                  }
+                  output.append(block);
+                  cursor = { root: body, open: [] };
+                  cursors.set(part.message, cursor);
+                }
+                applySteps(cursor, part.steps, previous);
+              });
+              return;
+            }
+            if (message.type === "update") {
+              // A change redraws a mark or a task box of a message still on screen, and nothing else.
+              const change = transcript.change(message);
+              if (change === null) return;
+              // A message whose first part drew nothing has no block yet; its first block takes the newest mark.
+              if (due?.first === true && due.message === change.message && change.mark !== undefined) due.mark = change.mark;
+              const own = [...output.querySelectorAll<HTMLElement>(".md-block")].filter((block) => block.dataset.id === change.message);
+              if (own.length === 0) return;
+              // The mark sits beside the message's first line; once that block has scrolled away there is nothing to redraw.
+              const first = firsts.get(change.message);
+              if (change.mark !== undefined && first !== undefined) setMark(first, change.mark);
+              const said: string[] = [];
+              for (const { task, done } of change.tasks) {
+                for (const block of own) {
+                  const item = block.querySelector(`[data-task="${task}"] > .md-item-text`);
+                  const box = item?.querySelector(":scope > .md-box");
+                  if (!item || !box) continue;
+                  // A check the box already shows changes nothing, and is not announced again.
+                  if (box.getAttribute("data-state") === (done ? "done" : "open")) break;
+                  box.setAttribute("data-state", done ? "done" : "open");
+                  box.setAttribute("aria-label", done ? "done" : "not done");
+                  said.push(`${done ? "Task done" : "Task not done"}: ${item.textContent ?? ""}`);
+                  break;
+                }
+              }
+              if (said.length > 0) announcer.textContent = said.join(". ");
+              return;
+            }
             if (message.type !== "terminal") return;
             const { lines, prompt, replaces } = message.meta.terminal;
             const block = document.createElement("div");
@@ -246,6 +336,7 @@ import Base from "../layouts/Base.astro";
                 output.append(block);
               }
             });
+            transcript.shown(prompt ? "prompt" : "other");
           },
           onInputHidden: (hidden) => {
             const wasHidden = inputHidden;
@@ -285,6 +376,11 @@ import Base from "../layouts/Base.astro";
       target = null;
       output.replaceChildren();
       blocks.clear();
+      cursors.clear();
+      firsts.clear();
+      due = null;
+      announcer.textContent = "";
+      transcript = new MarkdownTranscript({ links: "none" });
       input.value = "";
       setInputHidden(false);
       status.textContent = "";

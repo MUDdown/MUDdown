@@ -26,6 +26,25 @@
   --conformance-interactive-fg: #8ab4f8;
   --conformance-full-bg: #1a3a2a;
   --conformance-full-fg: #6fcf97;
+  /* Message marks on /connect. Each also has a spoken name, so colour never carries the meaning alone. */
+  --mark-neutral: var(--text-dim);
+  --mark-ok: var(--green);
+  --mark-info: var(--accent);
+  --mark-warn: var(--yellow);
+  --mark-error: var(--red);
+  --mark-busy: var(--purple);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1157,7 +1176,8 @@ body:has(.play-section) footer {
 #connect-output {
   flex: 1;
   overflow-y: auto;
-  padding: 0.5rem 1rem;
+  /* The left padding holds a 1.25rem gutter from the start, so text never moves when a message's first mark arrives. */
+  padding: 0.5rem 1rem 0.5rem 2.25rem;
   line-height: 1.4;
 }
 
@@ -1248,4 +1268,166 @@ body:has(.play-section) footer {
   color: var(--text);
   background-color: rgba(255, 255, 255, 0.06);
   border-left: 3px solid var(--accent);
+}
+
+/* ── Connect page: a game's Markdown ────────── */
+/* Text outside .md-block stays fixed-width. Colour a game sent is set on a span inside these elements, so it wins. */
+
+#connect-output .md-block {
+  /* Lines between table cells, under rules and beside quotes: about 4.3:1 against the surface. */
+  --md-rule: color-mix(in srgb, var(--text) 55%, var(--bg-surface));
+  /* Shading behind striped rows: a tint, so the text on it keeps its contrast. */
+  --md-stripe: color-mix(in srgb, var(--text) 9%, var(--bg-surface));
+  position: relative;
+  margin: 0.2rem 0;
+}
+
+/* A message's mark: a dot in the gutter beside its first line. The gutter is the 1.25rem left of the block. */
+#connect-output .md-block[data-mark="neutral"] { --mark: var(--mark-neutral); }
+#connect-output .md-block[data-mark="ok"] { --mark: var(--mark-ok); }
+#connect-output .md-block[data-mark="info"] { --mark: var(--mark-info); }
+#connect-output .md-block[data-mark="warn"] { --mark: var(--mark-warn); }
+#connect-output .md-block[data-mark="error"] { --mark: var(--mark-error); }
+#connect-output .md-block[data-mark="busy"] { --mark: var(--mark-busy); }
+#connect-output .md-mark {
+  position: absolute;
+  z-index: 1;
+  left: -0.925rem;
+  top: calc(0.75em - 0.3rem);
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background-color: var(--mark, var(--mark-neutral));
+}
+/* Work in progress: a ring that pulses, and keeps still when the system asks for reduced motion. */
+#connect-output .md-block[data-mark="busy"] > .md-mark {
+  background-color: var(--bg-surface);
+  border: 0.14rem solid var(--mark);
+  animation: md-mark-pulse 1.6s ease-in-out infinite;
+}
+@keyframes md-mark-pulse {
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #connect-output .md-block[data-mark="busy"] > .md-mark { animation: none; }
+}
+/* Marked messages that follow one another are joined by a line from dot to dot; anything between breaks it. */
+#connect-output .md-block[data-mark] + .md-block[data-mark]::before,
+#connect-output .md-block[data-mark]:has(+ .md-block[data-mark])::after {
+  content: "";
+  position: absolute;
+  left: calc(-0.625rem - 1px);
+  width: 2px;
+  background-color: var(--md-rule);
+}
+/* From the bottom of the block above, across the margin between them, to this block's dot. */
+#connect-output .md-block[data-mark] + .md-block[data-mark]::before {
+  top: -0.2rem;
+  height: calc(0.2rem + 0.75em);
+}
+/* From this block's dot to its bottom. */
+#connect-output .md-block[data-mark]:has(+ .md-block[data-mark])::after {
+  top: 0.75em;
+  bottom: 0;
+}
+#connect-output .md-body {
+  font-family: var(--font-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#connect-output .md-body code,
+#connect-output .md-code { font-family: var(--font-mono); }
+
+#connect-output .md-body :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--text-bright);
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0.45em 0 0.2em;
+}
+#connect-output .md-body h1 { font-size: 2em; }
+#connect-output .md-body h2 { font-size: 1.5em; }
+#connect-output .md-body h3 { font-size: 1.25em; }
+#connect-output .md-body h4 { font-size: 1em; }
+#connect-output .md-body h5 { font-size: 0.875em; }
+#connect-output .md-body h6 { font-size: 0.85em; }
+
+#connect-output .md-blank { height: 0.6em; }
+#connect-output .md-body hr {
+  border: none;
+  border-top: 1px solid var(--md-rule);
+  margin: 0.5em 0;
+}
+
+#connect-output .md-body blockquote {
+  border-left: 3px solid var(--md-rule);
+  padding-left: 0.75em;
+}
+
+#connect-output .md-body :is(ul, ol) { padding-left: 1.5em; }
+/* An item carried on from an earlier block already has its marker there. */
+#connect-output .md-body li.md-continued { list-style: none; }
+#connect-output .md-body li.md-task { list-style: none; }
+
+/* A task box: a hollow square when open, the same square with a tick when done. */
+#connect-output .md-box {
+  display: inline-block;
+  position: relative;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.45em;
+  vertical-align: -0.1em;
+  border: 0.1em solid currentColor;
+  border-radius: 0.15em;
+}
+#connect-output .md-box[data-state="done"]::after {
+  content: "";
+  position: absolute;
+  left: 0.22em;
+  top: 0.02em;
+  width: 0.25em;
+  height: 0.5em;
+  border: solid currentColor;
+  border-width: 0 0.13em 0.13em 0;
+  transform: rotate(45deg);
+}
+
+#connect-output .md-code {
+  white-space: pre;
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 0.3em 0;
+  padding: 0.4em 0.75em;
+  font-size: inherit;
+  line-height: 1.4;
+  border-radius: 4px;
+}
+
+#connect-output .md-table {
+  border-collapse: collapse;
+  margin: 0.3em 0;
+  max-width: 100%;
+}
+#connect-output .md-table :is(th, td) {
+  padding: 0.15em 0.75em;
+  text-align: left;
+  vertical-align: top;
+}
+#connect-output .md-table th { color: var(--text-bright); font-weight: 600; }
+#connect-output .md-table .md-left { text-align: left; }
+#connect-output .md-table .md-center { text-align: center; }
+#connect-output .md-table .md-right { text-align: right; }
+/* `rows` is the look of a table that has no hint. */
+#connect-output .md-table:is(:not([data-grid]), [data-grid="rows"], [data-grid="all"]) tr { border-bottom: 1px solid var(--md-rule); }
+#connect-output .md-table:is([data-grid="cols"], [data-grid="all"]) :is(th, td) + :is(th, td) { border-left: 1px solid var(--md-rule); }
+#connect-output .md-table[data-grid="all"] { border: 1px solid var(--md-rule); }
+#connect-output .md-table[data-stripes="rows"] tbody tr:nth-child(even) { background-color: var(--md-stripe); }
+
+#connect-output .md-section > summary { cursor: pointer; }
+#connect-output .md-section > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A section's lines, and the same section carried on in a later block, sit beside one rule. */
+#connect-output .md-section > :not(summary),
+#connect-output .md-section-rest {
+  border-left: 1px solid var(--md-rule);
+  padding-left: 0.75em;
+  margin-left: 0.3em;
 }
