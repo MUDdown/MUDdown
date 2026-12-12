@@ -15,8 +15,14 @@ export type DrawStep =
   | { op: "drop" }                                                // remove the leaf added last, from the current container
   | { op: "dropPrevious" };                                       // remove the leaf added last to the message's previous block; comes before any leaf of this block
 
-export type LinkPolicy = "muddown" | "none";
-export interface DrawerOptions { links: LinkPolicy; table?: TableHints }
+export type LinkPolicy = "muddown" | "none" | "osc8";
+export interface TelnetLinks {
+  /** The key for a Markdown link, or null when its destination gives no record. */
+  fromMarkdown(link: MarkdownLink): string | null;
+  /** Whether an OSC 8 key has a record. */
+  has(key: string): boolean;
+}
+export interface DrawerOptions { links: LinkPolicy; telnetLinks?: TelnetLinks; table?: TableHints }
 
 type OpenStep = Extract<DrawStep, { op: "open" }>;
 
@@ -72,14 +78,33 @@ function spanHtml(text: string, span: MarkdownSpan): string {
   return out;
 }
 
-/** A line's text with its spans drawn. Spans of one link, which follow one another, are drawn inside one `a`. */
-function inlineHtml(text: string, spans: readonly MarkdownSpan[] | undefined, links: LinkPolicy): string {
+/** What groups consecutive spans into one link: a Markdown link, or under `osc8` an OSC 8 key. */
+function linkOf(span: MarkdownSpan, links: LinkPolicy): MarkdownLink | string | undefined {
+  return span.link ?? (links === "osc8" ? span.style?.link : undefined);
+}
+
+/** The key a link group is drawn with under the `osc8` policy, or null for none. A Markdown link takes the place of an OSC 8 key. */
+function telnetKey(span: MarkdownSpan, telnet: TelnetLinks): { key: string; markdown: boolean } | null {
+  if (span.link !== undefined) {
+    const key = telnet.fromMarkdown(span.link);
+    return key === null ? null : { key, markdown: true };
+  }
+  const key = span.style?.link;
+  return key !== undefined && telnet.has(key) ? { key, markdown: false } : null;
+}
+
+/**
+ * A line's text with its spans drawn. Spans of one link, which follow one another, are drawn inside one
+ * `a` (policy `muddown`) or one keyed `span` (policy `osc8`). Keys drawn are added to `keys`.
+ */
+function inlineHtml(text: string, spans: readonly MarkdownSpan[] | undefined, links: LinkPolicy, telnet?: TelnetLinks, keys?: string[]): string {
   const list = spans ?? [];
   let out = "";
   let at = 0;
   for (let i = 0; i < list.length; ) {
-    const link = list[i].link;
-    const from = Math.max(at, list[i].start);
+    const first = list[i];
+    const link = linkOf(first, links);
+    const from = Math.max(at, first.start);
     out += escapeHtml(text.slice(at, from));
     at = from;
     let body = "";
@@ -89,8 +114,16 @@ function inlineHtml(text: string, spans: readonly MarkdownSpan[] | undefined, li
       const end = Math.max(start, span.start + span.length);
       body += escapeHtml(text.slice(at, start)) + spanHtml(text.slice(start, end), span);
       at = end;
-    } while (link !== undefined && i < list.length && list[i].link === link);
-    const open = link !== undefined && links === "muddown" ? linkTag(link) : null;
+    } while (link !== undefined && i < list.length && linkOf(list[i], links) === link);
+    if (links === "osc8") {
+      const found = telnet === undefined ? null : telnetKey(first, telnet);
+      if (found !== null) {
+        keys?.push(found.key);
+        out += `<span class="${found.markdown ? "osc-link md-link" : "osc-link"}" data-link="${escapeHtml(found.key)}">${body}</span>`;
+        continue;
+      }
+    }
+    const open = first.link !== undefined && links === "muddown" ? linkTag(first.link) : null;
     out += open === null ? body : `${open}${body}</a>`;
   }
   return out + escapeHtml(text.slice(at));
@@ -99,6 +132,7 @@ function inlineHtml(text: string, spans: readonly MarkdownSpan[] | undefined, li
 /** Draws line records as steps, each record after everything drawn so far. */
 export class MarkdownDrawer {
   private readonly links: LinkPolicy;
+  private readonly telnetLinks: TelnetLinks | undefined;
   private readonly tableAttrs: Record<string, string> = { class: "md-table" };
   private readonly rowHeaders: boolean;
   private taskCount = 0;
@@ -120,6 +154,7 @@ export class MarkdownDrawer {
 
   constructor(options: DrawerOptions) {
     this.links = options.links;
+    this.telnetLinks = options.telnetLinks;
     const { grid, stripes, rowHeaders } = options.table ?? {};
     if (GRIDS.some((value) => value === grid) && grid !== undefined) this.tableAttrs["data-grid"] = grid;
     if (STRIPES.some((value) => value === stripes) && stripes !== undefined) this.tableAttrs["data-stripes"] = stripes;
@@ -171,23 +206,30 @@ export class MarkdownDrawer {
       case "rule":
         return this.leaf(path, '<hr class="md-line">', steps);
       case "paragraph":
-        return this.leaf(path, `<p class="md-line">${inlineHtml(line.text, line.spans, this.links)}</p>`, steps);
+        return this.leaf(path, `<p class="md-line">${this.inline(line)}</p>`, steps);
       case "heading":
-        return this.leaf(path, `<h${line.level} class="md-line">${inlineHtml(line.text, line.spans, this.links)}</h${line.level}>`, steps);
+        return this.leaf(path, `<h${line.level} class="md-line">${this.inline(line)}</h${line.level}>`, steps);
       case "item": {
-        const box = line.task === undefined ? "" : `<span class="md-box" role="img" data-state="${line.task}" aria-label="${line.task === "open" ? "not done" : "done"}"></span>`;
-        return this.leaf(path, `<span class="md-line md-item-text">${box}${inlineHtml(line.text, line.spans, this.links)}</span>`, steps);
+        const keys: string[] = [];
+        const text = this.inline(line, keys);
+        const link = keys.length > 0 ? ` data-link="${escapeHtml(keys[0])}"` : "";
+        const box = line.task === undefined ? "" : `<span class="md-box" role="img" data-state="${line.task}" aria-label="${line.task === "open" ? "not done" : "done"}"${link}></span>`;
+        return this.leaf(path, `<span class="md-line md-item-text">${box}${text}</span>`, steps);
       }
       case "continuation":
-        return this.leaf(path, `<p class="md-line md-continuation">${inlineHtml(line.text, line.spans, this.links)}</p>`, steps);
+        return this.leaf(path, `<p class="md-line md-continuation">${this.inline(line)}</p>`, steps);
       case "code":
         return this.leaf(path, `<div class="md-line md-code-line">${line.text === "" ? "<br>" : inlineHtml(line.text, line.spans, "none")}</div>`, steps);
       case "summary": {
-        const text = inlineHtml(line.text, line.spans, this.links);
+        const text = this.inline(line);
         if (orphan) return this.leaf(path, `<p class="md-line">${text}</p>`, steps);
         return this.leaf(path, `<summary class="md-line">${line.text === "" ? "Details" : text}</summary>`, steps);
       }
     }
+  }
+
+  private inline(line: { text: string; spans?: readonly MarkdownSpan[] }, keys?: string[]): string {
+    return inlineHtml(line.text, line.spans, this.links, this.telnetLinks, keys);
   }
 
   /** A header starts a table; a row carries on the open one. */
@@ -213,7 +255,7 @@ export class MarkdownDrawer {
   }
 
   private cellHtml(open: string, tag: string, cell: MarkdownCell, align: ColumnAlign | undefined): string {
-    return `<${open}${ALIGN_CLASS[align ?? "none"]}>${inlineHtml(cell.text, cell.spans, this.links)}</${tag}>`;
+    return `<${open}${ALIGN_CLASS[align ?? "none"]}>${this.inline(cell)}</${tag}>`;
   }
 
   /** The sections around a record. A summary opens a section unless it fills in the one opened last. */
@@ -342,8 +384,8 @@ export function validStyles(value: unknown, lines: number): StyleRange[][] | und
 const CONTAINER_FENCES = [/^:::[\w-]+\{[^}]*\}\s*$/, /^:::[\w-]+\s*$/, /^:::\s*$/];
 
 /** Draw one whole message: remove container fence lines outside code blocks, read every line, end, draw. */
-export function renderMarkdownMessage(muddown: string, options: { links?: LinkPolicy; styles?: StyleRange[][]; table?: TableHints } = {}): string {
-  const drawer = new MarkdownDrawer({ links: options.links ?? "none", table: options.table });
+export function renderMarkdownMessage(muddown: string, options: { links?: LinkPolicy; telnetLinks?: TelnetLinks; styles?: StyleRange[][]; table?: TableHints } = {}): string {
+  const drawer = new MarkdownDrawer({ links: options.links ?? "none", telnetLinks: options.telnetLinks, table: options.table });
   const reader = new LineReader();
   const steps: DrawStep[] = [];
   const styles = validStyles(options.styles, muddown.split(/\r?\n/).length);

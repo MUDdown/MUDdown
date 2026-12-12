@@ -1,8 +1,10 @@
-import type { MessageMark, ServerMessage, TableHints, UpdateMessage } from "@muddown/shared";
+import type { LinkPresets, LinkRecord, LinkTable, MarkdownLink, MessageMark, ServerMessage, TableHints, UpdateMessage } from "@muddown/shared";
 import { LineReader } from "@muddown/parser";
 import type { ReadResult } from "@muddown/parser";
+import { readLink } from "@muddown/telnet";
+import type { LinkFeature } from "@muddown/telnet";
 import { MarkdownDrawer, isCount, isObject, validMark, validStyles } from "./markdown-html.js";
-import type { DrawStep, LinkPolicy } from "./markdown-html.js";
+import type { DrawStep, LinkPolicy, TelnetLinks } from "./markdown-html.js";
 
 /** A block holds at most this many lines, so that the page can trim it. */
 const MAX_BLOCK_LINES = 1000;
@@ -14,6 +16,7 @@ export interface MarkdownPart {
   steps: DrawStep[];
   results: ReadResult[];      // what the reader returned, line by line
   mark?: MessageMark;         // first part only; validated
+  links: LinkTable;           // every record drawn in this part, OSC 8 and Markdown
 }
 
 export interface MarkdownChange { message: string; mark?: MessageMark | "none"; tasks: Array<{ task: number; done: boolean }> }
@@ -23,10 +26,48 @@ interface Current {
   message: string;
   reader: LineReader;
   drawer: MarkdownDrawer;
+  /** The links of the part being drawn. */
+  links: PartLinks;
   /** Lines in the block the last part went to. */
   blockLines: number;
   /** Something was shown since the last part. */
   shownSince: boolean;
+}
+
+/** The records of one part: those of its OSC 8 keys and of its Markdown links, drawn so far. */
+class PartLinks implements TelnetLinks {
+  table: LinkTable = {};
+  private source: LinkTable = {};
+  private presets: LinkPresets | undefined;
+
+  constructor(private readonly features: ReadonlySet<LinkFeature>, private readonly counter: { next: number }) {}
+
+  /** The next part's envelope: its OSC 8 records and the presets in force for its Markdown links. */
+  begin(meta: ServerMessage["meta"]): void {
+    this.table = {};
+    this.source = isObject(meta?.links) ? meta.links : {};
+    this.presets = isObject(meta?.presets) ? meta.presets : undefined;
+  }
+
+  has(key: string): boolean {
+    if (!Object.hasOwn(this.source, key)) return false;
+    this.table[key] = this.source[key];
+    return true;
+  }
+
+  fromMarkdown(link: MarkdownLink): string | null {
+    const record = readLink(link.destination, { features: this.features, presets: this.presets });
+    if (record === null) return null;
+    const key = `md${++this.counter.next}`;
+    this.table[key] = this.features.has("OSC_HYPERLINKS_TOOLTIP") ? withTitle(record, link.title) : record;
+    return key;
+  }
+}
+
+/** A Markdown title is the tooltip unless the destination's configuration gave one. */
+function withTitle(record: LinkRecord, title: string | undefined): LinkRecord {
+  if (title === undefined || title === "" || record.config?.tooltip !== undefined) return record;
+  return { ...record, config: { ...record.config, tooltip: title } };
 }
 
 /** The table hints a value holds, keeping only the values the standard defines. */
@@ -54,12 +95,16 @@ function taskNumbers(value: unknown, count: number): Set<number> {
  */
 export class MarkdownTranscript {
   private readonly links: LinkPolicy;
+  private readonly features: ReadonlySet<LinkFeature>;
+  /** Markdown links drawn so far, over every message. */
+  private readonly counter = { next: 0 };
   private current: Current | null = null;
   /** Task count of each message, by its first envelope's id. */
   private readonly tasks = new Map<string, number>();
 
-  constructor(options: { links: LinkPolicy }) {
+  constructor(options: { links: LinkPolicy; features?: ReadonlySet<LinkFeature> }) {
     this.links = options.links;
+    this.features = options.features ?? new Set();
   }
 
   /** A narrative message from a telnet game. */
@@ -74,10 +119,12 @@ export class MarkdownTranscript {
     let sameBlock = false;
     if (current === null || continues === undefined || continues !== current.message) {
       current?.reader.end();
+      const links = new PartLinks(this.features, this.counter);
       current = {
         message: message.id,
         reader: new LineReader(),
-        drawer: new MarkdownDrawer({ links: this.links, table: validTable(meta?.table) }),
+        drawer: new MarkdownDrawer({ links: this.links, telnetLinks: links, table: validTable(meta?.table) }),
+        links,
         blockLines: texts.length,
         shownSince: false,
       };
@@ -91,6 +138,7 @@ export class MarkdownTranscript {
       sameBlock = true;
     }
     current.shownSince = false;
+    current.links.begin(meta);
 
     const steps: DrawStep[] = [];
     const results: ReadResult[] = [];
@@ -101,7 +149,7 @@ export class MarkdownTranscript {
     });
     this.tasks.set(current.message, current.drawer.tasks);
 
-    const part: MarkdownPart = { message: current.message, first, sameBlock, steps, results };
+    const part: MarkdownPart = { message: current.message, first, sameBlock, steps, results, links: current.links.table };
     if (first) {
       const mark = validMark(meta?.mark);
       if (mark !== undefined) part.mark = mark;
