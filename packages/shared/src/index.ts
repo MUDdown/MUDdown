@@ -115,7 +115,7 @@ export interface ServerMessage {
   muddown: string;
   meta?: {
     inventoryState?: WireInventoryState; commandId?: string; commandDone?: true; ready?: true;
-    styles?: StyleRange[][];   // for each line of muddown, ranges that carry colour or an OSC 8 address
+    styles?: StyleRange[][];   // for each line of muddown, ranges that carry colour or an OSC 8 link key
     mark?: MessageMark;
     table?: TableHints;
     continues?: string;        // id of the first envelope of the message this one carries on

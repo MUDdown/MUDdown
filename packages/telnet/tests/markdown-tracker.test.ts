@@ -324,7 +324,7 @@ describe("MarkdownTracker links and presets", () => {
     expect(line?.ranges).toEqual([{ start: 0, length: 4, style: { link: "l1" } }]);
     expect(line?.links).toEqual({ l1: { action: { kind: "send", command: "look" } } });
   });
-  it("does not report presets events or link events as events of its own", () => {
+  it("does not report a presets event as an event of its own", () => {
     const tracker = new MarkdownTracker({ enabled: true });
     const kinds = tracker.push(new LineAssembler().push(new AnsiParser({ links: features }).push(`${OPEN("preset:p")}a\n`))).map((e) => e.kind);
     expect(kinds).toEqual(["osc", "line"]);

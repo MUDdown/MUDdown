@@ -172,6 +172,11 @@ describe("LineAssembler links", () => {
     const lines = a.push([link("l1", send("a")), t("x", { link: "l1" }), nl, t("y"), nl]).filter((e) => e.kind === "line");
     expect(lines[1]).not.toHaveProperty("links");
   });
+  it("carries a link's record across a forced break at the line limit", () => {
+    const a = new LineAssembler();
+    const lines = a.push([link("l1", send("a")), t("x".repeat(MAX_LINE + 3), { link: "l1" }), nl]).filter((e) => e.kind === "line");
+    expect(lines.map((e) => e.links)).toEqual([{ l1: send("a") }, { l1: send("a") }]);
+  });
   it("leaves links off a line with only a recordless key", () => {
     const a = new LineAssembler();
     const [, line] = a.push([link("l1", null), t("x", { link: "l1" }), nl]);

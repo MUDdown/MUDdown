@@ -60,8 +60,13 @@ export class LineAssembler {
   private shown = false;
   /** A prompt mark came after the last character. */
   private marked = false;
-  /** The records of the links opened on the unfinished line, and the last link opened (it may still be open). */
+  /** Records by key for the unfinished line: the links opened on it, and `opened` carried over from earlier lines. */
   private records = new Map<string, LinkRecord>();
+  /**
+   * The record of the last link opened, which may still be open at the end of a line, so a link that spans lines
+   * keeps its record. A link with no record clears it. It is kept after that link closes, which is harmless: only
+   * keys that a run of the line holds reach its table.
+   */
   private opened: { key: string; record: LinkRecord } | undefined = undefined;
 
   /**

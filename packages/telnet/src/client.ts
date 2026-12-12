@@ -13,6 +13,7 @@ export interface TelnetClientOptions extends NegotiatorOptions {
   encoding?: Encoding;
 }
 
+/** `prompt-end` comes on every GA or EOR, after the events of the prompt it ends, even when no prompt text was shown. */
 export type ClientEvent = { kind: "send"; bytes: Uint8Array } | { kind: "echo"; hidden: boolean } | TrackerEvent | { kind: "prompt-end" };
 
 export class TelnetClient {
@@ -65,6 +66,10 @@ export class TelnetClient {
     return this.fromEffects(this.negotiator.resize(cols, rows));
   }
 
+  /**
+   * Turns links off or on. Off ends any open link and a sequence that opens a link opens none; presets are still
+   * defined. Returns the INFO that tells the game the link variables it has asked about, if any.
+   */
   setLinks(on: boolean): ClientEvent[] {
     this.ansi.setLinks(on);
     return this.fromEffects(this.negotiator.setLinks(on));
