@@ -1495,6 +1495,8 @@ body:has(.play-section) footer {
 #connect-output .md-box[data-link] { cursor: pointer; }
 #connect-output .md-link { color: var(--accent); text-decoration-line: underline; }
 #connect-output .osc-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A hidden link keeps its space, so the rest of its line stays where it was. */
+#connect-output .osc-link.osc-hidden { visibility: hidden; }
 /* A spoiler not yet revealed: one colour for text and background, unlike the window's. */
 #connect-output { --link-cover: color-mix(in srgb, var(--text) 40%, var(--bg-surface)); }
 /* A property a link's look sets wins over the text's own formatting inside the link. */

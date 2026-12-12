@@ -499,3 +499,199 @@ test("keeps a radio group and a checkbox, and tells the game each new state", as
     await expect(hints).not.toBeChecked();
   });
 });
+
+const IAC_GA = Uint8Array.from([255, 249]);
+const HINT = { visibility: { action: "conceal", expire: { prompt: true } } };
+
+/** The link drawing `text`, found by its text whether or not it is hidden from assistive technology. */
+const linkNamed = (page: Page, text: string): Locator =>
+  page.locator("#connect-output .osc-link").filter({ hasText: new RegExp(`^${text}$`) });
+
+/** Records each text `#connect-announce` is given from now on. */
+async function recordAnnouncements(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const said: string[] = [];
+    Object.assign(window, { announced: said });
+    const announce = document.getElementById("connect-announce");
+    if (!announce) throw new Error("no #connect-announce");
+    new MutationObserver(() => {
+      if (announce.textContent) said.push(announce.textContent);
+    }).observe(announce, { childList: true, characterData: true, subtree: true });
+  });
+}
+
+const announced = (page: Page): Promise<unknown> => page.evaluate(() => Reflect.get(window, "announced"));
+
+/** That a link is hidden: out of sight but keeping its space, out of the accessibility tree and out of the Tab order. */
+async function expectHidden(link: Locator): Promise<void> {
+  await expect(link).toHaveCount(1);
+  await expect(link).toBeHidden();
+  await expect(link).toHaveCSS("visibility", "hidden");
+  await expect(link).toHaveAttribute("aria-hidden", "true");
+  await expect(link).not.toHaveAttribute("tabindex");
+}
+
+test("hides a hint at the prompt after the one that ends its output, keeping its space", async ({ page }) => {
+  await play(page, [
+    { send: "Try " + osc8("send:look", "looking", HINT) + " at \x1b[33mthe gate\x1b[0m.\r\n> " },
+    { send: IAC_GA },
+    { expect: "wait\r\n" },
+    { send: "The wind blows.\r\n> " },
+    { send: IAC_GA },
+  ], async () => {
+    const output = page.locator("#connect-output");
+    const hint = linkNamed(page, "looking");
+    const after = output.getByText("the gate", { exact: true });
+    await expect(output.locator(".term-prompt")).toHaveCount(1);
+    await expect(hint).toBeVisible();
+    const before = await box(after);
+    const input = page.locator("#connect-input");
+    await input.fill("wait");
+    await input.press("Enter");
+    await expect(output).toContainText("The wind blows.");
+    await expectHidden(hint);
+    expect(await box(after)).toEqual(before);
+  });
+});
+
+test("shows a reveal link after its delay and announces its text", async ({ page }) => {
+  await play(page, [
+    { send: "Say ready.\r\n" },
+    { expect: "ready\r\n" },
+    { send: "A " + osc8("send:north", "hidden path", { visibility: { action: "reveal", delay: 300 } }) + " opens.\r\n" },
+  ], async () => {
+    // How the link looked when it was first drawn, recorded as it arrives.
+    await page.evaluate(() => {
+      const output = document.getElementById("connect-output");
+      if (!output) throw new Error("no output");
+      new MutationObserver((_, observer) => {
+        const link = output.querySelector<HTMLElement>(".osc-link");
+        if (!link) return;
+        Object.assign(window, { firstLook: { visibility: getComputedStyle(link).visibility, ariaHidden: link.getAttribute("aria-hidden") } });
+        observer.disconnect();
+      }).observe(output, { childList: true, subtree: true });
+    });
+    await recordAnnouncements(page);
+    const input = page.locator("#connect-input");
+    await expect(page.locator("#connect-output")).toContainText("Say ready.");
+    await input.fill("ready");
+    await input.press("Enter");
+    const link = page.getByRole("log").getByRole("link", { name: "hidden path" });
+    await expect(link).toBeVisible();
+    expect(await page.evaluate(() => Reflect.get(window, "firstLook"))).toEqual({ visibility: "hidden", ariaHidden: "true" });
+    await expect(page.locator("#connect-announce")).toHaveText("hidden path");
+    expect(await announced(page)).toEqual(["hidden path"]);
+  });
+});
+
+test("shows a hidden spoiler still covered, and announces it without its text", async ({ page }) => {
+  await play(page, [
+    { send: "Say ready.\r\n" },
+    { expect: "ready\r\n" },
+    { send: "The answer: " + osc8("send:pull%20lever", "pull the lever", { spoiler: true, visibility: { action: "reveal", delay: 300 } }) + "\r\n" },
+  ], async (stub) => {
+    await recordAnnouncements(page);
+    const input = page.locator("#connect-input");
+    await expect(page.locator("#connect-output")).toContainText("Say ready.");
+    await input.fill("ready");
+    await input.press("Enter");
+    const log = page.getByRole("log");
+    const cover = log.getByRole("button", { name: "Hidden text" });
+    await expect(cover).toBeVisible();
+    await expect(cover.locator(".osc-cover")).toHaveAttribute("aria-hidden", "true");
+    expect(await log.ariaSnapshot()).not.toContain("lever");
+    await expect(page.locator("#connect-announce")).toHaveText("Hidden text");
+    expect(await announced(page)).toEqual(["Hidden text"]);
+    await cover.click();
+    await log.getByRole("link", { name: "pull the lever" }).click();
+    await expect.poll(() => times(stub, "pull lever")).toBe(1);
+  });
+});
+
+test("removes a dismissed line of terminal text, and a dismissed item of a Markdown list", async ({ page }) => {
+  const dismiss = (key: string) => osc8(`local:${key}`, "dismiss", { visibility: { action: "conceal", wholeline: true } });
+  const message =
+    "A notice. " + dismiss("notice") + "\r\nThe road goes on.\r\n" +
+    MD_ON + "- feed the goats\r\n- mend the fence " + dismiss("fence") + "\r\n" + MD_OFF;
+  await play(page, [{ send: message }], async () => {
+    const output = page.locator("#connect-output");
+    const dismissers = page.getByRole("log").getByRole("button", { name: "dismiss" });
+    await expect(dismissers).toHaveCount(2);
+    await dismissers.first().click();
+    await expect(output).not.toContainText("A notice.");
+    await expect(output).toContainText("The road goes on.");
+    await expect(output.locator("li")).toHaveCount(2);
+    await dismissers.click();
+    await expect(output.locator("li")).toHaveText(["feed the goats"]);
+    await expect(output).not.toContainText("mend the fence");
+    await expect(output).toContainText("The road goes on.");
+  });
+});
+
+test("announces hints that hide at one prompt once, by how many", async ({ page }) => {
+  const message = osc8("send:north", "north", HINT) + " " + osc8("send:south", "south", HINT) + " " + osc8("send:east", "east", HINT) + "\r\n> ";
+  await play(page, [
+    { send: message },
+    { send: IAC_GA },
+    { expect: "wait\r\n" },
+    { send: "Time passes.\r\n> " },
+    { send: IAC_GA },
+  ], async () => {
+    const output = page.locator("#connect-output");
+    await expect(output.locator(".term-prompt")).toHaveCount(1);
+    await expect(page.getByRole("log").getByRole("link")).toHaveCount(3);
+    await recordAnnouncements(page);
+    const input = page.locator("#connect-input");
+    await input.fill("wait");
+    await input.press("Enter");
+    await expect(output).toContainText("Time passes.");
+    for (const name of ["north", "south", "east"]) await expectHidden(linkNamed(page, name));
+    await expect(page.locator("#connect-announce")).toHaveText("3 links hidden");
+    expect(await announced(page)).toEqual(["3 links hidden"]);
+  });
+});
+
+test("leaves a hidden link out of the Tab order", async ({ page }) => {
+  const message =
+    osc8("send:west", "west") + " " +
+    osc8("send:up", "a ladder", { visibility: { action: "reveal", delay: 600000 } }) + " " +
+    osc8("send:east", "east") + "\r\n";
+  await play(page, [{ send: message }], async () => {
+    const log = page.getByRole("log");
+    const west = log.getByRole("link", { name: "west" });
+    const east = log.getByRole("link", { name: "east" });
+    await expect(east).toBeVisible();
+    await expectHidden(linkNamed(page, "a ladder"));
+    await west.focus();
+    await page.keyboard.press("Tab");
+    await expect(east).toBeFocused();
+  });
+});
+
+test("hides an input hint when the player sends a line from the input line, not when a link sends one", async ({ page }) => {
+  const message = osc8("send:look", "look", { visibility: { action: "conceal", expire: { input: true } } }) + " or " + osc8("send:north", "north") + "\r\n";
+  await play(page, [{ send: message }], async (stub) => {
+    const hint = linkNamed(page, "look");
+    await page.getByRole("log").getByRole("link", { name: "north" }).click();
+    await expect.poll(() => times(stub, "north")).toBe(1);
+    await expect(hint).toBeVisible();
+    const input = page.locator("#connect-input");
+    await input.fill("smile");
+    await input.press("Enter");
+    await expect.poll(() => times(stub, "smile")).toBe(1);
+    await expectHidden(hint);
+  });
+});
+
+test("forgets links that scroll away and keeps the newest working", async ({ page }) => {
+  // More lines than MAX_SCROLLBACK_LINES (5000), each with a link, in six messages of a thousand.
+  const chunk = (from: number) =>
+    Array.from({ length: 1000 }, (_, i) => `Road ${from + i}: ` + osc8(`send:go%20${from + i}`, `path ${from + i}`) + "\r\n").join("");
+  await play(page, [0, 1000, 2000, 3000, 4000, 5000].map((from) => ({ send: chunk(from) })), async (stub) => {
+    const newest = page.getByRole("log").getByRole("link", { name: "path 5999", exact: true });
+    await expect(newest).toBeVisible();
+    await expect(page.locator("#connect-output").getByText("path 0", { exact: true })).toHaveCount(0);
+    await newest.click();
+    await expect.poll(() => times(stub, "go 5999")).toBe(1);
+  });
+});

@@ -10,6 +10,8 @@ type LinkColor = NonNullable<LinkLook["color"]>;
 export interface LinkPage {
   send(line: string): void;
   fill(text: string): void;
+  /** Says `text` in the page's polite live region. */
+  announce(text: string): void;
 }
 
 /** Where a menu opens: at a point in the window, or below its link when null. */
@@ -25,6 +27,8 @@ const LEAVE_MS = 150;
 const LONG_PRESS_MS = 500;
 /** How far, in pixels, a touch may move and still open the menu. */
 const LONG_PRESS_SLOP = 10;
+/** Links that hide or show within this many milliseconds of the first are announced together, as one burst. */
+const BURST_MS = 100;
 const LINE_STYLES = new Set(["solid", "wavy", "dotted", "dashed"]);
 /** The inline properties a link's look sets; each redraw clears them first. */
 const LOOK_PROPERTIES = [
@@ -93,8 +97,18 @@ function dress(element: HTMLElement, view: LinkView): void {
   setOrRemove(element, "aria-disabled", view.disabled ? "true" : undefined);
   setOrRemove(element, "aria-checked", view.checked === undefined ? undefined : String(view.checked));
   setOrRemove(element, "aria-haspopup", view.hasMenu ? "menu" : undefined);
+  setOrRemove(element, "aria-hidden", view.hidden ? "true" : undefined);
+  element.classList.toggle("osc-hidden", view.hidden);
   cover(element, view.covered);
   paint(element, view.look, view.covered);
+}
+
+/** The line a `wholeline` hide removes: a line of terminal text, or the smallest Markdown block holding the link. */
+function lineOf(element: HTMLElement): Element {
+  const line = element.closest(SCROLLBACK_LINE);
+  // A list item's text is a line inside the item; the whole item goes.
+  if (line?.classList.contains("md-item-text") && line.parentElement !== null) return line.parentElement;
+  return line ?? element;
 }
 
 /**
@@ -125,6 +139,9 @@ export class ConnectLinks {
   private longPress: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
   /** A long press opened a menu; the click its release makes does nothing. */
   private swallowClick = false;
+  /** What the burst being gathered will announce: how many links hid, and the text of each link shown. */
+  private news: { hidden: number; shown: string[] } = { hidden: 0, shown: [] };
+  private newsTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(output: HTMLElement, page: LinkPage) {
     this.output = output;
@@ -280,7 +297,6 @@ export class ConnectLinks {
    * redrawn by a later part or a replacing prompt is not seen again. Call it before the page trims scrollback.
    */
   drawn(root: Element, links: LinkTable, message: string): void {
-    this.apply(this.engine.output());
     const lines = new Map<string, Set<Element>>();
     const elements = new Map<string, HTMLElement[]>();
     for (const element of root.querySelectorAll<HTMLElement>(".osc-link[data-link]")) {
@@ -294,7 +310,8 @@ export class ConnectLinks {
     for (const [key, held] of lines) {
       if (this.owners.get(key) === message) continue;
       this.owners.set(key, message);
-      this.apply(this.engine.seen(key, links[key], held.size));
+      // A link that arrives hidden is drawn hidden below; the player never saw it hide, so it is not announced.
+      this.apply(this.engine.seen(key, links[key], held.size).filter((effect) => effect.kind !== "hide"));
     }
     for (const [key, found] of elements) this.dress(key, found);
   }
@@ -310,6 +327,11 @@ export class ConnectLinks {
     for (const key of gone) this.owners.delete(key);
     if (this.tipFor !== null && block.contains(this.tipFor)) this.hideTip(0);
     if (this.menuFor !== null && block.contains(this.menuFor)) this.closeMenu(false);
+  }
+
+  /** A message from the game arrived. Call it for every one, before `drawn` for the links it draws. */
+  arrived(): void {
+    this.apply(this.engine.output());
   }
 
   /** The game ended a prompt with GA or EOR. */
@@ -374,11 +396,57 @@ export class ConnectLinks {
           if (from) this.showMenu(effect.key, from.link, from.place);
           break;
         case "hide":
+          this.hide(effect.key, effect.wholeline);
+          break;
         case "show":
-          // Hiding and showing arrive with Task 14.
+          this.show(effect.key);
           break;
       }
     }
+  }
+
+  /** Hides link `key`, keeping its space, or with `wholeline` removes each line that holds it. */
+  private hide(key: string, wholeline: boolean): void {
+    const elements = [...this.elements(key)];
+    if (elements.length === 0) return;
+    const lines = new Set(wholeline ? elements.map(lineOf) : elements);
+    for (const line of lines) {
+      if (this.tipFor !== null && line.contains(this.tipFor)) this.hideTip(0);
+      if (this.menuFor !== null && line.contains(this.menuFor)) this.closeMenu(false);
+      // Focus on a link that hides stays in the output rather than falling to the page.
+      if (line.contains(document.activeElement)) this.output.focus({ preventScroll: true });
+    }
+    if (wholeline) {
+      for (const line of lines) {
+        this.trimming(line);
+        line.remove();
+      }
+    } else this.redraw([key]);
+    this.tell(1, "");
+  }
+
+  /** Shows link `key` again and announces its text. A link whose line was removed stays gone. */
+  private show(key: string): void {
+    const elements = [...this.elements(key)];
+    const view = this.engine.view(key);
+    if (elements.length === 0 || !view) return;
+    this.dress(key, elements);
+    // A spoiler not yet revealed is announced by its name, never by its text.
+    this.tell(0, view.covered ? "Hidden text" : elements.map((element) => element.textContent ?? "").join(""));
+  }
+
+  /** Adds to the burst of news being gathered, and starts a burst if none is. */
+  private tell(hidden: number, shown: string): void {
+    this.news.hidden += hidden;
+    if (shown !== "") this.news.shown.push(shown);
+    if (this.newsTimer !== undefined) return;
+    this.newsTimer = setTimeout(() => {
+      this.newsTimer = undefined;
+      const { hidden: count, shown: texts } = this.news;
+      this.news = { hidden: 0, shown: [] };
+      const said = count === 0 ? texts : [`${count} ${count === 1 ? "link" : "links"} hidden`, ...texts];
+      if (said.length > 0) this.page.announce(said.join(". "));
+    }, BURST_MS);
   }
 
   /** What the pointer and focus are doing to link `key`, for its look. */
@@ -492,7 +560,8 @@ export class ConnectLinks {
     clearTimeout(this.tipTimer);
     this.tipTimer = setTimeout(() => {
       const key = link.dataset.link;
-      const text = key === undefined ? "" : (this.engine.view(key)?.tooltip ?? "");
+      const view = key === undefined ? null : this.engine.view(key);
+      const text = view && !view.hidden ? view.tooltip : "";
       if (text === "" || !link.isConnected) {
         this.hideTip(0);
         return;
