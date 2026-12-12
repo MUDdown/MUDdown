@@ -32,3 +32,5 @@ export type { LinkFeature } from "@muddown/telnet";
 export { TelnetSession, TELNET_SUBPROTOCOLS } from "./telnet-session.js";
 export { TelnetMessageBuilder } from "./telnet-messages.js";
 export type { TelnetSessionEvents, TelnetSessionOptions } from "./telnet-session.js";
+export { LinkEngine } from "./link-engine.js";
+export type { LinkClock, LinkEffect, LinkRole, LinkPointer, LinkView, MenuView } from "./link-engine.js";
