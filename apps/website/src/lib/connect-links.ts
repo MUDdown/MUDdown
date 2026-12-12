@@ -328,7 +328,10 @@ export class ConnectLinks {
       }
       e.preventDefault();
       e.stopPropagation();
-      if (next !== undefined) rows[next]?.focus();
+      if (next !== undefined) {
+        rows[next]?.focus();
+        rows[next]?.scrollIntoView({ block: "nearest" });
+      }
     });
     this.menu.addEventListener("focusout", (e) => {
       if (e.relatedTarget instanceof Node && !this.menu.contains(e.relatedTarget)) this.closeMenu(false);
@@ -461,7 +464,7 @@ export class ConnectLinks {
     else next = stops.find((stop) => (from.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
     if (next === undefined) {
       next = back ? stops.at(-1) : stops[0];
-      this.page.announce(back ? "Wrapped to the end" : "Wrapped to the start");
+      this.page.announce(`${back ? "Wrapped to the end" : "Wrapped to the start"}. Escape returns to the input line.`);
     }
     next?.focus();
     return true;
@@ -588,7 +591,17 @@ export class ConnectLinks {
   }
 
   private redraw(keys: string[]): void {
-    for (const key of keys) this.dress(key, this.elements(key));
+    if (keys.length === 0) return;
+    // One pass over the output, however many keys: a switch or a disconnect redraws every link.
+    const byKey = new Map<string, HTMLElement[]>();
+    for (const element of this.output.querySelectorAll<HTMLElement>(".osc-link[data-link]")) {
+      const key = element.dataset.link;
+      if (key === undefined) continue;
+      const list = byKey.get(key);
+      if (list) list.push(element);
+      else byKey.set(key, [element]);
+    }
+    for (const key of keys) this.dress(key, byKey.get(key) ?? []);
   }
 
   /** Dresses `elements`, each drawing link `key`, from the engine's view of it under the pointer and focus. */
@@ -695,10 +708,16 @@ export class ConnectLinks {
       }
       this.tipFor = link;
       this.tooltip.textContent = text;
-      const box = link.getBoundingClientRect();
-      this.tooltip.style.left = `${Math.round(box.left)}px`;
-      this.tooltip.style.top = `${Math.round(box.bottom + 4)}px`;
+      // Measured at the window's corner, where its width is not squeezed by where it was last.
+      this.tooltip.style.left = this.tooltip.style.top = "0px";
       this.tooltip.hidden = false;
+      // Below the link, or above it when there is no room below, and always inside the window.
+      const box = link.getBoundingClientRect();
+      const size = this.tooltip.getBoundingClientRect();
+      const below = box.bottom + 4;
+      const y = below + size.height <= window.innerHeight ? below : box.top - 4 - size.height;
+      this.tooltip.style.left = `${Math.round(Math.max(0, Math.min(box.left, window.innerWidth - size.width)))}px`;
+      this.tooltip.style.top = `${Math.round(Math.max(0, Math.min(y, window.innerHeight - size.height)))}px`;
     }, delay);
   }
 

@@ -339,6 +339,34 @@ test("opens a link's menu from the keyboard at the link, moves with arrows, choo
   });
 });
 
+test("keeps every item of a long menu reachable by keyboard in a short window", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 300 });
+  const menu = Array.from({ length: 64 }, (_, i) => ({ [`Item ${i + 1}`]: `send:item ${i + 1}` }));
+  await play(page, [{ send: osc8("send:look", "a shelf", { menu }) + "\r\n" }], async () => {
+    const link = page.getByRole("log").getByRole("link", { name: "a shelf" });
+    const opened = page.getByRole("menu");
+    const first = opened.getByRole("menuitem", { name: "Item 1", exact: true });
+    const last = opened.getByRole("menuitem", { name: "Item 64", exact: true });
+    await link.focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(opened).toBeVisible();
+    await expect(first).toBeFocused();
+    const shown = await box(opened);
+    expect(shown.y).toBeGreaterThanOrEqual(0);
+    expect(shown.y + shown.height).toBeLessThanOrEqual(300);
+
+    await page.keyboard.press("ArrowUp");
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Home");
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("End");
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+  });
+});
+
 test("leaves the browser's own menu alone outside a link", async ({ page }) => {
   await play(page, [{ send: "Plain words and " + osc8("send:look%20sword", "a sword", SWORD) + "\r\n" }], async () => {
     const output = page.locator("#connect-output");
@@ -718,6 +746,7 @@ test("moves Tab and Shift+Tab between the output's links and summaries, wrapping
     await expect(summary).toHaveText("Old news");
     await expect(log.getByRole("link", { name: "east" })).toBeVisible();
     await expect(page.locator("#connect-help")).toContainText("Escape returns to the input line");
+    await expect(log).toHaveAccessibleDescription(/Tab moves between links and folding sections/);
     // The pointer, left on the output by the Connect click, would bring up another link's tooltip.
     await page.mouse.move(0, 0);
     await recordAnnouncements(page);
@@ -728,15 +757,15 @@ test("moves Tab and Shift+Tab between the output's links and summaries, wrapping
     // The link in the folded section is skipped: the summary is the last stop.
     await page.keyboard.press("Tab");
     await expect(north).toBeFocused();
-    await expect(announce).toHaveText("Wrapped to the start");
+    await expect(announce).toHaveText("Wrapped to the start. Escape returns to the input line.");
     await page.keyboard.press("Tab");
     await expect(south).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(north).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(summary).toBeFocused();
-    await expect(announce).toHaveText("Wrapped to the end");
-    expect(await announced(page)).toEqual(["Wrapped to the start", "Wrapped to the end"]);
+    await expect(announce).toHaveText("Wrapped to the end. Escape returns to the input line.");
+    expect(await announced(page)).toEqual(["Wrapped to the start. Escape returns to the input line.", "Wrapped to the end. Escape returns to the input line."]);
 
     await page.keyboard.press("Enter");
     await expect(mill).toBeVisible();
