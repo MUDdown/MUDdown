@@ -194,6 +194,26 @@ describe("LinkEngine visibility: output", () => {
     clock.advance(500);
     expect(e.output()).toEqual([{ kind: "show", key: "k" }]);
   });
+  it("needs a quiet gap after the last output, and not only after the link was seen", () => {
+    const { e, clock } = setup();
+    e.seen("k", record({ visibility: vis("conceal", { expire: expire({ output: true, outputDelay: 500 }) }) }), 1);
+    for (const at of [400, 800, 1200]) {
+      clock.advance(at - clock.time);
+      expect(e.output(), `output at ${at} ms`).toEqual([]);
+    }
+    clock.advance(1700 - clock.time);
+    expect(e.output()).toEqual([{ kind: "hide", key: "k", wholeline: false }]);
+  });
+});
+
+describe("LinkEngine visibility: prompts", () => {
+  it("counts prompt ends for each link, from when it was seen", () => {
+    const { e } = setup();
+    e.promptEnd();
+    e.seen("k", record({ visibility: vis("conceal", { expire: expire({ prompt: true }) }) }), 1);
+    expect(e.promptEnd()).toEqual([]);
+    expect(e.view("k")?.hidden).toBe(false);
+  });
 });
 
 describe("LinkEngine visibility: one line only", () => {

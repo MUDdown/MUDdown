@@ -34,7 +34,10 @@ interface Current {
   shownSince: boolean;
 }
 
-/** The records of one part: those of its OSC 8 keys and of its Markdown links, drawn so far. */
+/**
+ * The links of one message: one instance lives for the whole message. `table` holds the records drawn in the
+ * current part, OSC 8 and Markdown, and `begin` starts it again for each part.
+ */
 class PartLinks implements TelnetLinks {
   table: LinkTable = {};
   /** OSC 8 records of every envelope of the message so far; a redrawn line may hold a key from an earlier one. */
@@ -125,7 +128,9 @@ export class MarkdownTranscript {
       current = {
         message: message.id,
         reader: new LineReader(),
-        drawer: new MarkdownDrawer({ links: this.links, telnetLinks: links, table: validTable(meta?.table) }),
+        drawer: new MarkdownDrawer(this.links === "osc8"
+          ? { links: "osc8", telnetLinks: links, table: validTable(meta?.table) }
+          : { links: this.links, table: validTable(meta?.table) }),
         links,
         blockLines: texts.length,
         shownSince: false,

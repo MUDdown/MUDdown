@@ -284,7 +284,10 @@ describe("the osc8 link policy", () => {
     expect(out).toContain("[x](&lt;send:x&gt;)");
     expect(out).not.toContain("md-link");
   });
-  it("draws nothing for links without a TelnetLinks", () => {
+  it("needs a TelnetLinks for the osc8 policy, and without one draws no links", () => {
+    // @ts-expect-error: the osc8 policy needs telnetLinks
     expect(html("[look](<send:look>)", { links: "osc8" })).toBe('<p class="md-line">look</p>');
+    // @ts-expect-error: the osc8 policy needs telnetLinks
+    expect(new MarkdownDrawer({ links: "osc8" }).add(new LineReader().line("x")).length).toBeGreaterThan(0);
   });
 });

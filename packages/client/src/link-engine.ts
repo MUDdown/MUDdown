@@ -149,7 +149,10 @@ export class LinkEngine {
     });
   }
 
-  /** Game text arrived. It counts for a link when the game was quiet for its outputDelay. */
+  /**
+   * Game text arrived. It counts for a link when the game was quiet for its outputDelay: that long since the last
+   * output, and that long since the link was seen.
+   */
   output(): LinkEffect[] {
     const now = this.clock.now();
     const quietSince = this.lastOutput;
@@ -158,7 +161,10 @@ export class LinkEngine {
       visibility.expire?.output === true && now - Math.max(quietSince, entry.seenAt) >= visibility.expire.outputDelay);
   }
 
-  /** Turns links off or on. Links keep their look, timers and events, but do nothing while off. */
+  /**
+   * Turns links off or on. Links keep their look, timers and events, but do nothing while off, except that a
+   * covered spoiler can still be revealed.
+   */
   setEnabled(on: boolean): LinkEffect[] {
     if (this.closed) return [];
     this.enabled = on;
@@ -186,8 +192,9 @@ export class LinkEngine {
     const entry = this.links.get(key);
     if (!entry) return [];
     const config = entry.record.config;
-    // 1. A spoiler not yet revealed is revealed, and nothing else happens.
+    // A hidden link cannot be activated.
     if (entry.hidden) return [];
+    // 1. A spoiler not yet revealed is revealed, and nothing else happens.
     if (entry.covered) {
       entry.covered = false;
       return [{ kind: "redraw", keys: [key] }];

@@ -292,7 +292,7 @@ The Markdown in such an envelope comes from a third party, the telnet game, and 
 |------------|------|---------|
 | `mark` | string | One of `neutral`, `ok`, `info`, `warn`, `error` and `busy`, or a colour as six hexadecimal digits such as `ff8800`. A client that draws marks shows one beside the message's first line, with a colour and a spoken name of its own for each named value. |
 | `table` | object | Hints for every table in the message. `grid`: `none`, `rows`, `cols` or `all` (lines between rows, between columns, both, or none). `stripes`: `none` or `rows` (every second row below the header is shaded). `rowHeaders`: `true` (the first cell of each row below the header names its row). |
-| `styles` | array | One array for each line of this envelope's `muddown` (the text split at each `\n`), in order, of the ranges of that line that carry colour or an OSC 8 address: `{ "start", "length", "style" }`, counted in UTF-16 code units. `style` is as in §6.5. |
+| `styles` | array | One array for each line of this envelope's `muddown` (the text split at each `\n`), in order, of the ranges of that line that carry colour or an OSC 8 link key (`style.link`, a key into `links`): `{ "start", "length", "style" }`, counted in UTF-16 code units. `style` is as in §6.5. |
 | `continues` | string | The `id` of the first envelope of the message this envelope carries on. |
 | `links` | object | A table from a key to a link record, for the keys in this envelope's `styles` (see §6.5 for a record). A key with no entry is not a link. |
 | `presets` | object | The presets, by name, in force for the Markdown links in this envelope's `muddown`, as the OSC 8 standard defines them. A message whose lines are read under different presets is sent as separate envelopes. |
@@ -540,7 +540,7 @@ Clients MUST ignore `meta` keys they do not recognise, and MUST NOT render an en
 
 ### 6.5 Terminal Text
 
-A `terminal` envelope carries text from a game that does not send MUDdown, such as a telnet game a client reaches through a relay. The text is carried as data, with its colours beside it, and is never written into MUDdown markup, so nothing in it can close a block or become a link.
+A `terminal` envelope carries text from a game that does not send MUDdown, such as a telnet game a client reaches through a relay. The text is carried as data, with its colours beside it, and is never written into MUDdown markup, so nothing in it can close a block or become a MUDdown game link. A client makes a link only from the records in `links`.
 
 ```json
 {

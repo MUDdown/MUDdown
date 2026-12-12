@@ -22,7 +22,10 @@ export interface TelnetLinks {
   /** Whether an OSC 8 key has a record. */
   has(key: string): boolean;
 }
-export interface DrawerOptions { links: LinkPolicy; telnetLinks?: TelnetLinks; table?: TableHints }
+/** The `osc8` policy draws links only from `telnetLinks`, so it must have them. */
+export type DrawerOptions =
+  | { links: "muddown" | "none"; table?: TableHints }
+  | { links: "osc8"; telnetLinks: TelnetLinks; table?: TableHints };
 
 type OpenStep = Extract<DrawStep, { op: "open" }>;
 
@@ -154,7 +157,7 @@ export class MarkdownDrawer {
 
   constructor(options: DrawerOptions) {
     this.links = options.links;
-    this.telnetLinks = options.telnetLinks;
+    this.telnetLinks = options.links === "osc8" ? options.telnetLinks : undefined;
     const { grid, stripes, rowHeaders } = options.table ?? {};
     if (GRIDS.some((value) => value === grid) && grid !== undefined) this.tableAttrs["data-grid"] = grid;
     if (STRIPES.some((value) => value === stripes) && stripes !== undefined) this.tableAttrs["data-stripes"] = stripes;
@@ -384,8 +387,13 @@ export function validStyles(value: unknown, lines: number): StyleRange[][] | und
 const CONTAINER_FENCES = [/^:::[\w-]+\{[^}]*\}\s*$/, /^:::[\w-]+\s*$/, /^:::\s*$/];
 
 /** Draw one whole message: remove container fence lines outside code blocks, read every line, end, draw. */
-export function renderMarkdownMessage(muddown: string, options: { links?: LinkPolicy; telnetLinks?: TelnetLinks; styles?: StyleRange[][]; table?: TableHints } = {}): string {
-  const drawer = new MarkdownDrawer({ links: options.links ?? "none", telnetLinks: options.telnetLinks, table: options.table });
+export function renderMarkdownMessage(
+  muddown: string,
+  options: ({ links?: "muddown" | "none" } | { links: "osc8"; telnetLinks: TelnetLinks }) & { styles?: StyleRange[][]; table?: TableHints } = {},
+): string {
+  const drawer = new MarkdownDrawer(options.links === "osc8"
+    ? { links: "osc8", telnetLinks: options.telnetLinks, table: options.table }
+    : { links: options.links ?? "none", table: options.table });
   const reader = new LineReader();
   const steps: DrawStep[] = [];
   const styles = validStyles(options.styles, muddown.split(/\r?\n/).length);
