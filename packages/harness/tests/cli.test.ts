@@ -252,6 +252,23 @@ describe("muddown-harness CLI", () => {
     expect((await done).code).toBe(0);
   });
 
+  it("stub prints a failed expect to stderr while it runs", async () => {
+    const { child, done } = run(["stub", "--script", "links"]);
+    running.push(child);
+    const line: unknown = JSON.parse(await firstLine(child));
+    const wsUrl = typeof line === "object" && line !== null && "wsUrl" in line ? String(line.wsUrl) : "";
+    let stderr = "";
+    child.stderr?.on("data", (d: Buffer) => (stderr += d.toString()));
+    // The client never answers the game's DO NEW-ENVIRON, so the script's first expect fails.
+    const ws = new WebSocket(wsUrl, ["telnet"]);
+    const end = Date.now() + 6000;
+    while (!stderr.includes("expected") && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    ws.close();
+    expect(stderr).toMatch(/connection 1, step 1: expected "\\xff\\xfb'" within 2000 ms/);
+    child.kill("SIGTERM");
+    expect((await done).code).toBe(0);
+  }, 10_000);
+
   it("stub exits 2 with usage when --script is missing or unknown", async () => {
     for (const args of [["stub"], ["stub", "--script", "nope"]]) {
       const result = await run(args).done;

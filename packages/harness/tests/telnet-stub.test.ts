@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startTelnetStub } from "../src/telnet-stub.js";
+import { linksDemoScript } from "../src/telnet-scripts.js";
 import type { TelnetStub } from "../src/telnet-stub.js";
 
 const stubs: TelnetStub[] = [];
@@ -106,5 +107,19 @@ describe("startTelnetStub", () => {
     await stub.stop();
     expect(await closed).toBe(1001);
     await expect(open(stub.url)).rejects.toThrow();
+  });
+});
+
+describe("linksDemoScript", () => {
+  const sent = (steps: ReturnType<typeof linksDemoScript>): string =>
+    steps.map((step) => ("send" in step ? Buffer.from(step.send).toString("latin1") : "")).join("");
+
+  it("puts the working links whose text is markup above the hostile links, which hold no working link", () => {
+    const text = sent(linksDemoScript());
+    const hostile = text.indexOf("Hostile links");
+    expect(hostile).toBeGreaterThan(0);
+    expect(text.slice(hostile)).not.toContain("send:look");
+    expect(text.slice(0, hostile)).toContain("\x1b]8;;send:look\x1b\\<script>alert(1)</script>");
+    expect(text.slice(0, hostile)).toContain("[<script>alert(1)</script>](<send:look>)");
   });
 });

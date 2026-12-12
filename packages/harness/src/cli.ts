@@ -170,7 +170,17 @@ async function stub(args: string[]): Promise<number> {
   try {
     const running = await startTelnetStub({ script: linksDemoScript() });
     console.log(JSON.stringify({ wsUrl: running.url }));
+    // A failed expect stops the script, which leaves the page blank; say why as soon as it happens.
+    let told = 0;
+    const tell = (): void => {
+      const problems = running.problems();
+      for (const problem of problems.slice(told)) console.error(problem);
+      told = problems.length;
+    };
+    const watch = setInterval(tell, 250);
     await signalled;
+    clearInterval(watch);
+    tell();
     await running.stop();
     return 0;
   } finally {

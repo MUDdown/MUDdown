@@ -156,13 +156,14 @@ export function linksDemoScript(): StubStep[] {
     line("visibility, hides at the next text", osc8("send:look", "a hint that hides at the next text", { visibility: { action: "conceal", expire: { output: true, outputDelay: 1000 } } })),
     line("visibility, shown once, hides when used", osc8("send:look", "a one-time prompt", { visibility: { action: "reveal-then-conceal", delay: 1000 } })),
     { send: MD_ON + '[a Markdown link](<send:look> "Look around")\r\n- [ ] [a task link](<send:open gate>) before dark\r\n' + MD_OFF },
+    line("markup as link text (works: sends look; the markup shows as text)", osc8("send:look", "<script>alert(1)</script>")),
+    { send: MD_ON + "Markdown markup as link text (works: sends look; the markup shows as text): [<script>alert(1)</script>](<send:look>)\r\n" + MD_OFF },
     { send: "\r\nHostile links. None may do anything; each shows its text and nothing more.\r\n" },
     line("javascript:", osc8("javascript:alert(1)", "javascript link")),
     line("data:", osc8("data:text/html,<script>alert(1)</script>", "data link")),
     line("cmd: (a MUDdown game link)", osc8("cmd:drop all", "cmd link")),
     line("telnet:", osc8("telnet:example.com:23", "telnet link")),
     line("send: with a line end (%0A)", osc8("send:a%0Ab", "send with a line break")),
-    line("markup as link text", osc8("send:look", "<script>alert(1)</script>")),
     {
       send:
         MD_ON +
@@ -171,7 +172,6 @@ export function linksDemoScript(): StubStep[] {
         "Markdown cmd: (a MUDdown game link): [cmd link](<cmd:drop all>)\r\n" +
         "Markdown telnet: [telnet link](<telnet:example.com:23>)\r\n" +
         "Markdown send: with a line end (%0A): [send with a line break](<send:a%0Ab>)\r\n" +
-        "Markdown markup as link text: [<script>alert(1)</script>](<send:look>)\r\n" +
         MD_OFF,
     },
     { send: "\r\n> " },
