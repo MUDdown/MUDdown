@@ -29,7 +29,7 @@ describe("link table", () => {
 describe("readLink", () => {
   it("never throws", () => {
     const context = { features: new Set<LinkFeature>(LINK_FEATURES) };
-    for (const uri of ["%", "send:%E0%A4%A", "mailto:%", "mailto:a?to=%FF&subject=%", "https://%", "\ud800", "http://[::1"]) {
+    for (const uri of ["%", "send:%E0%A4%A", "mailto:%", "mailto:a?to=%FF&subject=%", "https://%", "mailto:\ud800@x.com", "mailto:a@x.com?subject=\udc00", "mailto:a@x.com?body=\udc00", "\ud800", "http://[::1"]) {
       expect(() => readLink(uri, context)).not.toThrow();
     }
   });

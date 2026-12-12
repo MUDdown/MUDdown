@@ -6,6 +6,8 @@ export interface LinkContext { features: ReadonlySet<LinkFeature>; presets?: Lin
 const SCHEME = /^([a-z][a-z0-9+.-]*):/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const MAIL_FIELDS = ["to", "cc", "bcc", "subject", "body"] as const;
+const MAIL_FIELD_NAMES = new Set<string>(MAIL_FIELDS);
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 const MAIL_RECIPIENTS = new Set<string>(["to", "cc", "bcc"]);
 
 /** Decodes each maximal run of %XX triplets as UTF-8. A run that is not valid UTF-8, and a lone %, stays as written. */
@@ -49,18 +51,19 @@ function mailAction(rest: string): LinkAction | null {
       const eq = part.indexOf("=");
       if (eq < 0) continue;
       const name = part.slice(0, eq).toLowerCase();
-      if (!(MAIL_FIELDS as readonly string[]).includes(name) || fields.has(name)) continue;
+      if (!MAIL_FIELD_NAMES.has(name) || fields.has(name)) continue;
       fields.set(name, decodePercent(part.slice(eq + 1)));
     }
   }
-  if (/[?&#]/.test(path)) return null;
+  if (/[?&#]/.test(path) || CONTROL.test(path) || LONE_SURROGATE.test(path)) return null;
   let recipients = path !== "";
   for (const name of MAIL_RECIPIENTS) {
     const value = fields.get(name);
     if (value === undefined) continue;
-    if (/[?&#]/.test(value)) return null;
+    if (/[?&#]/.test(value) || CONTROL.test(value)) return null;
     if (value !== "") recipients = true;
   }
+  for (const value of fields.values()) if (LONE_SURROGATE.test(value)) return null;
   if (!recipients) return null;
   const query = MAIL_FIELDS.flatMap((name) => {
     const value = fields.get(name);
