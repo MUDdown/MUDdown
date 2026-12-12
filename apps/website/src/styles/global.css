@@ -1494,9 +1494,7 @@ body:has(.play-section) footer {
 #connect-output .osc-link:not([role="note"]),
 #connect-output .md-box[data-link] { cursor: pointer; }
 #connect-output .md-link { color: var(--accent); text-decoration-line: underline; }
-/* The page's focus ring, on a link whose style gives no focus look of its own; a focus look takes its place. */
 #connect-output .osc-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-#connect-output .osc-link.own-focus:focus-visible { outline: none; }
 /* A spoiler not yet revealed: one colour for text and background, unlike the window's. */
 #connect-output { --link-cover: color-mix(in srgb, var(--text) 40%, var(--bg-surface)); }
 /* A property a link's look sets wins over the text's own formatting inside the link. */

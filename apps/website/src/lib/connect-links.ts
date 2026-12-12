@@ -84,11 +84,8 @@ function setOrRemove(element: Element, name: string, value: string | undefined):
   else element.setAttribute(name, value);
 }
 
-/**
- * Sets a link element's role, Tab stop, ARIA state and look from the engine's view of it. `ownFocus` says the game
- * gave the link a focus look, which then takes the place of the page's focus ring.
- */
-function dress(element: HTMLElement, view: LinkView, ownFocus: boolean): void {
+/** Sets a link element's role, Tab stop, ARIA state and look from the engine's view of it. */
+function dress(element: HTMLElement, view: LinkView): void {
   element.setAttribute("role", view.role);
   setOrRemove(element, "tabindex", view.tabStop ? "0" : undefined);
   setOrRemove(element, "aria-label", view.covered ? "Hidden text" : undefined);
@@ -96,7 +93,6 @@ function dress(element: HTMLElement, view: LinkView, ownFocus: boolean): void {
   setOrRemove(element, "aria-disabled", view.disabled ? "true" : undefined);
   setOrRemove(element, "aria-checked", view.checked === undefined ? undefined : String(view.checked));
   setOrRemove(element, "aria-haspopup", view.hasMenu ? "menu" : undefined);
-  element.classList.toggle("own-focus", ownFocus);
   cover(element, view.covered);
   paint(element, view.look, view.covered);
 }
@@ -407,8 +403,7 @@ export class ConnectLinks {
   private dress(key: string, elements: Iterable<HTMLElement>): void {
     const view = this.engine.view(key, this.pointer(key));
     if (!view) return;
-    const ownFocus = JSON.stringify(this.engine.view(key, { focus: true, focusVisible: true })?.look) !== JSON.stringify(this.engine.view(key)?.look);
-    for (const element of elements) dress(element, view, ownFocus);
+    for (const element of elements) dress(element, view);
   }
 
   /** Fills the menu with link `key`'s title and items, as text, and opens it at `place` or below `link`. */

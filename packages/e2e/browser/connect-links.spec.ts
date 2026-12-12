@@ -428,7 +428,7 @@ test("draws a link's hover, press, visited and focus states", async ({ page }) =
     await page.keyboard.press("Tab");
     await expect(north).toBeFocused();
     await expect.poll(() => color(north)).toBe("rgb(0, 255, 0)");
-    expect(await north.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+    expect(await north.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
     await page.keyboard.press("Tab");
     await expect(south).toBeFocused();
     await expect.poll(() => color(north)).not.toBe("rgb(0, 255, 0)");
