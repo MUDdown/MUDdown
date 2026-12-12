@@ -99,3 +99,75 @@ export function linksScript(steps: StubStep[], expected: Record<string, "0" | "1
     ...steps,
   ];
 }
+
+const GA = 249;
+const MARKDOWN_NAME = "MARKDOWN";
+const LINK_NAMES = [
+  "OSC_HYPERLINKS", "OSC_HYPERLINKS_SEND", "OSC_HYPERLINKS_PROMPT", "OSC_HYPERLINKS_GMCP", "OSC_HYPERLINKS_LOCAL",
+  "OSC_HYPERLINKS_STYLE_BASIC", "OSC_HYPERLINKS_STYLE_STATES", "OSC_HYPERLINKS_TOOLTIP", "OSC_HYPERLINKS_MENU",
+  "OSC_HYPERLINKS_VISIBILITY", "OSC_HYPERLINKS_SPOILER", "OSC_HYPERLINKS_DISABLED", "OSC_HYPERLINKS_SELECTION",
+  "OSC_HYPERLINKS_COMPACT", "OSC_HYPERLINKS_PRESETS",
+];
+
+/**
+ * One invented room that sends one of every kind of link, each on a line that says what it is, for trying
+ * `/connect` by hand. It asks for the capability variables, then plays the room without waiting for the answers;
+ * it expects nothing back but the option reply. The hostile links come last: none of them may do anything.
+ */
+export function linksDemoScript(): StubStep[] {
+  const line = (label: string, text: string): StubStep => ({ send: `${label}: ${text}\r\n` });
+  return [
+    { send: bytes(IAC, DO, NEW_ENVIRON) },
+    { expect: bytes(IAC, WILL, NEW_ENVIRON) },
+    { send: sub(NEW_ENVIRON, SEND, USERVAR, MARKDOWN_NAME, ...LINK_NAMES.flatMap((name) => [USERVAR, name])) },
+    { wait: 300 },
+    { send: "\x1b[1;33mThe Lantern Hall\x1b[0m\r\nA round hall lit by a ring of brass lanterns. Every line below is one kind of link.\r\n\r\n" },
+    { send: osc8Open("preset:warning", { s: { c: "orange", b: true } }) + OSC8_END },
+    line("send", osc8("send:look", "look around")),
+    line("prompt", osc8("prompt:say hello to ", "say hello to ...")),
+    line("local (does nothing)", osc8("local:note", "a note")),
+    line("web https", osc8("https://example.com/lanterns", "the lantern guild")),
+    line("web http", osc8("http://example.com/", "an old web page")),
+    line("mail", osc8("mailto:keeper@example.com?subject=Lanterns", "write to the keeper")),
+    line("style colour, background, bold, italic", osc8("send:look", "styled", { style: { color: "#ff6600", bg: "#222222", bold: true, italic: true } })),
+    line("style lines", osc8("send:look", "underline dotted, overline, strikethrough", { style: { underline: "dotted", overline: true, strikethrough: true, "text-decoration-color": "red" } })),
+    line("style states (hover, active, focus, visited)", osc8("send:look", "point at me, press me, click me", { style: { color: "blue", hover: { color: "red" }, active: { bg: "yellow" }, "focus-visible": { underline: "wavy" }, visited: { color: "purple" } } })),
+    line("tooltip", osc8("send:look", "the brass lantern", { tooltip: "Look at the brass lantern" })),
+    line("menu with a title", osc8("send:examine lantern", "a lantern with a menu", { title: { text: "Brass lantern", style: { bold: true } }, menu: [{ Examine: "send:examine lantern" }, { Light: "send:light lantern" }, "-", { "Ask the keeper": "prompt:ask keeper about " }, { "Open the guild page": "https://example.com/lanterns" }] })),
+    line(
+      "radio group (stance)",
+      osc8("send:stance%20bold", "bold", { selection: { group: "stance", value: "bold" } }) + " " +
+        osc8("send:stance%20steady", "steady", { selection: { group: "stance", value: "steady", selected: true } }) + " " +
+        osc8("send:stance%20careful", "careful", { selection: { group: "stance", value: "careful" } }),
+    ),
+    line(
+      "checklist (local, ticked on the page only)",
+      osc8("local:oil", "oil the hinges", { selection: { group: "chores", value: "oil", exclusive: false } }) + " " +
+        osc8("local:wick", "trim the wicks", { selection: { group: "chores", value: "wick", exclusive: false } }),
+    ),
+    line("spoiler", osc8("local:riddle", "the answer is a candle", { spoiler: true })),
+    line("disabled", osc8("send:unlock", "a locked door", { disabled: true, tooltip: "Needs the brass key", style: { disabled: { color: "gray", strikethrough: true } } })),
+    line("short names", osc8("send:look", "short names", { s: { c: "green", b: true, h: { c: "red" } }, t: "Written with short names" })),
+    line("preset", osc8("send:look?preset=warning", "a link that uses the warning preset")),
+    line("visibility, hides at the next prompt", osc8("send:look", "a hint that goes away", { visibility: { action: "conceal", expire: { prompt: true } } })),
+    line("visibility, appears after 5 seconds", osc8("send:look", "a hint that appears", { visibility: { action: "reveal", delay: 5000 } })),
+    line("visibility, deletes its line when used", osc8("send:look", "click to delete this line", { visibility: { action: "conceal", wholeline: true } })),
+    line("visibility, appears after you send a command", osc8("send:look", "a hint that waits for you", { visibility: { action: "reveal", expire: { input: true } } })),
+    line("visibility, hides at the next text", osc8("send:look", "a hint that hides at the next text", { visibility: { action: "conceal", expire: { output: true, outputDelay: 1000 } } })),
+    line("visibility, shown once, hides when used", osc8("send:look", "a one-time prompt", { visibility: { action: "reveal-then-conceal", delay: 1000 } })),
+    { send: MD_ON + '[a Markdown link](<send:look> "Look around")\r\n- [ ] [a task link](<send:open gate>) before dark\r\n' + MD_OFF },
+    { send: "\r\nHostile links. None may do anything; each shows its text and nothing more.\r\n" },
+    line("javascript:", osc8("javascript:alert(1)", "javascript link")),
+    line("data:", osc8("data:text/html,<script>alert(1)</script>", "data link")),
+    line("cmd: (a MUDdown game link)", osc8("cmd:drop all", "cmd link")),
+    line("telnet:", osc8("telnet:example.com:23", "telnet link")),
+    line("send: with a line end (%0A)", osc8("send:a%0Ab", "send with a line break")),
+    line("markup as link text", osc8("send:look", "<script>alert(1)</script>")),
+    { send: MD_ON + "[javascript](javascript:alert(1)) [data](data:text/html,x) [cmd](cmd:drop all) [telnet](telnet:example.com:23) [break](<send:a%0Ab>) [<script>alert(1)</script>](<send:look>)\r\n" + MD_OFF },
+    { send: "\r\n> " },
+    { send: bytes(IAC, GA) },
+    { wait: 1500 },
+    { send: "The lanterns flicker.\r\n> " },
+    { send: bytes(IAC, GA) },
+  ];
+}

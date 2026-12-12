@@ -228,6 +228,38 @@ describe("muddown-harness CLI", () => {
     expect((await done).code).toBe(0);
   });
 
+  it("stub --script links prints its ws address and plays the links demonstration", async () => {
+    const { child, done } = run(["stub", "--script", "links"]);
+    running.push(child);
+    const line: unknown = JSON.parse(await firstLine(child));
+    expect(line).toMatchObject({ wsUrl: expect.stringMatching(/^ws:\/\/localhost:\d+$/) });
+    const wsUrl = typeof line === "object" && line !== null && "wsUrl" in line ? String(line.wsUrl) : "";
+    const ws = new WebSocket(wsUrl, ["telnet"]);
+    ws.binaryType = "arraybuffer";
+    let text = "";
+    ws.addEventListener("message", (event) => {
+      if (!(event.data instanceof ArrayBuffer)) return;
+      const bytes = new Uint8Array(event.data);
+      text += Buffer.from(bytes).toString("latin1");
+      if (bytes[0] === 255 && bytes[1] === 253 && bytes[2] === 39) ws.send(Uint8Array.from([255, 251, 39]));
+    });
+    const end = Date.now() + 5000;
+    while (!text.includes("Hostile") && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    ws.close();
+    expect(text).toContain("\x1b]8;;send:look");
+    expect(text).toContain("javascript:alert(1)");
+    child.kill("SIGTERM");
+    expect((await done).code).toBe(0);
+  });
+
+  it("stub exits 2 with usage when --script is missing or unknown", async () => {
+    for (const args of [["stub"], ["stub", "--script", "nope"]]) {
+      const result = await run(args).done;
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain("Usage");
+    }
+  });
+
   it("exits 2 with usage on an unknown subcommand", async () => {
     const result = await run(["frobnicate"]).done;
     expect(result.code).toBe(2);

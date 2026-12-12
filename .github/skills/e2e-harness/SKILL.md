@@ -73,9 +73,12 @@ cd packages/e2e && npx playwright install chromium          # once per machine; 
 ```bash
 npx muddown-harness serve [--seed <n>] [--world <dir>] [--auth]
 npx muddown-harness play --url <wsUrl> "look" "go north"
+npx muddown-harness stub --script links
 ```
 
 `serve` prints one JSON line (`httpUrl`, `wsUrl`, `dbPath`, `pid`, `mcpEnv`) and runs until SIGINT or SIGTERM. `play` sends each command in order and prints the replies. To let an agent play through `@muddown/mcp`, start the MCP server with the printed `mcpEnv` (`MUDDOWN_SERVER_URL`) in its environment. `--auth` configures a placeholder GitHub OAuth provider so the server serves the provider-gated `/auth/*` routes (`/auth/ws-ticket` among them); the placeholder cannot complete a real login. The CLI cannot seed a character or print a session token, and `play` always connects as a guest. For seeded or ticketed play, use `startServer({ auth: true })` and `seedCharacter` in code. Exit codes: `serve` returns 0 after a clean SIGINT/SIGTERM stop, 1 if the server exits unexpectedly or fails to stop, and 2 on a usage error or harness error such as a missing server build (the message names the build command). `play` returns 0 on success, 1 on a connect or command failure, and 2 only on a usage error (missing `--url` or commands).
+
+`stub --script links` starts a telnet stub that plays `linksDemoScript()` (one invented room with one of every kind of link, hostile ones included) for trying `/connect` by hand. It prints `{"wsUrl":"ws://localhost:<port>"}` and runs until SIGINT or SIGTERM (exit 0); `--script` is required and `links` is the only script, otherwise it exits 2 with usage. The `telnet-client` skill says what to check.
 
 ## Rules
 

@@ -14,8 +14,8 @@ Turborepo monorepo with npm workspaces:
 | `packages/shared` | TypeScript types: wire protocol, blocks, links, items |
 | `packages/parser` | MUDdown parser (blocks, attributes, sections, links, frontmatter); reads the Markdown Text dialect a line at a time (`LineReader`, `parseInline`) |
 | `packages/server` | WebSocket game server (Node.js + `ws`, port 3300) |
-| `packages/telnet` | Telnet client protocol and terminal text (parser, negotiation, decoder, colour codes, lines and prompts, OSC 67 Markdown messages); no DOM |
-| `packages/client` | Framework-agnostic client library (renderer, connection, history, links, hints, inventory, telnet session, text-run renderer, Markdown drawing layer and transcript) |
+| `packages/telnet` | Telnet client protocol and terminal text (parser, negotiation, decoder, colour codes, lines and prompts, OSC 67 Markdown messages, OSC 8 link records, presets and link text); no DOM |
+| `packages/client` | Framework-agnostic client library (renderer, connection, history, links, hints, inventory, telnet session, text-run renderer, Markdown drawing layer and transcript, link engine) |
 | `packages/bridge` | Telnet bridge — TLS proxy to WebSocket game server (port 2323) |
 | `packages/discord-bridge` | Discord bridge — bot proxy that lets Discord users play via DMs/embeds/buttons (no ANSI/OSC 8) |
 | `packages/harness` | End-to-end test harness — private server launcher, ack-driven session, stderr watch, `muddown-harness` CLI |
@@ -177,7 +177,7 @@ Detailed how-to guides live in `.github/skills/<name>/SKILL.md` (canonical) with
 | `osc8-bridge` | Add or modify OSC 8 hyperlink capabilities in the telnet bridge — NEW-ENVIRON negotiation, Mudlet `send:`/`prompt:` URIs, tooltip/menu `?config=` metadata, word-wrap envelope invariant |
 | `discord-bridge` | Work on the Discord-as-client bridge — renderer invariants, button `custom_id` encoding, no-auto-message rule, multi-character picker flow, public `/feed` subscriber |
 | `e2e-harness` | Write and run end-to-end tests against a private server (fixture world, ack-driven sessions, stderr watch, `muddown-harness` CLI, test rules) |
-| `telnet-client` | Work on the telnet client for the web (`packages/telnet`, telnet session and terminal text in `packages/client`, `/connect`) — option negotiation, escape sequences, OSC 67 Markdown messages and the link policy, untrusted-output rules, stub game and relay |
+| `telnet-client` | Work on the telnet client for the web (`packages/telnet`, telnet session and terminal text in `packages/client`, `/connect`) — option negotiation, escape sequences, OSC 67 Markdown messages and the link policy, OSC 8 links (flow, engine rules, security, readings of the standard, demonstration script), untrusted-output rules, stub game and relay |
 | `stacked-prs` | Split large work into a GitHub PR stack with `gh stack` — layer ordering, stack branches on `origin` (the fork exception), DCO-safe commits, rebase/force-push confirmation, bottom-up squash merges |
 
 ### Maintaining Skills
