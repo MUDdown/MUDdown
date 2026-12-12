@@ -52,3 +52,5 @@ export type LinkFeature = (typeof LINK_FEATURES)[number];
 export const MAX_PRESETS = 256;
 export const MAX_MENU_ITEMS = 64;
 export const MAX_CONFIG_DEPTH = 16;
+/** The longest `delay` and `outputDelay` of a link's visibility, in milliseconds. */
+export const MAX_LINK_DELAY = 86_400_000;

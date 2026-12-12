@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import type { LinkRecord } from "@muddown/shared";
+import type { LinkPresets, LinkRecord } from "@muddown/shared";
 import { LINK_FEATURES, type LinkFeature } from "../src/constants.js";
-import { readLink } from "../src/links.js";
+import { definePreset, readLink } from "../src/links.js";
 import { decodePercent } from "../src/percent.js";
 
 interface Row {
   id: string;
   uri: string;
   features?: LinkFeature[];
-  presets?: Record<string, unknown>;
+  presets?: Record<string, { [name: string]: unknown }>;
   record: LinkRecord | null;
 }
 
@@ -22,7 +22,9 @@ describe("link table", () => {
   });
 
   it.each(rows.map((row) => [row.id, row] as const))("%s", (_id, row) => {
-    const context = { features: new Set(row.features ?? allButGmcp), presets: row.presets };
+    let presets: LinkPresets | undefined;
+    for (const [name, config] of Object.entries(row.presets ?? {})) presets = definePreset(presets, name, config);
+    const context = { features: new Set(row.features ?? allButGmcp), presets };
     expect(readLink(row.uri, context)).toEqual(row.record);
   });
 });
@@ -30,7 +32,10 @@ describe("link table", () => {
 describe("readLink", () => {
   it("never throws", () => {
     const context = { features: new Set<LinkFeature>(LINK_FEATURES) };
-    for (const uri of ["%", "send:%E0%A4%A", "mailto:%", "mailto:a?to=%FF&subject=%", "https://%", "mailto:\ud800@x.com", "mailto:a@x.com?subject=\udc00", "mailto:a@x.com?body=\udc00", "\ud800", "http://[::1"]) {
+    for (const uri of ["%", "send:%E0%A4%A", "mailto:%", "mailto:a?to=%FF&subject=%", "https://%", "mailto:\ud800@x.com", "mailto:a@x.com?subject=\udc00", "mailto:a@x.com?body=\udc00", "\ud800", "http://[::1",
+      "send:x?config=%7B%22menu%22%3A%5B%7B%22a%22%3A%22%25%22%7D%2C%7B%22b%22%3A%22https%3A%2F%2F%5B%22%7D%5D%7D",
+      "send:x?config=%7B%22visibility%22%3A%7B%22action%22%3A%5B1%2C2%5D%2C%22expire%22%3A5%7D%2C%22title%22%3A%7B%7D%7D",
+      "send:x?preset=%&preset=__proto__&preset=constructor&preset=toString"]) {
       expect(() => readLink(uri, context)).not.toThrow();
     }
   });

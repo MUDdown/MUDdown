@@ -1,7 +1,9 @@
-import type { LineStyle, LinkColor, LinkConfig, LinkLook, LinkState, LinkStyle } from "@muddown/shared";
-import { MAX_CONFIG_DEPTH } from "./constants.js";
+import type {
+  LineStyle, LinkAction, LinkColor, LinkConfig, LinkLook, LinkMenuItem, LinkSelection, LinkState, LinkStyle, LinkVisibility,
+} from "@muddown/shared";
+import { MAX_CONFIG_DEPTH, MAX_LINK_DELAY, MAX_MENU_ITEMS, type LinkFeature } from "./constants.js";
 import { NAMED_COLORS } from "./link-colors.js";
-import type { LinkContext } from "./link-action.js";
+import { CONTROL, readAction, schemeOf, type LinkContext } from "./link-action.js";
 import { decodePercent } from "./percent.js";
 
 type Json = { [name: string]: unknown };
@@ -19,7 +21,7 @@ const STYLE_SHORT: Record<string, string> = { ...PROPS_SHORT, ...STATE_SHORT };
 const TITLE_SHORT: Record<string, string> = { s: "style" };
 const STATE_NAMES: readonly LinkState[] = ["disabled", "active", "hover", "focus-visible", "focus", "selected", "visited", "link", "any-link"];
 
-function isObject(value: unknown): value is Json {
+export function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -159,11 +161,116 @@ function readTooltip(value: unknown, context: LinkContext): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+/** The action of a menu item: null when grayed out, undefined when the item is left out. */
+function itemAction(uri: string, features: ReadonlySet<LinkFeature>): LinkAction | null | undefined {
+  const scheme = schemeOf(uri);
+  if (scheme === null) {
+    return features.has("OSC_HYPERLINKS_SEND") && !CONTROL.test(uri) ? { kind: "send", command: uri } : null;
+  }
+  return scheme === "local" ? undefined : readAction(uri, features);
+}
+
+function readMenu(value: unknown, context: LinkContext): LinkMenuItem[] | undefined {
+  if (!context.features.has("OSC_HYPERLINKS_MENU") || !Array.isArray(value)) return undefined;
+  const menu: LinkMenuItem[] = [];
+  for (const item of value) {
+    if (menu.length >= MAX_MENU_ITEMS) break;
+    if (item === "-") {
+      menu.push({ kind: "separator" });
+    } else if (isObject(item)) {
+      for (const [label, uri] of Object.entries(item)) {
+        if (menu.length >= MAX_MENU_ITEMS) break;
+        if (typeof uri !== "string") continue;
+        const action = itemAction(uri, context.features);
+        if (action !== undefined) menu.push({ kind: "item", label, action });
+      }
+    }
+  }
+  return menu.some((item) => item.kind === "item") ? menu : undefined;
+}
+
+function readTitle(value: unknown, context: LinkContext): { text: string; look?: LinkLook } | undefined {
+  if (typeof value === "string") return value === "" ? undefined : { text: value };
+  if (!isObject(value)) return undefined;
+  const text = value["text"];
+  if (typeof text !== "string" || text === "") return undefined;
+  const style = value["style"];
+  const look = context.features.has("OSC_HYPERLINKS_STYLE_BASIC") && isObject(style) ? readLook(style) : {};
+  return Object.keys(look).length > 0 ? { text, look } : { text };
+}
+
+function readDelay(value: unknown, fallback: number): number {
+  return typeof value === "number" ? Math.min(MAX_LINK_DELAY, Math.max(0, value)) : fallback;
+}
+
+function readVisibilityAction(value: unknown): LinkVisibility["action"] | undefined {
+  if (typeof value === "string") {
+    const text = value.toLowerCase();
+    return text === "conceal" || text === "reveal" || text === "reveal-then-conceal" ? text : undefined;
+  }
+  if (!Array.isArray(value) || value.length !== 2) return undefined;
+  const [first, second]: unknown[] = value;
+  return typeof first === "string" && typeof second === "string" &&
+    first.toLowerCase() === "reveal" && second.toLowerCase() === "conceal" ? "reveal-then-conceal" : undefined;
+}
+
+function readVisibility(value: unknown, context: LinkContext): LinkVisibility | undefined {
+  if (!context.features.has("OSC_HYPERLINKS_VISIBILITY") || !isObject(value)) return undefined;
+  const action = readVisibilityAction(value["action"]);
+  if (action === undefined) return undefined;
+  const visibility: LinkVisibility = {
+    action,
+    delay: readDelay(value["delay"], 0),
+    wholeline: readBoolean(value["wholeline"]) ?? false,
+  };
+  const expire = value["expire"];
+  if (isObject(expire)) {
+    visibility.expire = {
+      input: readBoolean(expire["input"]) ?? false,
+      prompt: readBoolean(expire["prompt"]) ?? false,
+      output: readBoolean(expire["output"]) ?? false,
+      outputDelay: readDelay(expire["outputDelay"], 500),
+    };
+  }
+  return visibility;
+}
+
+function readSelection(value: unknown, context: LinkContext): (LinkSelection & { disabled: boolean }) | undefined {
+  if (!context.features.has("OSC_HYPERLINKS_SELECTION") || !isObject(value)) return undefined;
+  const group = value["group"];
+  const selectionValue = value["value"];
+  if (typeof group !== "string" || typeof selectionValue !== "string") return undefined;
+  return {
+    group,
+    value: selectionValue,
+    exclusive: readBoolean(value["exclusive"]) ?? true,
+    toggle: readBoolean(value["toggle"]) ?? true,
+    selected: readBoolean(value["selected"]) ?? false,
+    disabled: readBoolean(value["disabled"]) === true,
+  };
+}
+
 export function checkConfig(source: { [name: string]: unknown }, context: LinkContext): LinkConfig | undefined {
   const config: LinkConfig = {};
   const style = readStyle(source["style"], context);
   if (style) config.style = style;
   const tooltip = readTooltip(source["tooltip"], context);
   if (tooltip !== undefined) config.tooltip = tooltip;
+  const menu = readMenu(source["menu"], context);
+  if (menu) {
+    config.menu = menu;
+    const title = readTitle(source["title"], context);
+    if (title) config.title = title;
+  }
+  const visibility = readVisibility(source["visibility"], context);
+  if (visibility) config.visibility = visibility;
+  if (context.features.has("OSC_HYPERLINKS_SPOILER") && readBoolean(source["spoiler"]) === true) config.spoiler = true;
+  if (context.features.has("OSC_HYPERLINKS_DISABLED") && readBoolean(source["disabled"]) === true) config.disabled = true;
+  const selection = readSelection(source["selection"], context);
+  if (selection) {
+    const { disabled, ...rest } = selection;
+    config.selection = rest;
+    if (disabled) config.disabled = true;
+  }
   return Object.keys(config).length > 0 ? config : undefined;
 }
