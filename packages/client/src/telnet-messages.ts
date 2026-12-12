@@ -124,6 +124,7 @@ export class TelnetMessageBuilder {
       case "bell":
       case "osc": // OSC from untrusted output is ignored in this project.
       case "link": // Records reach messages on the `links` of a line, not here.
+      case "prompt-end": // Task 7 gives the end of a prompt its handling.
         return [];
     }
   }

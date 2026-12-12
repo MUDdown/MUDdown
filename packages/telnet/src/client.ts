@@ -13,17 +13,18 @@ export interface TelnetClientOptions extends NegotiatorOptions {
   encoding?: Encoding;
 }
 
-export type ClientEvent = { kind: "send"; bytes: Uint8Array } | { kind: "echo"; hidden: boolean } | TrackerEvent;
+export type ClientEvent = { kind: "send"; bytes: Uint8Array } | { kind: "echo"; hidden: boolean } | TrackerEvent | { kind: "prompt-end" };
 
 export class TelnetClient {
   private readonly parser = new TelnetParser();
   private readonly negotiator: Negotiator;
   private readonly decoder: TolerantDecoder;
-  private readonly ansi = new AnsiParser();
+  private readonly ansi: AnsiParser;
   private readonly lines = new LineAssembler();
   private readonly tracker: MarkdownTracker;
 
   constructor(options: TelnetClientOptions) {
+    this.ansi = options.links === undefined ? new AnsiParser() : new AnsiParser({ links: new Set(options.links) });
     this.negotiator = new Negotiator(options);
     this.decoder = new TolerantDecoder(options.encoding ?? "utf-8");
     this.tracker = new MarkdownTracker({ enabled: options.markdown === true });
@@ -39,6 +40,7 @@ export class TelnetClient {
         out.push(...this.tracker.push(this.lines.promptMark()));
         // A prompt in a Markdown line, or before an on sequence that waits in it, is final: what follows starts a new line.
         if (this.tracker.markdownInPlay) out.push(...this.cut());
+        out.push({ kind: "prompt-end" });
       } else {
         out.push(...this.fromEffects(this.negotiator.handle(event)));
       }
@@ -61,6 +63,11 @@ export class TelnetClient {
 
   resize(cols: number, rows: number): ClientEvent[] {
     return this.fromEffects(this.negotiator.resize(cols, rows));
+  }
+
+  setLinks(on: boolean): ClientEvent[] {
+    this.ansi.setLinks(on);
+    return this.fromEffects(this.negotiator.setLinks(on));
   }
 
   private text(events: AnsiEvent[]): ClientEvent[] {
