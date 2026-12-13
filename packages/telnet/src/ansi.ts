@@ -193,7 +193,7 @@ export class AnsiParser {
 
     /** Drops an unfinished OSC. One that was an OSC 8 still ends the open link. */
     const abandonOsc = (): void => {
-      if (this.buf.startsWith("8;")) {
+      if (/^0*8(?:;|$)/.test(this.buf)) {
         flush();
         this.link = undefined;
       }

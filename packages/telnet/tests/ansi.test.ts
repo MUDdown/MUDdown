@@ -245,6 +245,15 @@ describe("AnsiParser links", () => {
     it("abandoned at an ESC not followed by \\", () => {
       expect(after(`${E}]8;;send:x${E}[0m`)).toEqual([["a", "l1"], ["b", undefined]]);
     });
+    it("abandoned with no ;", () => {
+      expect(after(`${E}]8\n`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
+    it("abandoned with its code written 08", () => {
+      expect(after(`${E}]08;;send:x\n`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
+    it("whole, with its code written 08", () => {
+      expect(after(`${E}]08;;${E}\\`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
     it("with only one ;", () => {
       expect(after(`${E}]8;${E}\\`)).toEqual([["a", "l1"], ["b", undefined]]);
     });
