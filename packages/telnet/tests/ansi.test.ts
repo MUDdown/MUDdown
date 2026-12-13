@@ -254,6 +254,10 @@ describe("AnsiParser links", () => {
     it("whole, with its code written 08", () => {
       expect(after(`${E}]08;;${E}\\`)).toEqual([["a", "l1"], ["b", undefined]]);
     });
+    it("but an abandoned OSC with another code leaves it open", () => {
+      expect(after(`${E}]80;;send:x\n`)).toEqual([["a", "l1"], ["b", "l1"]]);
+      expect(after(`${E}]18;x\n`)).toEqual([["a", "l1"], ["b", "l1"]]);
+    });
     it("with only one ;", () => {
       expect(after(`${E}]8;${E}\\`)).toEqual([["a", "l1"], ["b", undefined]]);
     });
