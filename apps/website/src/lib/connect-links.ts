@@ -319,7 +319,8 @@ export class ConnectLinks {
           break;
         case "Enter":
         case " ":
-          if (at >= 0) this.choose(rows[at]);
+          // A key held on a link that opened this menu repeats here; only a fresh press chooses.
+          if (at >= 0 && !e.repeat) this.choose(rows[at]);
           break;
         case "Escape":
         case "Tab":

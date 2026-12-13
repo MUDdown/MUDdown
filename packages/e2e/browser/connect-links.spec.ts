@@ -411,6 +411,25 @@ test("opens a local: link's menu on a plain click and shows its labels as plain 
   });
 });
 
+test("opens a local: link's menu once while Enter is held down, and chooses nothing in it", async ({ page }) => {
+  await play(page, [{ send: osc8("local:chest", "a chest", { menu: [{ Open: "send:open chest" }] }) + "\r\n" }], async (stub) => {
+    const menu = page.getByRole("menu");
+    const open = menu.getByRole("menuitem", { name: "Open", exact: true });
+    await page.getByRole("log").getByRole("button", { name: "a chest" }).focus();
+    // The first keydown opens the menu and focuses its first item; the repeats land on that item.
+    await page.keyboard.down("Enter");
+    await expect(open).toBeFocused();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(menu).toBeVisible();
+    await expect(open).toBeFocused();
+    expect(times(stub, "open chest")).toBe(0);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => times(stub, "open chest")).toBe(1);
+  });
+});
+
 test("opens a link's menu with a long press on a touch screen", async ({ page }) => {
   await play(page, [{ send: osc8("send:look%20sword", "a sword", SWORD) + "\r\n" }], async (stub) => {
     const link = page.getByRole("log").getByRole("link", { name: "a sword" });
