@@ -212,11 +212,15 @@ import Base from "../layouts/Base.astro";
       return true;
     }
 
+    /** A link filled the input line, and the key that pressed it may still be held: its repeats land here. */
+    let filledByLink = false;
+
     // A link's command is sent and echoed like a typed line, and is not added to the input history.
     const links = new ConnectLinks(output, {
       send: sendLine,
       fill: (text) => {
         input.value = text;
+        filledByLink = true;
         input.focus();
       },
       announce: (text) => {
@@ -447,7 +451,16 @@ import Base from "../layouts/Base.astro";
 
     // ── Input ───────────────────────────────────────────────────────
 
+    input.addEventListener("keyup", () => {
+      filledByLink = false;
+    });
     input.addEventListener("keydown", (e) => {
+      // The repeats of a key held on a link that filled the line do nothing, so the player sees the text first.
+      if (e.repeat && filledByLink) {
+        e.preventDefault();
+        return;
+      }
+      filledByLink = false;
       if (e.isComposing) return;
       if (e.key === "Enter") {
         e.preventDefault();

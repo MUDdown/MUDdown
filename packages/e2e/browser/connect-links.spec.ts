@@ -106,6 +106,30 @@ test("puts a prompt: link's text in the input line and sends nothing", async ({ 
   });
 });
 
+test("fills the input line once while Enter or Space is held on a prompt: link, and sends nothing", async ({ page }) => {
+  await play(page, [{ send: osc8("prompt:cast%20fireball", "a spell") + "\r\n" }], async (stub) => {
+    const link = page.getByRole("log").getByRole("link", { name: "a spell" });
+    const input = page.locator("#connect-input");
+    await expect(link).toBeVisible();
+    const before = received(stub).length;
+    for (const key of ["Enter", "Space"]) {
+      await input.fill("");
+      await link.focus();
+      // The first keydown fills the line and focuses it; the repeats land on the input line.
+      await page.keyboard.down(key);
+      await expect(input).toBeFocused();
+      await page.keyboard.down(key);
+      await page.keyboard.down(key);
+      await page.keyboard.up(key);
+      await expect(input).toHaveValue("cast fireball");
+    }
+    await input.press("End");
+    await input.press("Backspace");
+    await expect(input).toHaveValue("cast firebal");
+    await sendsNothingElse(page, stub, before);
+  });
+});
+
 test("opens a web address in a new tab with no opener and no referrer", async ({ page }) => {
   await page.context().route("https://example.com/**", (route) =>
     route.fulfill({ status: 200, contentType: "text/html", body: "<p>Elsewhere</p>" }),
