@@ -212,7 +212,10 @@ import Base from "../layouts/Base.astro";
       return true;
     }
 
-    /** A link filled the input line, and the key that pressed it may still be held: its repeats land here. */
+    /**
+     * A link filled the input line, and the key that pressed it may still be held: its repeats land here. A fresh key
+     * press on the input line, or focus leaving it, clears this.
+     */
     let filledByLink = false;
 
     // A link's command is sent and echoed like a typed line, and is not added to the input history.
@@ -451,7 +454,7 @@ import Base from "../layouts/Base.astro";
 
     // ── Input ───────────────────────────────────────────────────────
 
-    input.addEventListener("keyup", () => {
+    input.addEventListener("blur", () => {
       filledByLink = false;
     });
     input.addEventListener("keydown", (e) => {

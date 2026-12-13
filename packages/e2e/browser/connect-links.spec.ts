@@ -130,6 +130,39 @@ test("fills the input line once while Enter or Space is held on a prompt: link, 
   });
 });
 
+test("sends nothing on a held Enter's repeats after a prompt: link when another key is let go first", async ({ page }) => {
+  await play(page, [{ send: osc8("prompt:cast%20fireball", "a spell") + "\r\n" }], async (stub) => {
+    const input = page.locator("#connect-input");
+    await page.getByRole("log").getByRole("link", { name: "a spell" }).focus();
+    const before = received(stub).length;
+    await page.keyboard.down("Shift");
+    await page.keyboard.down("Enter");
+    await expect(input).toBeFocused();
+    // Shift is let go on the input line while Enter is still held.
+    await page.keyboard.up("Shift");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(input).toHaveValue("cast fireball");
+    await sendsNothingElse(page, stub, before);
+  });
+});
+
+test("types every repeat of a key held after a clicked prompt: link, once focus has left the input line", async ({ page }) => {
+  await play(page, [{ send: osc8("prompt:cast%20fireball", "a spell") + "\r\n" }], async () => {
+    const input = page.locator("#connect-input");
+    await page.getByRole("log").getByRole("link", { name: "a spell" }).click();
+    await expect(input).toHaveValue("cast fireball");
+    await page.locator("#connect-output").focus();
+    // A character typed in the output goes to the input line; its repeats follow it there.
+    await page.keyboard.down("x");
+    await expect(input).toBeFocused();
+    await page.keyboard.down("x");
+    await page.keyboard.down("x");
+    await page.keyboard.up("x");
+    await expect(input).toHaveValue("cast fireballxxx");
+  });
+});
+
 test("opens a web address in a new tab with no opener and no referrer", async ({ page }) => {
   await page.context().route("https://example.com/**", (route) =>
     route.fulfill({ status: 200, contentType: "text/html", body: "<p>Elsewhere</p>" }),
