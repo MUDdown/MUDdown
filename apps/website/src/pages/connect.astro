@@ -213,10 +213,11 @@ import Base from "../layouts/Base.astro";
     }
 
     /**
-     * A link filled the input line, and the key that pressed it may still be held: its repeats land here. A fresh key
-     * press on the input line, or focus leaving it, clears this.
+     * A link filled the input line, and the key that pressed it may still be held: its repeats land here. A fresh press
+     * of a key other than a modifier on the input line, or focus leaving it, clears this.
      */
     let filledByLink = false;
+    const MODIFIERS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "Fn"]);
 
     // A link's command is sent and echoed like a typed line, and is not added to the input history.
     const links = new ConnectLinks(output, {
@@ -463,7 +464,8 @@ import Base from "../layouts/Base.astro";
         e.preventDefault();
         return;
       }
-      filledByLink = false;
+      // A modifier pressed while that key is held does not stop its repeats.
+      if (!MODIFIERS.has(e.key)) filledByLink = false;
       if (e.isComposing) return;
       if (e.key === "Enter") {
         e.preventDefault();

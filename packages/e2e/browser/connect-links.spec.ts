@@ -147,6 +147,23 @@ test("sends nothing on a held Enter's repeats after a prompt: link when another 
   });
 });
 
+test("sends nothing on a held Enter's repeats after a prompt: link when a modifier is pressed while it is held", async ({ page }) => {
+  await play(page, [{ send: osc8("prompt:cast%20fireball", "a spell") + "\r\n" }], async (stub) => {
+    const input = page.locator("#connect-input");
+    await page.getByRole("log").getByRole("link", { name: "a spell" }).focus();
+    const before = received(stub).length;
+    await page.keyboard.down("Enter");
+    await expect(input).toBeFocused();
+    // Shift goes down on the input line while Enter is still held, and Enter keeps repeating.
+    await page.keyboard.down("Shift");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Shift");
+    await page.keyboard.up("Enter");
+    await expect(input).toHaveValue("cast fireball");
+    await sendsNothingElse(page, stub, before);
+  });
+});
+
 test("types every repeat of a key held after a clicked prompt: link, once focus has left the input line", async ({ page }) => {
   await play(page, [{ send: osc8("prompt:cast%20fireball", "a spell") + "\r\n" }], async () => {
     const input = page.locator("#connect-input");
