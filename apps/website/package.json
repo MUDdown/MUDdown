@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@muddown/client": "*",
-    "astro": "^7.4.14",
-    "marked": "^18.4.0"
+    "astro": "^7.5.1",
+    "marked": "^18.4.1"
   },
   "devDependencies": {
     "vitest": "^5.1.2"
