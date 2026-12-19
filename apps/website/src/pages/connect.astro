@@ -28,10 +28,12 @@ import Base from "../layouts/Base.astro";
     <div id="connect-session" hidden>
       <div>
         <span id="connect-status" role="status"></span>
+        <button id="connect-links" type="button" aria-pressed="true">Links</button>
         <button id="connect-toggle" type="button">Disconnect</button>
         <button id="connect-back" type="button" hidden>Choose another game</button>
       </div>
-      <div id="connect-output" role="log" aria-live="polite" tabindex="0"></div>
+      <div id="connect-output" role="log" aria-live="polite" tabindex="0" aria-describedby="connect-help"></div>
+      <p id="connect-help">In the output, Tab moves between links and folding sections. Escape hides a link's tooltip, then returns to the input line.</p>
       <div id="connect-announce" class="visually-hidden" role="status"></div>
       <div id="connect-input-row">
         <span id="connect-prompt" aria-hidden="true">&gt;</span>
@@ -48,7 +50,8 @@ import Base from "../layouts/Base.astro";
 
   <script>
     import { CommandHistory, MarkdownTranscript, TelnetSession, parseGameAddress, renderTextRuns } from "@muddown/client";
-    import { MAX_SCROLLBACK_LINES, SCROLLBACK_LINE, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
+    import { CONNECT_LINK_FEATURES, MAX_SCROLLBACK_LINES, SCROLLBACK_LINE, addressProblemText, closeNotice, gameIdFromHash, terminalSize } from "../lib/connect.ts";
+    import { ConnectLinks } from "../lib/connect-links.ts";
     import { applySteps, setMark } from "../lib/markdown-dom.ts";
     import type { BlockCursor } from "../lib/markdown-dom.ts";
     import { TELNET_GAMES } from "../data/telnet-games.ts";
@@ -67,6 +70,7 @@ import Base from "../layouts/Base.astro";
     const addressError = document.getElementById("connect-address-error")!;
     const sessionView = document.getElementById("connect-session")!;
     const status = document.getElementById("connect-status")!;
+    const linksButton = document.getElementById("connect-links")!;
     const toggle = document.getElementById("connect-toggle")!;
     const back = document.getElementById("connect-back")!;
     const output = document.getElementById("connect-output")!;
@@ -79,8 +83,10 @@ import Base from "../layouts/Base.astro";
     let history = new CommandHistory();
     let size = { cols: 0, rows: 0 };
     const blocks = new Map<string, HTMLElement>();
-    // A telnet game's links are never made live.
-    let transcript = new MarkdownTranscript({ links: "none" });
+    // A telnet game's Markdown links work only as OSC 8 links do: never as the page's own links. The transcript reads
+    // this set as each Markdown link arrives, so while links are off it is empty and a Markdown link is drawn as text.
+    const linkFeatures = new Set(CONNECT_LINK_FEATURES);
+    let transcript = new MarkdownTranscript({ links: "osc8", features: linkFeatures });
     /** The cursor of the block each Markdown message's latest part went to, by the message's id. */
     const cursors = new Map<string, BlockCursor>();
     /** The first block of each Markdown message still on screen, which holds its mark, by the message's id. */
@@ -159,6 +165,7 @@ import Base from "../layouts/Base.astro";
           cursors.delete(id);
           transcript.forget(id);
         }
+        links.trimming(oldest);
         oldest.remove();
       }
       if (following) output.scrollTop = output.scrollHeight;
@@ -196,6 +203,46 @@ import Base from "../layouts/Base.astro";
       });
       transcript.shown("other");
     }
+
+    /** Sends a line the way a typed one is sent, echoing it unless input is hidden. False when not connected. */
+    function sendLine(line: string): boolean {
+      const hidden = inputHidden;
+      if (!session?.send(line)) return false;
+      if (!hidden) echo(line);
+      return true;
+    }
+
+    /**
+     * A link filled the input line, and the key that pressed it may still be held: its repeats land here. A fresh press
+     * of a key other than a modifier on the input line, or focus leaving it, clears this.
+     */
+    let filledByLink = false;
+    const MODIFIERS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "Fn"]);
+
+    // A link's command is sent and echoed like a typed line, and is not added to the input history.
+    const links = new ConnectLinks(output, {
+      send: sendLine,
+      fill: (text) => {
+        input.value = text;
+        filledByLink = true;
+        input.focus();
+      },
+      announce: (text) => {
+        announcer.textContent = text;
+      },
+      leave: () => input.focus(),
+    });
+
+    /** Turns links off or on, telling the game. */
+    function setLinks(on: boolean): void {
+      linksButton.setAttribute("aria-pressed", String(on));
+      linkFeatures.clear();
+      if (on) for (const feature of CONNECT_LINK_FEATURES) linkFeatures.add(feature);
+      session?.setLinks(on);
+      links.setEnabled(on);
+    }
+
+    linksButton.addEventListener("click", () => setLinks(linksButton.getAttribute("aria-pressed") !== "true"));
 
     function setStatus(state: string): void {
       if (target) status.textContent = `${target.label} · ${state}`;
@@ -238,6 +285,11 @@ import Base from "../layouts/Base.astro";
 
     function start(next: Target): void {
       session?.dispose();
+      session = null;
+      // Every connection starts with links on, and with its own link engine.
+      setLinks(true);
+      links.start();
+      linksButton.hidden = false;
       target = next;
       chooser.hidden = true;
       sessionView.hidden = false;
@@ -249,7 +301,7 @@ import Base from "../layouts/Base.astro";
       size = measure();
 
       const current: TelnetSession = new TelnetSession(
-        { url: next.url, cols: size.cols, rows: size.rows, encoding: next.encoding, markdown: true },
+        { url: next.url, cols: size.cols, rows: size.rows, encoding: next.encoding, markdown: true, links: CONNECT_LINK_FEATURES },
         {
           onOpen: () => {
             notice(`Connected to ${next.host}.`);
@@ -257,6 +309,7 @@ import Base from "../layouts/Base.astro";
           },
           onMessage: (message) => {
             if (message.type === "narrative") {
+              links.arrived();
               const part = transcript.part(message);
               if (part.first) {
                 // A message that drew nothing has no block, so nothing on screen can change it.
@@ -289,6 +342,7 @@ import Base from "../layouts/Base.astro";
                   cursors.set(part.message, cursor);
                 }
                 applySteps(cursor, part.steps, previous);
+                links.drawn(cursor.root, part.links, part.message);
               });
               return;
             }
@@ -321,23 +375,29 @@ import Base from "../layouts/Base.astro";
               return;
             }
             if (message.type !== "terminal") return;
-            const { lines, prompt, replaces } = message.meta.terminal;
+            links.arrived();
+            const { lines, prompt, replaces, links: table = {} } = message.meta.terminal;
             const block = document.createElement("div");
             block.className = prompt ? "term-block term-prompt" : "term-block";
             block.dataset.id = message.id;
-            block.innerHTML = renderTextRuns(lines);
+            block.innerHTML = renderTextRuns(lines, table);
             const old = replaces === undefined ? undefined : blocks.get(replaces);
+            // A replacing prompt redraws the line of the message it replaces, so its links stay that message's.
+            const owner = old?.dataset.message ?? message.id;
+            block.dataset.message = owner;
             blocks.set(message.id, block);
             update(() => {
               if (old && replaces !== undefined) {
                 blocks.delete(replaces);
-                old.replaceWith(block);
+                links.replace(old, block, table, owner);
               } else {
                 output.append(block);
+                links.drawn(block, table, owner);
               }
             });
             transcript.shown(prompt ? "prompt" : "other");
           },
+          onPromptEnd: () => links.promptEnd(),
           onInputHidden: (hidden) => {
             const wasHidden = inputHidden;
             setInputHidden(hidden);
@@ -355,6 +415,9 @@ import Base from "../layouts/Base.astro";
     function end(info: { code: number; reason: string; opened: boolean }): void {
       session?.dispose();
       session = null;
+      links.close();
+      // The links of a closed connection stay stopped; there is nothing left to switch.
+      linksButton.hidden = true;
       if (inputHidden) {
         setInputHidden(false);
         input.value = "";
@@ -374,13 +437,14 @@ import Base from "../layouts/Base.astro";
       session?.dispose();
       session = null;
       target = null;
+      links.clear();
       output.replaceChildren();
       blocks.clear();
       cursors.clear();
       firsts.clear();
       due = null;
       announcer.textContent = "";
-      transcript = new MarkdownTranscript({ links: "none" });
+      transcript = new MarkdownTranscript({ links: "osc8", features: linkFeatures });
       input.value = "";
       setInputHidden(false);
       status.textContent = "";
@@ -391,17 +455,26 @@ import Base from "../layouts/Base.astro";
 
     // ── Input ───────────────────────────────────────────────────────
 
+    input.addEventListener("blur", () => {
+      filledByLink = false;
+    });
     input.addEventListener("keydown", (e) => {
+      // The repeats of a key held on a link that filled the line do nothing, so the player sees the text first.
+      if (e.repeat && filledByLink) {
+        e.preventDefault();
+        return;
+      }
+      // A modifier pressed while that key is held does not stop its repeats.
+      if (!MODIFIERS.has(e.key)) filledByLink = false;
       if (e.isComposing) return;
       if (e.key === "Enter") {
         e.preventDefault();
         const value = input.value;
         const hidden = inputHidden;
-        if (!session?.send(value)) return;
+        if (!sendLine(value)) return;
         input.value = "";
-        if (hidden) return;
-        history.push(value);
-        echo(value);
+        links.input();
+        if (!hidden) history.push(value);
       } else if (e.key === "ArrowUp" && !inputHidden) {
         e.preventDefault();
         const previous = history.up();
