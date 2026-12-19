@@ -443,3 +443,33 @@ export interface TableHints {
   stripes?: "none" | "rows";
   rowHeaders?: true;
 }
+
+export type LinkAction =
+  | { kind: "send"; command: string }
+  | { kind: "prompt"; text: string }
+  | { kind: "local" }
+  | { kind: "web"; url: string }
+  | { kind: "mail"; url: string };
+export interface LinkColor { r: number; g: number; b: number }
+export type LineStyle = "solid" | "wavy" | "dotted" | "dashed";
+export interface LinkLook {
+  color?: LinkColor; bg?: LinkColor; bold?: boolean; italic?: boolean;
+  underline?: LineStyle | false; overline?: LineStyle | false; strikethrough?: LineStyle | false;
+  decorationColor?: LinkColor;
+}
+export type LinkState = "disabled" | "active" | "hover" | "focus-visible" | "focus" | "selected" | "visited" | "link" | "any-link";
+export interface LinkStyle extends LinkLook { states?: Partial<Record<LinkState, LinkLook>> }
+export type LinkMenuItem = { kind: "item"; label: string; action: LinkAction | null } | { kind: "separator" };
+export interface LinkVisibility {
+  action: "conceal" | "reveal" | "reveal-then-conceal"; delay: number; wholeline: boolean;
+  expire?: { input: boolean; prompt: boolean; output: boolean; outputDelay: number };
+}
+export interface LinkSelection { group: string; value: string; exclusive: boolean; toggle: boolean; selected: boolean }
+export interface LinkConfig {
+  style?: LinkStyle; tooltip?: string; menu?: LinkMenuItem[]; title?: { text: string; look?: LinkLook };
+  visibility?: LinkVisibility; spoiler?: true; disabled?: true; selection?: LinkSelection;
+}
+export interface LinkRecord { action: LinkAction; config?: LinkConfig }
+export type LinkTable = { [key: string]: LinkRecord };
+/** Presets by name, each a configuration as parsed JSON, with short names expanded only when the client reports COMPACT. Not yet checked. */
+export type LinkPresets = { readonly [name: string]: unknown };

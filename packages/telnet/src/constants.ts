@@ -30,3 +30,27 @@ export const MAX_MARKDOWN_NAMES = 64;
 export const MAX_MARKDOWN_OSC_DATA = 250;
 /** On and off sequences kept for the end of one line; past this, a new one replaces the last. */
 export const MAX_WAITING = 16;
+
+export const LINK_FEATURES = [
+  "OSC_HYPERLINKS",
+  "OSC_HYPERLINKS_SEND",
+  "OSC_HYPERLINKS_PROMPT",
+  "OSC_HYPERLINKS_GMCP",
+  "OSC_HYPERLINKS_LOCAL",
+  "OSC_HYPERLINKS_STYLE_BASIC",
+  "OSC_HYPERLINKS_STYLE_STATES",
+  "OSC_HYPERLINKS_TOOLTIP",
+  "OSC_HYPERLINKS_MENU",
+  "OSC_HYPERLINKS_VISIBILITY",
+  "OSC_HYPERLINKS_SPOILER",
+  "OSC_HYPERLINKS_DISABLED",
+  "OSC_HYPERLINKS_SELECTION",
+  "OSC_HYPERLINKS_COMPACT",
+  "OSC_HYPERLINKS_PRESETS",
+] as const;
+export type LinkFeature = (typeof LINK_FEATURES)[number];
+export const MAX_PRESETS = 256;
+export const MAX_MENU_ITEMS = 64;
+export const MAX_CONFIG_DEPTH = 16;
+/** The longest `delay` and `outputDelay` of a link's visibility, in milliseconds. */
+export const MAX_LINK_DELAY = 86_400_000;
