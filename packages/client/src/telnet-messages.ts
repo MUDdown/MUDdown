@@ -1,4 +1,6 @@
 import type {
+  LinkPresets,
+  LinkTable,
   MessageMark,
   ServerMessage,
   SessionMessage,
@@ -9,7 +11,7 @@ import type {
 } from "@muddown/shared";
 import { MAX_MARKDOWN_NAMES } from "@muddown/telnet";
 import type { ClientEvent } from "@muddown/telnet";
-import { buildTerminalMessage } from "./terminal-message.js";
+import { buildTerminalMessage, linksFor } from "./terminal-message.js";
 
 const MAX_LINES_PER_MESSAGE = 200;
 
@@ -27,10 +29,22 @@ interface MarkdownMessage {
 }
 
 type Held =
-  | { kind: "terminal"; lines: TextRun[][] }
-  | { kind: "markdown"; message: MarkdownMessage; first: FirstEnvelope; lines: string[]; styles: StyleRange[][] };
+  | { kind: "terminal"; lines: TextRun[][]; links: (LinkTable | undefined)[] }
+  | {
+      kind: "markdown";
+      message: MarkdownMessage;
+      first: FirstEnvelope;
+      lines: string[];
+      styles: StyleRange[][];
+      links: (LinkTable | undefined)[];
+      presets: LinkPresets | undefined;
+    };
 
 type MarkdownChange = Extract<ClientEvent, { kind: "markdown-change" }>;
+
+function samePresets(a: LinkPresets | undefined, b: LinkPresets | undefined): boolean {
+  return a === b || (a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b));
+}
 
 function randomId(): string {
   try {
@@ -64,15 +78,16 @@ export class TelnetMessageBuilder {
         const out: SessionMessage[] = [];
         if (event.replaces && this.promptId !== undefined) {
           out.push(...this.flush());
-          out.push(this.terminal([event.runs], { replaces: this.promptId }));
+          out.push(this.terminal([event.runs], { replaces: this.promptId, links: [event.links] }));
         } else {
           let held = this.held;
           if (held?.kind !== "terminal") {
             out.push(...this.flush());
-            held = { kind: "terminal", lines: [] };
+            held = { kind: "terminal", lines: [], links: [] };
             this.held = held;
           }
           held.lines.push(event.runs);
+          held.links.push(event.links);
         }
         this.promptId = undefined;
         return out;
@@ -80,7 +95,7 @@ export class TelnetMessageBuilder {
       case "prompt": {
         const out = this.flush();
         const replaces = event.replaces ? this.promptId : undefined;
-        const message = this.terminal([event.runs], { prompt: true, replaces });
+        const message = this.terminal([event.runs], { prompt: true, replaces, links: [event.links] });
         this.promptId = message.id;
         out.push(message);
         return out;
@@ -97,14 +112,15 @@ export class TelnetMessageBuilder {
         const out: SessionMessage[] = [];
         const message = this.messages.get(event.message) ?? {};
         let held = this.held;
-        if (held?.kind !== "markdown" || held.message !== message) {
+        if (held?.kind !== "markdown" || held.message !== message || !samePresets(held.presets, event.presets)) {
           out.push(...this.flush());
           message.first ??= { id: this.newId(), shown: false };
-          held = { kind: "markdown", message, first: message.first, lines: [], styles: [] };
+          held = { kind: "markdown", message, first: message.first, lines: [], styles: [], links: [], presets: event.presets };
           this.held = held;
         }
         held.lines.push(event.text);
         held.styles.push(event.ranges);
+        held.links.push(event.links);
         this.promptId = undefined;
         return out;
       }
@@ -124,7 +140,7 @@ export class TelnetMessageBuilder {
       case "bell":
       case "osc": // OSC from untrusted output is ignored in this project.
       case "link": // Records reach messages on the `links` of a line, not here.
-      case "prompt-end": // Task 7 gives the end of a prompt its handling.
+      case "prompt-end": // The session reports the end of a prompt.
         return [];
     }
   }
@@ -137,8 +153,8 @@ export class TelnetMessageBuilder {
     const out: SessionMessage[] = [];
     for (let i = 0; i < held.lines.length; i += MAX_LINES_PER_MESSAGE) {
       const end = i + MAX_LINES_PER_MESSAGE;
-      if (held.kind === "terminal") out.push(this.terminal(held.lines.slice(i, end), {}));
-      else out.push(this.narrative(held, held.lines.slice(i, end), held.styles.slice(i, end)));
+      if (held.kind === "terminal") out.push(this.terminal(held.lines.slice(i, end), { links: held.links.slice(i, end) }));
+      else out.push(this.narrative(held, held.lines.slice(i, end), held.styles.slice(i, end), held.links.slice(i, end)));
     }
     return out;
   }
@@ -148,7 +164,10 @@ export class TelnetMessageBuilder {
     this.promptId = undefined;
   }
 
-  private terminal(lines: TextRun[][], options: { prompt?: true; replaces?: string }): SessionMessage {
+  private terminal(
+    lines: TextRun[][],
+    options: { prompt?: true; replaces?: string; links?: (LinkTable | undefined)[] },
+  ): SessionMessage {
     return buildTerminalMessage(lines, { id: this.newId(), timestamp: this.now(), ...options });
   }
 
@@ -156,6 +175,7 @@ export class TelnetMessageBuilder {
     held: Extract<Held, { kind: "markdown" }>,
     lines: string[],
     styles: StyleRange[][],
+    tables: (LinkTable | undefined)[],
   ): ServerMessage {
     const meta: NonNullable<ServerMessage["meta"]> = {};
     let id: string;
@@ -169,6 +189,12 @@ export class TelnetMessageBuilder {
       if (held.message.table !== undefined) meta.table = held.message.table;
     }
     if (styles.some((ranges) => ranges.length > 0)) meta.styles = styles;
+    const links = linksFor(
+      styles.flatMap((ranges) => ranges.flatMap((range) => (range.style.link === undefined ? [] : [range.style.link]))),
+      tables,
+    );
+    if (links) meta.links = links;
+    if (held.presets !== undefined) meta.presets = held.presets;
     const message: ServerMessage = { v: 1, id, type: "narrative", timestamp: this.now(), muddown: lines.join("\n") };
     if (Object.keys(meta).length > 0) message.meta = meta;
     return message;

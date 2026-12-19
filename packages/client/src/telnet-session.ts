@@ -5,7 +5,7 @@ import {
   TELNET_CLIENT_VERSION,
   TELNET_TERMINAL_TYPE,
 } from "@muddown/telnet";
-import type { ClientEvent } from "@muddown/telnet";
+import type { ClientEvent, LinkFeature } from "@muddown/telnet";
 import { TelnetMessageBuilder } from "./telnet-messages.js";
 
 export const TELNET_SUBPROTOCOLS = ["telnet.mudstandards.org", "telnet", "binary"] as const;
@@ -15,6 +15,7 @@ export interface TelnetSessionEvents {
   onMessage?: (message: SessionMessage) => void;
   onInputHidden?: (hidden: boolean) => void;
   onBell?: () => void;
+  onPromptEnd?: () => void;
   onClose?: (info: { code: number; reason: string; opened: boolean }) => void;
 }
 
@@ -26,6 +27,7 @@ export interface TelnetSessionOptions {
   quietMs?: number;
   openTimeoutMs?: number;
   markdown?: boolean;
+  links?: readonly LinkFeature[];
 }
 
 /**
@@ -38,6 +40,7 @@ export class TelnetSession {
   private readonly quietMs: number;
   private readonly openTimeoutMs: number;
   private readonly markdown: boolean;
+  private readonly links: readonly LinkFeature[] | undefined;
   private readonly events: TelnetSessionEvents;
   private cols: number;
   private rows: number;
@@ -57,6 +60,7 @@ export class TelnetSession {
     this.quietMs = options.quietMs ?? 250;
     this.openTimeoutMs = options.openTimeoutMs ?? 15_000;
     this.markdown = options.markdown ?? false;
+    this.links = options.links;
     this.events = events;
   }
 
@@ -74,6 +78,10 @@ export class TelnetSession {
     this.handle(this.client.sendLine(text));
     this.builder.inputSent();
     return true;
+  }
+
+  setLinks(on: boolean): void {
+    if (this.client) this.handle(this.client.setLinks(on));
   }
 
   resize(cols: number, rows: number): void {
@@ -110,6 +118,7 @@ export class TelnetSession {
       rows: this.rows,
       encoding: this.encoding,
       markdown: this.markdown,
+      links: this.links,
     });
     this.builder = new TelnetMessageBuilder();
     this.inputHidden = false;
@@ -240,6 +249,11 @@ export class TelnetSession {
           break;
         case "bell":
           guard(() => this.events.onBell?.());
+          break;
+        case "prompt-end":
+          // Lines held for this batch reach the page before the prompt that follows them ends.
+          emit(this.builder.flush());
+          guard(() => this.events.onPromptEnd?.());
           break;
       }
     }

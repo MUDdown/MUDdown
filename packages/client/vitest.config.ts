@@ -5,5 +5,9 @@ export default defineConfig({
     env: {
       FORCE_COLOR: "1",
     },
+    typecheck: {
+      enabled: true,
+      tsconfig: "./tsconfig.test.json",
+    },
   },
 });

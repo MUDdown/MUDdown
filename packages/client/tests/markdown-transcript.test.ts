@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import type { ServerMessage, UpdateMessage } from "@muddown/shared";
 import { MarkdownTranscript } from "../src/markdown-transcript.js";
+import type { LinkFeature } from "@muddown/telnet";
+import { LINK_FEATURES } from "@muddown/telnet";
 import { stepsToHtml } from "../src/markdown-html.js";
 
 const narrative = (id: string, muddown: string, meta: ServerMessage["meta"] = {}): ServerMessage => ({ v: 1, id, type: "narrative", timestamp: "t", muddown, meta });
@@ -192,5 +194,56 @@ describe("MarkdownTranscript", () => {
     t.part(narrative("m1", "- [ ] one\n- [ ] two\n- [ ] three"));
     expect(t.change(update("m1", { check: [3, 1, 1, 0, -1, 1.5, "2"], uncheck: [2, 3] }))).toEqual({ message: "m1", tasks: [{ task: 1, done: true }, { task: 2, done: false }] });
     expect(t.change(update("m1", { check: "1", uncheck: null }))).toEqual({ message: "m1", tasks: [] });
+  });
+
+  describe("links from a telnet game", () => {
+    const features = new Set<LinkFeature>(LINK_FEATURES);
+    const without = (name: LinkFeature) => new Set(LINK_FEATURES.filter((f) => f !== name));
+    const transcript = (set: ReadonlySet<LinkFeature> = features) => new MarkdownTranscript({ links: "osc8", features: set });
+
+    it("records and keys a Markdown link", () => {
+      const part = transcript().part(narrative("m1", "[look](<send:look>)"));
+      expect(stepsToHtml(part.steps)).toBe('<p class="md-line"><span class="osc-link md-link" data-link="md1">look</span></p>');
+      expect(part.links).toEqual({ md1: { action: { kind: "send", command: "look" } } });
+    });
+    it("counts keys across parts", () => {
+      const t = transcript();
+      t.part(narrative("m1", "[a](<send:a>)"));
+      const next = t.part(narrative("m2", "[b](<send:b>) [c](<send:c>)"));
+      expect(Object.keys(next.links)).toEqual(["md2", "md3"]);
+    });
+    it("makes the title the tooltip, and lets a tooltip in the configuration take its place", () => {
+      const part = transcript().part(narrative("m1", '[x](<send:x> "Tip") [y](<send:y?config=%7B%22tooltip%22%3A%22Own%22%7D> "Tip")'));
+      expect(part.links.md1.config?.tooltip).toBe("Tip");
+      expect(part.links.md2.config?.tooltip).toBe("Own");
+    });
+    it("drops the title when the tooltip variable is not reported", () => {
+      const part = transcript(without("OSC_HYPERLINKS_TOOLTIP")).part(narrative("m1", '[x](<send:x> "Tip")'));
+      expect(part.links.md1.config?.tooltip).toBeUndefined();
+    });
+    it("reads a preset from the envelope that holds the link", () => {
+      const t = transcript();
+      const first = t.part(narrative("m1", "[x](<send:x?preset=danger>)", { presets: { danger: { tooltip: "One" } } }));
+      const second = t.part(narrative("m2", "[x](<send:x?preset=danger>)", { presets: { danger: { tooltip: "Two" } } }));
+      expect(first.links.md1.config?.tooltip).toBe("One");
+      expect(second.links.md2.config?.tooltip).toBe("Two");
+    });
+    it("holds the records of OSC 8 keys in the styles", () => {
+      const record = { action: { kind: "send" as const, command: "look" } };
+      const part = transcript().part(narrative("m1", "abc", { styles: [[{ start: 0, length: 3, style: { link: "l1" } }]], links: { l1: record, l2: record } }));
+      expect(stepsToHtml(part.steps)).toBe('<p class="md-line"><span class="osc-link" data-link="l1">abc</span></p>');
+      expect(part.links).toEqual({ l1: record });
+    });
+    it("keeps the OSC 8 link of a table header redrawn by a later envelope", () => {
+      const record = { action: { kind: "send" as const, command: "look" } };
+      const t = transcript();
+      t.part(narrative("m1", "| ab |", { styles: [[{ start: 2, length: 2, style: { link: "l1" } }]], links: { l1: record } }));
+      const next = t.part(narrative("m2", "|---|", { continues: "m1" }));
+      expect(stepsToHtml(next.steps)).toContain('<span class="osc-link" data-link="l1">ab</span>');
+      expect(next.links).toEqual({ l1: record });
+    });
+    it("has no links under another policy", () => {
+      expect(new MarkdownTranscript({ links: "none" }).part(narrative("m1", "[x](<send:x>)")).links).toEqual({});
+    });
   });
 });

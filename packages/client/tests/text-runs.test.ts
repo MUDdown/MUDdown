@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { paletteHex, renderTextRuns } from "../src/text-runs.js";
-import type { Color, TextRun } from "@muddown/shared";
+import type { Color, LinkTable, TextRun } from "@muddown/shared";
 
 const line = (...runs: TextRun[]) => renderTextRuns([runs]);
 
@@ -41,5 +41,38 @@ describe("renderTextRuns", () => {
     const html = renderTextRuns([[{ text: "x", style: { link: "javascript:alert(1)" } }]]);
     expect(html).not.toContain("javascript");
     expect(html).not.toContain("<a");
+  });
+
+  describe("links", () => {
+    const table: LinkTable = { l1: { action: { kind: "send", command: "look" } } };
+    const red: Color = { kind: "palette", index: 1 };
+    const green: Color = { kind: "palette", index: 2 };
+    it("wraps runs of one key, whatever their colours, in one span", () => {
+      const html = renderTextRuns([[{ text: "a" }, { text: "b", style: { link: "l1", fg: red } }, { text: "c", style: { link: "l1", fg: green } }, { text: "d" }]], table);
+      expect(html).toBe('<div class="term-line">a<span class="osc-link" data-link="l1"><span class="fg-1">b</span><span class="fg-2">c</span></span>d</div>');
+    });
+    it("does not wrap a key with no record, or any key with no table", () => {
+      const runs: TextRun[][] = [[{ text: "x", style: { link: "l2" } }]];
+      expect(renderTextRuns(runs, table)).toBe('<div class="term-line">x</div>');
+      expect(renderTextRuns([[{ text: "x", style: { link: "l1" } }]])).toBe('<div class="term-line">x</div>');
+    });
+    it("does not read a key that is a property of every object", () => {
+      expect(renderTextRuns([[{ text: "x", style: { link: "constructor" } }]], table)).toBe('<div class="term-line">x</div>');
+    });
+    it("gives a link over two lines one span on each", () => {
+      const run: TextRun = { text: "x", style: { link: "l1" } };
+      expect(renderTextRuns([[run], [run]], table)).toBe(
+        '<div class="term-line"><span class="osc-link" data-link="l1">x</span></div><div class="term-line"><span class="osc-link" data-link="l1">x</span></div>');
+    });
+    it("escapes a key", () => {
+      const key = 'x" onmouseover="alert(1)';
+      const html = renderTextRuns([[{ text: "x", style: { link: key } }]], { [key]: { action: { kind: "local" } } });
+      expect(html).toBe('<div class="term-line"><span class="osc-link" data-link="x&quot; onmouseover=&quot;alert(1)">x</span></div>');
+    });
+    it("never produces an a element or an href", () => {
+      const html = renderTextRuns([[{ text: "x", style: { link: "l1" } }]], { l1: { action: { kind: "web", url: "https://example.com/" } } });
+      expect(html).not.toContain("href");
+      expect(html).not.toContain("<a");
+    });
   });
 });

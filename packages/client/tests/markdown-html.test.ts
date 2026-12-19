@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { LineReader } from "@muddown/parser";
-import type { MarkdownLine } from "@muddown/shared";
+import type { MarkdownLine, StyleRange } from "@muddown/shared";
 import { MarkdownDrawer, renderMarkdownMessage, stepsToHtml, validMark } from "../src/markdown-html.js";
-import type { DrawStep } from "../src/markdown-html.js";
+import type { DrawStep, TelnetLinks } from "../src/markdown-html.js";
 import { loadVectors, readerLines } from "../../parser/tests/vectors.js";
 
 const html = (markdown: string, options?: Parameters<typeof renderMarkdownMessage>[1]) => renderMarkdownMessage(markdown, options);
@@ -247,5 +247,47 @@ describe("validMark", () => {
   it("accepts only a named mark or six hexadecimal digits", () => {
     expect(["ok", "busy", "ff8800", "FF8800"].map(validMark)).toEqual(["ok", "busy", "ff8800", "FF8800"]);
     expect(['ok" onload="x', "none", "fff", "#ff8800", 7, undefined].map(validMark)).toEqual(Array(6).fill(undefined));
+  });
+});
+
+describe("the osc8 link policy", () => {
+  const telnetLinks = (keys: string[] = []): TelnetLinks => {
+    let n = 0;
+    return { fromMarkdown: (link) => (/^send:/.test(link.destination) ? `md${++n}` : null), has: (key) => keys.includes(key) };
+  };
+  const osc8 = (markdown: string, keys: string[] = [], styles?: StyleRange[][]) => html(markdown, { links: "osc8", telnetLinks: telnetLinks(keys), styles });
+
+  it("wraps a Markdown link in a keyed span, with no a element", () => {
+    expect(osc8("[look](<send:look>)")).toBe('<p class="md-line"><span class="osc-link md-link" data-link="md1">look</span></p>');
+  });
+  it("keeps the text of a destination that gives no record", () => {
+    for (const destination of ["<cmd:drop all>", "javascript:alert(1)", "telnet://h:1"]) {
+      expect(osc8(`[x](${destination})`), destination).toBe('<p class="md-line">x</p>');
+    }
+  });
+  it("makes no link in a code block", () => {
+    expect(osc8("```\n[x](<send:x>)\n```")).not.toContain("osc-link");
+  });
+  it("wraps spans that hold an OSC 8 key with a record, and keeps bold inside the one span", () => {
+    const styles: StyleRange[][] = [[{ start: 0, length: 7, style: { link: "l1" } }]];
+    expect(osc8("x**b**y", ["l1"], styles)).toBe('<p class="md-line"><span class="osc-link" data-link="l1">x<strong>b</strong>y</span></p>');
+    expect(osc8("x**b**y", [], styles)).toBe('<p class="md-line">x<strong>b</strong>y</p>');
+  });
+  it("gives the box of a task the key of the link in its text", () => {
+    expect(osc8("- [ ] [look](<send:look>)")).toContain('<span class="md-box" role="img" data-state="open" aria-label="not done" data-link="md1"></span>');
+    expect(osc8("- [ ] plain")).not.toContain("data-link");
+  });
+  it("wraps an OSC 8 key in a code block, and leaves Markdown link syntax there as text", () => {
+    const styles: StyleRange[][] = [[], [{ start: 0, length: 3, style: { link: "l1" } }], [], []];
+    const out = osc8("```\nabc\n[x](<send:x>)\n```", ["l1"], styles.concat([[]]).slice(0, 4));
+    expect(out).toContain('<span class="osc-link" data-link="l1">abc</span>');
+    expect(out).toContain("[x](&lt;send:x&gt;)");
+    expect(out).not.toContain("md-link");
+  });
+  it("needs a TelnetLinks for the osc8 policy, and without one draws no links", () => {
+    // @ts-expect-error: the osc8 policy needs telnetLinks
+    expect(html("[look](<send:look>)", { links: "osc8" })).toBe('<p class="md-line">look</p>');
+    // @ts-expect-error: the osc8 policy needs telnetLinks
+    expect(new MarkdownDrawer({ links: "osc8" }).add(new LineReader().line("x")).length).toBeGreaterThan(0);
   });
 });

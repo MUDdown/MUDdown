@@ -80,3 +80,22 @@ export function markdownScript(steps: StubStep[], value: "0" | "1" = "1"): StubS
     ...steps,
   ];
 }
+
+/** An OSC 8 link's opening sequence. `config` is encoded with encodeURIComponent(JSON.stringify(…)). */
+export const osc8Open = (uri: string, config?: object): string =>
+  `\x1b]8;;${uri}${config === undefined ? "" : `?config=${encodeURIComponent(JSON.stringify(config))}`}\x1b\\`;
+export const OSC8_END = "\x1b]8;;\x1b\\";
+/** An OSC 8 link: the opening sequence, the text, the end sequence. */
+export const osc8 = (uri: string, text: string, config?: object): string => osc8Open(uri, config) + text + OSC8_END;
+
+/** Negotiation that asks for the names given and expects each value back, then the steps. */
+export function linksScript(steps: StubStep[], expected: Record<string, "0" | "1">): StubStep[] {
+  const names = Object.keys(expected);
+  return [
+    { send: bytes(IAC, DO, NEW_ENVIRON) },
+    { expect: bytes(IAC, WILL, NEW_ENVIRON) },
+    { send: sub(NEW_ENVIRON, SEND, ...names.flatMap((name) => [USERVAR, name])) },
+    { expect: sub(NEW_ENVIRON, IS, ...names.flatMap((name) => [USERVAR, name, VALUE, expected[name]])) },
+    ...steps,
+  ];
+}

@@ -119,6 +119,8 @@ export interface ServerMessage {
     mark?: MessageMark;
     table?: TableHints;
     continues?: string;        // id of the first envelope of the message this one carries on
+    links?: LinkTable;         // records of the OSC 8 keys in `styles`
+    presets?: LinkPresets;     // presets in force for the Markdown links in `muddown`
     [key: string]: unknown;
   };
 }
@@ -410,6 +412,7 @@ export interface TerminalMessage {
       lines: TextRun[][];
       prompt?: true;          // a single line that has no line end yet
       replaces?: string;      // id of the prompt message this one supersedes
+      links?: LinkTable;      // records of the link keys the runs hold
     };
   };
 }
