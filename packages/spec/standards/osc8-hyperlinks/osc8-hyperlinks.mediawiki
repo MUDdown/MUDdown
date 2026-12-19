@@ -1,0 +1,766 @@
+= OSC 8 Hyperlinks: MUD Client Extensions =
+
+== A Standard for Game Links that Send Commands, Carry Styling and Offer Menus ==
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''At a glance'''
+
+* A game server sends an ordinary OSC 8 hyperlink. The scheme of its URI says what activating the link does: send a command, fill the input line, send a GMCP message, open a web or mail address, or connect to another game.
+* An optional <code>config</code> parameter carries JSON that styles the link and gives it a tooltip, a menu, a spoiler, a selected state or timed visibility.
+* A client reports each feature it supports as a telnet NEW-ENVIRON variable, so a server sends each feature only to clients that understand it. In any other client, a link falls back to its text.
+* Please discuss this standard in the MUDstandards channel of the MUD Discord server, and see the [[#Open Questions|open questions]] below.
+</div>
+
+== Status of this Memo ==
+
+This memo describes extensions to the OSC 8 hyperlink escape sequence. They let a game server send links that act in the game and in the client, and give those links styling, tooltips, menus, spoilers, selection and timed visibility. A client reports each extension it supports through the telnet NEW-ENVIRON option ([https://datatracker.ietf.org/doc/html/rfc1572 RFC 1572]). Any client or server can implement them from this memo alone. Mudlet implements most of them.
+
+== Overview and Rationale ==
+
+OSC 8 ([https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda Egmont Koblinger's specification]) lets a terminal show text that links to a URI, as a web page does. A terminal opens web addresses. A game needs links that act inside the game: <code>look</code> sent when the player clicks a room's name, <code>cast fireball</code> placed in the input line for the player to finish, a target set over GMCP, or a menu of actions on an item.
+
+The extensions keep the OSC 8 escape sequence exactly as terminals define it. Everything new is in the URI: its scheme and two query parameters, <code>config</code> and <code>preset</code>.
+
+The design follows three rules:
+
+* '''Every link falls back to its text.''' A client that does not support a feature ignores it and still shows the text. Each feature is reported separately, so a server sends only what the client says it understands.
+* '''Links are untrusted input.''' A link comes from the game server, and often from another player whose text the server relays. A link can only do what its scheme allows: send text or a GMCP message the player could have sent, fill the input line, connect to a game once the player agrees, or open a web or mail address. Web and mail addresses are the only links a client hands to the operating system.
+* '''A link must say what it does.''' Before the player clicks, the client shows the command or address the link carries, unless the game wrote a tooltip of its own. A screen reader reads the same text.
+
+== Conventions ==
+
+The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as described in [https://datatracker.ietf.org/doc/html/rfc2119 RFC 2119].
+
+{| class="wikitable"
+! Term !! Meaning
+|-
+| Link || The text between a sequence that opens a link and the sequence that ends it.
+|-
+| Activate || Click a link with the primary mouse button, or press Enter or Space while the link has keyboard focus.
+|-
+| Open the menu || Click a link with the secondary mouse button, or press the Menu key or Shift+F10 while the link has keyboard focus.
+|-
+| Configuration || The JSON object a link carries in its <code>config</code> parameter.
+|-
+| Window || One console that shows game text, such as the main window or a miniconsole.
+|}
+
+== The Escape Sequence ==
+
+The extensions use OSC 8 unchanged:
+
+ ESC ] 8 ; params ; URI ST    visible text    ESC ] 8 ; ; ST
+
+* <code>ST</code> is the string terminator, <code>ESC \</code>. A client MUST also accept <code>BEL</code> (<code>0x07</code>) as the terminator, as terminals do.
+* <code>ESC ] 8 ; ; ST</code>, with empty parameters and an empty URI, ends the link.
+* As in OSC 8, a sequence that opens a link ends any link already open, and ending a link when none is open does nothing.
+* Clients MAY ignore <code>params</code>, and servers SHOULD leave it empty.
+* Servers MUST NOT put a line break inside a sequence. A client SHOULD abandon a sequence that has no terminator by the end of the line it started on, so that a stray <code>ESC ]</code> cannot swallow the rest of the session.
+* The link text may contain ANSI color and other formatting, and may run over more than one line.
+* A client MUST accept a URI of up to 4096 characters. It MUST also set a limit on the length of a sequence, and MAY ignore a link whose URI is longer than 4096 characters, so servers SHOULD keep each URI within that length.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Example: a link with a tooltip and a menu'''
+
+ ESC ] 8 ; ; send:look%20sword?config=%7B%22tooltip%22%3A%22Look%20at%20the%20sword%22%2C%22menu%22%3A%5B%7B%22Look%22%3A%22send%3Alook%20sword%22%7D%2C%7B%22Wield%22%3A%22send%3Awield%20sword%22%7D%5D%7D ESC \ a silver sword ESC ] 8 ; ; ESC \
+
+The configuration decodes to:
+
+<syntaxhighlight lang="json">
+{"tooltip": "Look at the sword", "menu": [{"Look": "send:look sword"}, {"Wield": "send:wield sword"}]}
+</syntaxhighlight>
+
+Clicking ''a silver sword'' sends <code>look sword</code>, the first menu item, and right-clicking it offers both actions. A client that supports links but not menus runs the link's own URI, which is the same action.
+</div>
+
+== Capability Negotiation ==
+
+A client reports each extension as a NEW-ENVIRON user variable ([https://datatracker.ietf.org/doc/html/rfc1572 RFC 1572]). The server asks with <code>SEND</code>, naming the variables it wants, or with a <code>USERVAR</code> that has no name to ask for every user variable. The client answers with <code>IS</code>: <code>"1"</code> for a feature it supports, and <code>"0"</code> for one it does not support or that the player has turned off.
+
+ IAC SB NEW-ENVIRON SEND USERVAR "OSC_HYPERLINKS" USERVAR "OSC_HYPERLINKS_SEND" IAC SE
+ IAC SB NEW-ENVIRON IS USERVAR "OSC_HYPERLINKS" VAL "1" USERVAR "OSC_HYPERLINKS_SEND" VAL "1" IAC SE
+
+{| class="wikitable"
+! Variable !! The client supports
+|-
+| <code>OSC_HYPERLINKS</code> || Links to [[#Web and Mail Addresses|web and mail addresses]] and to [[#telnet: and telnets:|other games]]
+|-
+| <code>OSC_HYPERLINKS_SEND</code> || The [[#send:|send:]] scheme
+|-
+| <code>OSC_HYPERLINKS_PROMPT</code> || The [[#prompt:|prompt:]] scheme
+|-
+| <code>OSC_HYPERLINKS_GMCP</code> || The [[#gmcp:|gmcp:]] scheme
+|-
+| <code>OSC_HYPERLINKS_LOCAL</code> || The [[#local:|local:]] scheme
+|-
+| <code>OSC_HYPERLINKS_STYLE_BASIC</code> || [[#Style|Style properties]]
+|-
+| <code>OSC_HYPERLINKS_STYLE_STATES</code> || [[#States|States]], such as hover and visited
+|-
+| <code>OSC_HYPERLINKS_TOOLTIP</code> || [[#Tooltip|Tooltips]]
+|-
+| <code>OSC_HYPERLINKS_MENU</code> || [[#Menu and Title|Menus and menu titles]]
+|-
+| <code>OSC_HYPERLINKS_VISIBILITY</code> || [[#Visibility|Visibility]]
+|-
+| <code>OSC_HYPERLINKS_SPOILER</code> || [[#Spoiler|Spoilers]]
+|-
+| <code>OSC_HYPERLINKS_DISABLED</code> || [[#Disabled|Disabled links]]
+|-
+| <code>OSC_HYPERLINKS_SELECTION</code> || [[#Selection|Selection]]
+|-
+| <code>OSC_HYPERLINKS_COMPACT</code> || [[#Short Names|Short names]]
+|-
+| <code>OSC_HYPERLINKS_PRESETS</code> || [[#Presets|Presets]]
+|}
+
+There is no version number. Each feature has its own variable, and a later feature gets a new one.
+
+'''Send only what the client reports.''' A server MUST NOT send a scheme or configuration member unless the client reports its variable as <code>"1"</code>. A terminal that understands plain OSC 8 may hand a scheme it does not know to the operating system, or open a web address with the <code>config</code> parameter still attached. The variables keep those links away from such clients.
+
+'''Report changes at once.''' When support changes during a session, for example because the player turns links off, the client MUST send <code>INFO</code> for every <code>OSC_HYPERLINKS</code> variable the server has asked about, in one subnegotiation. RFC 1572 gives <code>INFO</code> the same syntax as <code>IS</code>:
+
+ IAC SB NEW-ENVIRON INFO USERVAR "OSC_HYPERLINKS" VAL "0" USERVAR "OSC_HYPERLINKS_SEND" VAL "0" ... IAC SE
+
+A server that tracks these variables SHOULD act on <code>INFO</code> without waiting for a reconnect.
+
+'''Turning links off.''' A client MAY let the player turn links off. While they are off, the client ignores sequences that open a link and reports <code>"0"</code> for every variable. It MUST still act on a sequence that ends a link, or a link open when the player turned links off would never end, and the rest of the session would be clickable.
+
+== URI Schemes ==
+
+{| class="wikitable"
+! Scheme !! Activating the link !! Example !! Variable
+|-
+| <code>send:</code> || Sends a command to the game || <code>send:look</code> || <code>OSC_HYPERLINKS_SEND</code>
+|-
+| <code>prompt:</code> || Puts text in the input line || <code>prompt:cast%20fireball</code> || <code>OSC_HYPERLINKS_PROMPT</code>
+|-
+| <code>gmcp:</code> || Sends one GMCP message to the game || <code>gmcp:IRE.Target.Set%20%22rat%22</code> || <code>OSC_HYPERLINKS_GMCP</code>
+|-
+| <code>local:</code> || Nothing outside the client || <code>local:?config=...</code> || <code>OSC_HYPERLINKS_LOCAL</code>
+|-
+| <code>http:</code>, <code>https:</code>, <code>ftp:</code> || Opens the address in the system's browser || <code>https://www.example.com</code> || <code>OSC_HYPERLINKS</code>
+|-
+| <code>mailto:</code> || Opens the system's mail app || <code>mailto:admin@example.com</code> || <code>OSC_HYPERLINKS</code>
+|-
+| <code>telnet:</code>, <code>telnets:</code> || Connects to a game, after the player agrees || <code>telnet://games.example:4000</code> || <code>OSC_HYPERLINKS</code>
+|-
+| <code>preset:</code> || Not a link: defines a preset || <code>preset:btn?config=...</code> || <code>OSC_HYPERLINKS_PRESETS</code>
+|}
+
+Rules for every scheme:
+
+* Servers MUST write scheme names in lower case, since a client may recognize them only in lower case.
+* A link whose scheme the client does not support is not a link. The client shows its text as plain text. A client MUST NOT hand an unsupported scheme to the operating system, since that is how a link becomes a way to launch a program.
+* When the game gives no tooltip, the client SHOULD show what activating the link does, with the command or address it carries, such as ''Send: look'', ''Prompt: cast fireball'' or ''Open browser to: https://www.example.com''.
+
+=== send: ===
+
+<code>send:</code> followed by a command. Activating the link sends the command to the game as one line, as if the player had typed it.
+
+* The command is everything after <code>send:</code> up to the first unencoded <code>?</code>, percent-decoded once. <code>send:cast%20fireball</code> sends <code>cast fireball</code>.
+* <code>+</code> is not a space. Servers SHOULD encode the command as <code>encodeURIComponent()</code> does, and MUST encode a <code>?</code> in the command as <code>%3F</code>.
+* <code>send:</code> with no command sends an empty line, which a game's pager can read as "continue".
+* A client SHOULD send the command as written, without the player's aliases, since the game wrote it for its own parser.
+
+=== prompt: ===
+
+<code>prompt:</code> followed by text. Activating the link replaces the contents of the input line with the text, for the player to edit and send. Nothing is sent. The text is read as for <code>send:</code>.
+
+=== gmcp: ===
+
+A <code>gmcp:</code> link sends one GMCP message when the player activates it, instead of a command. Nothing is typed at the game, so the game echoes no command and sends no prompt in reply. It is for actions in the game's interface whose result the game shows some other way, such as setting a target, turning a channel on or saving a preference.
+
+The link is <code>gmcp:</code> followed by the message as it would be sent, percent-encoded: the package and message name, then, if the message carries data, a space and a JSON value.
+
+ gmcp:Package.Message
+ gmcp:Package.Message%20PERCENT_ENCODED_JSON
+ gmcp:Package.Message%20PERCENT_ENCODED_JSON?config=PERCENT_ENCODED_JSON
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Examples'''
+
+{| class="wikitable"
+! Click to !! GMCP message !! Link
+|-
+| Target a creature || <code>IRE.Target.Set "rat"</code> || <code>gmcp:IRE.Target.Set%20%22rat%22</code>
+|-
+| List what is in a container || <code>Char.Items.Contents 12345</code> || <code>gmcp:Char.Items.Contents%2012345</code>
+|-
+| Turn a channel on || <code>Comm.Channel.Enable "newbie"</code> || <code>gmcp:Comm.Channel.Enable%20%22newbie%22</code>
+|-
+| Look up a group of skills || <code>Char.Skills.Get {"group":"Perception"}</code> || <code>gmcp:Char.Skills.Get%20%7B%22group%22%3A%22Perception%22%7D</code>
+|-
+| Close a window in the game's own interface || <code>Game.UI.Close</code> || <code>gmcp:Game.UI.Close</code>
+|}
+
+The first four are Iron Realms' own client-to-server messages, so a game that already handles them can offer these links without changing its GMCP handlers. The complete sequence for the first:
+
+ ESC ] 8 ; ; gmcp:IRE.Target.Set%20%22rat%22 ESC \ a rat ESC ] 8 ; ; ESC \
+</div>
+
+'''A valid link:'''
+* The name is the package and message, such as <code>IRE.Target.Set</code>: two or more parts separated by dots, each a letter followed by letters, digits or underscores, at most 128 characters in all.
+* Everything up to the first unencoded <code>?</code> is percent-decoded once. The name ends at the first space. Anything after that space MUST be a single JSON value: an object, array, string, number, <code>true</code>, <code>false</code> or <code>null</code>.
+* Inside the JSON, <code>?</code>, <code>&</code>, <code>#</code>, <code>%</code> and every character outside printable ASCII MUST be percent-encoded. Encoding the whole message, as <code>encodeURIComponent()</code> does, takes care of this.
+* <code>config</code> and <code>preset</code> work as on any other link. <code>gmcp:</code> reserves no other parameter names.
+* A link with an invalid name or JSON is not a link, and its text shows as plain text.
+* A client MUST refuse messages in the <code>Core</code> and <code>Char.Login</code> packages, in any letter case, since GMCP names are not case sensitive. <code>Core</code> is the connection's own negotiation, and <code>Char.Login</code> carries passwords.
+
+'''Activating the link:'''
+* One activation sends exactly one message.
+* If GMCP is not on when the player activates the link, the client sends nothing. It MUST NOT type the link at the game instead.
+* The default tooltip names the message, such as ''Send GMCP: IRE.Target.Set "rat"''.
+
+<code>OSC_HYPERLINKS_GMCP</code> says only that the client understands <code>gmcp:</code> links. Whether GMCP itself is on is negotiated as usual, so a server checks both before it sends one.
+
+=== local: ===
+
+A <code>local:</code> link does nothing outside the client when the player activates it. It sends no command, fills no input line, opens nothing and sends no GMCP. It puts a tooltip, styling, a spoiler, a menu or a checklist on text when there is nothing for a click to do.
+
+ local:?config=PERCENT_ENCODED_JSON
+ local:?preset=NAME
+
+Anything between <code>local:</code> and <code>?</code> is reserved for later use, and ignored.
+
+* A spoiler reveals and a visibility action runs, as on other links.
+* A selection toggles and is styled, but sends no callback.
+* With a menu, activating the link opens the menu instead of running its first item. Each item keeps its own scheme.
+* A <code>local:</code> link with nothing for a click to do (no spoiler still hidden, menu, selection, or visibility that a click hides) is a note rather than a control. It is not a Tab stop, and its tooltip is read when the caret reaches it.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Examples''', with each configuration shown unencoded for readability
+
+A tooltip on a word:
+ ESC ] 8 ; ; local:?config={"tooltip":"It needs a silver key"} ESC \ sealed door ESC ] 8 ; ; ESC \
+
+A spoiler that only reveals: <code>{"spoiler": true}</code>
+
+A hint that disappears when clicked: <code>{"tooltip": "Click to dismiss", "visibility": {"action": "conceal"}}</code>
+
+A checklist the player ticks off: <code>{"selection": {"group": "recipe", "value": "flour", "exclusive": false}, "style": {"selected": {"strikethrough": true}}}</code>
+
+A word with a menu and no action of its own: <code>{"menu": [{"Look": "send:look sword"}, {"Wield": "send:wield sword"}]}</code>. Clicking the word opens the menu, and nothing is sent until the player chooses an item.
+</div>
+
+=== Web and Mail Addresses ===
+
+<code>http:</code>, <code>https:</code> and <code>ftp:</code> links open in the system's browser, and <code>mailto:</code> links open the system's mail app, with the subject or body that the address gives, as in <code>mailto:admin@example.com?subject=Bug%20report</code>.
+
+* The client removes the <code>config</code> and <code>preset</code> parameters, as [[#Link Parameters|Link Parameters]] describes, and opens a web address with every other parameter as the server sent it.
+* A <code>mailto:</code> link opens with only its recipients (the address, <code>to</code>, <code>cc</code> and <code>bcc</code>), <code>subject</code> and <code>body</code>. A client MUST drop every other field, since mail apps act on them: <code>attach</code> can add a local file.
+* A client MUST NOT open a <code>mailto:</code> link whose address or recipients contain <code>?</code>, <code>&</code> or <code>#</code> once decoded, since a mail app may read a field hidden there that the client never saw.
+* These are the only schemes a client hands to the operating system.
+* The default tooltip of a <code>mailto:</code> link reads like ''Write an email to: admin@example.com''.
+
+=== telnet: and telnets: ===
+
+A <code>telnet:</code> or <code>telnets:</code> link connects to a game from inside the client.
+
+* The client MUST ask the player every time before connecting. For an address none of the player's profiles uses, the question names the host and port. For an address a saved profile uses, it also names that profile and says that it will log in with the profile's saved details.
+* <code>telnets:</code> means TLS for that connection. It does not change the TLS setting a saved profile has. A profile the link creates is saved with TLS on.
+* The default ports are 23 for <code>telnet:</code> and 992 for <code>telnets:</code>.
+* An address the client could not connect to, such as one with no host or a port outside 1 to 65535, is not a link.
+* A client MUST NOT hand these links to the operating system. The default tooltip reads like ''Connect to: telnet://games.example:4000''.
+
+== Link Parameters ==
+
+The query of a link's URI is everything after its first unencoded <code>?</code>. Parameters are separated by <code>&</code> and written as <code>name=value</code>. Two names are reserved:
+
+{| class="wikitable"
+! Parameter !! Value !! Reserved when the client reports
+|-
+| <code>config</code> || A percent-encoded JSON object, the [[#The Configuration Object|configuration]] || Any variable from <code>OSC_HYPERLINKS_STYLE_BASIC</code> to <code>OSC_HYPERLINKS_COMPACT</code>
+|-
+| <code>preset</code> || The name of a [[#Presets|preset]] || <code>OSC_HYPERLINKS_PRESETS</code>
+|}
+
+* A parameter is reserved only when its name is literally <code>config</code> or <code>preset</code>, compared before percent-decoding. Values are decoded after the query is split into parameters ([https://datatracker.ietf.org/doc/html/rfc3986#section-2.4 RFC 3986 §2.4]). A client MUST NOT decode the name before comparing it, although RFC 3986 §6.2.2.2 would permit it.
+* A web address whose own query needs a literal <code>config</code> or <code>preset</code> parameter encodes the name, as <code>%63%6F%6E%66%69%67</code> or <code>%70%72%65%73%65%74</code>. Some older clients take such a parameter as styling anyway, so a server that supports them avoids these names in web addresses.
+* <code>config</code> counts only when its decoded value starts with <code>{</code>. Servers MUST NOT send more than one.
+* In a <code>config</code> value, <code>&</code> MUST be sent as <code>%26</code> and <code>#</code> as <code>%23</code>, since they separate parameters and start a fragment. Servers SHOULD percent-encode the whole JSON object, as <code>encodeURIComponent()</code> does.
+* For <code>send:</code>, <code>prompt:</code> and <code>gmcp:</code>, the query is not part of the command or the message, so no parameter reaches the game.
+* The Cryosphere [https://github.com/Cryosphere-MUD/mudlet-url-munger mudlet-url-munger] C++ library encodes reserved names in a server's web addresses before it sends them.
+
+== The Configuration Object ==
+
+A link's configuration is one JSON object. Every member is optional.
+
+ send:attack?config=%7B%22style%22%3A%7B%22color%22%3A%22red%22%7D%7D
+
+which decodes to:
+
+<syntaxhighlight lang="json">
+{"style": {"color": "red"}}
+</syntaxhighlight>
+
+{| class="wikitable"
+! Member !! Short !! Type !! Purpose !! Variable
+|-
+| <code>style</code> || <code>s</code> || object || [[#Style|Color, weight and decoration]], and [[#States|state styles]] || <code>OSC_HYPERLINKS_STYLE_BASIC</code>, <code>OSC_HYPERLINKS_STYLE_STATES</code>
+|-
+| <code>tooltip</code> || <code>t</code> || string || [[#Tooltip|Hover text]] || <code>OSC_HYPERLINKS_TOOLTIP</code>
+|-
+| <code>menu</code> || <code>m</code> || array || [[#Menu and Title|A menu of actions]] || <code>OSC_HYPERLINKS_MENU</code>
+|-
+| <code>title</code> || <code>ti</code> || string or object || [[#Menu and Title|A heading above the menu]] || <code>OSC_HYPERLINKS_MENU</code>
+|-
+| <code>visibility</code> || <code>v</code> || object || [[#Visibility|Hide or show the link on a timer or an event]] || <code>OSC_HYPERLINKS_VISIBILITY</code>
+|-
+| <code>spoiler</code> || <code>sp</code> || boolean || [[#Spoiler|Hide the text until activated]] || <code>OSC_HYPERLINKS_SPOILER</code>
+|-
+| <code>disabled</code> || <code>d</code> || boolean || [[#Disabled|Show the link but let it do nothing]] || <code>OSC_HYPERLINKS_DISABLED</code>
+|-
+| <code>selection</code> || <code>sel</code> || object || [[#Selection|Keep a selected state, alone or in a group]] || <code>OSC_HYPERLINKS_SELECTION</code>
+|}
+
+Rules for every member:
+
+* A client MUST ignore a member it does not know, and a member whose value has the wrong type.
+* If the configuration is not valid JSON, or not an object, the client ignores it and the link still works without it.
+* A boolean is JSON <code>true</code> or <code>false</code>, the string <code>"true"</code>, <code>"false"</code>, <code>"1"</code> or <code>"0"</code>, in any letter case, or the number <code>1</code> or <code>0</code>. Clients MUST accept all three forms, as [[Special:MyLanguage/Standards:GMCP_Authentication#Field encoding|Char.Login 2]] does, since some MUD drivers have no JSON boolean in their serializer. Servers SHOULD send JSON booleans where they can. A value in none of these forms is not a boolean, and the client uses the member's default.
+* The short names apply only when the client reports <code>OSC_HYPERLINKS_COMPACT</code>. See [[#Short Names|Short Names]].
+
+=== Style ===
+
+{| class="wikitable"
+! Property !! Short !! Value !! Effect
+|-
+| <code>color</code> || <code>c</code> || color || Text color
+|-
+| <code>bg</code> || <code>bg</code> || color || Background color
+|-
+| <code>bold</code> || <code>b</code> || boolean || Bold
+|-
+| <code>italic</code> || <code>i</code> || boolean || Italic
+|-
+| <code>underline</code> || <code>u</code> || boolean, or <code>"wavy"</code>, <code>"dotted"</code> or <code>"dashed"</code> || Underline. Any other string draws a solid line.
+|-
+| <code>overline</code> || <code>o</code> || boolean, or a line style || Overline
+|-
+| <code>strikethrough</code> || <code>st</code> || boolean, or a line style || Strikethrough
+|-
+| <code>text-decoration-color</code> || <code>tdc</code> || color || Color of the underline, overline and strikethrough
+|}
+
+* A color is a CSS color name such as <code>"dodgerblue"</code>, <code>#rrggbb</code>, <code>#rgb</code>, or <code>rgb(r, g, b)</code> with each part from 0 to 255 or from 0% to 100%. Names and hex digits are not case sensitive. A client ignores a color it cannot read.
+* Links are not underlined unless the style says so, apart from a client's own focus cue, which [[#States|States]] describes.
+* For <code>underline</code>, <code>overline</code> and <code>strikethrough</code>, the strings <code>"true"</code> and <code>"false"</code> are booleans, and any other string turns the line on in that style.
+* A client that cannot draw a line style draws a solid line instead.
+
+An orange, bold link with a dotted underline:
+
+<syntaxhighlight lang="json">
+{"style": {"color": "#ff6600", "bold": true, "underline": "dotted"}}
+</syntaxhighlight>
+
+=== States ===
+
+<code>style</code> may also hold an object for each state a link can be in. Each takes the same properties as <code>style</code>.
+
+{| class="wikitable"
+! State !! Short !! Applies while !! Priority
+|-
+| <code>disabled</code> || <code>d</code> || The link is [[#Disabled|disabled]] || 1 (highest)
+|-
+| <code>active</code> || <code>a</code> || The mouse button is held down on the link || 2
+|-
+| <code>hover</code> || <code>h</code> || The pointer is over the link || 3
+|-
+| <code>focus-visible</code> || <code>fv</code> || The link has keyboard focus and the client shows it || 4
+|-
+| <code>focus</code> || <code>f</code> || The link has focus by any means || 5
+|-
+| <code>selected</code> || <code>sl</code> || The link is [[#Selection|selected]] || 6
+|-
+| <code>visited</code> || <code>vi</code> || The link has been activated before || 7
+|-
+| <code>link</code> || <code>l</code> || The link has not been activated || 8
+|-
+| <code>any-link</code> || <code>al</code> || Always || 9 (lowest)
+|}
+
+The client draws a link with its base style, then the properties of <code>any-link</code>, then those of the highest-priority state that applies. So a disabled link keeps its disabled style while it is hovered, pressed or focused, and never looks as if it works. A selection link still shows that it is selected after a click, although the click also makes it visited.
+
+A state changes only the properties it gives. Those it leaves out keep the base style's, or the text's own formatting where the base gives none, so a hover style that sets only a color keeps the bold the server sent. A state the server gave no style leaves the link looking as it does in the state below it.
+
+A client MAY show keyboard focus its own way on a link whose style has no <code>focus</code> or <code>focus-visible</code> state, so a keyboard player can see which link has focus. It draws its cue over the look of the state below, and leaves the link's colors, bold and italics as they are.
+
+<syntaxhighlight lang="json">
+{"style": {"color": "blue", "hover": {"color": "red"}, "visited": {"color": "purple"}}}
+</syntaxhighlight>
+
+A link stays visited at least until the connection closes.
+
+=== Tooltip ===
+
+<code>tooltip</code> is text shown when the pointer rests on the link. It replaces the default tooltip, which says what the link does.
+
+* A client MUST show the tooltip as plain text, never as HTML or other markup.
+* The tooltip is what a screen reader announces first. Without one, the player hears the link's command or address.
+* On a link with a menu, the tooltip describes the link as a whole. Without one, the client SHOULD say that the link has a menu, such as ''Right-click for menu''.
+
+On a <code>send:examine%20gate</code> link, this configuration shows ''Examine the iron gate'' instead of ''Send: examine gate'':
+
+<syntaxhighlight lang="json">
+{"tooltip": "Examine the iron gate"}
+</syntaxhighlight>
+
+=== Menu and Title ===
+
+<code>menu</code> is an array of actions, shown when the player opens the menu. Each item is either:
+
+* an object with exactly one member, whose name is the label and whose value is a URI, such as <code>{"Wield": "send:wield sword"}</code>; or
+* the string <code>"-"</code>, for a separator.
+
+The client ignores any other item. An object with several members gives several items, in an order the client chooses, so servers MUST give each object one member.
+
+<syntaxhighlight lang="json">
+{"menu": [{"Attack": "send:attack"}, {"Defend": "send:defend"}, "-", {"Flee": "send:flee"}]}
+</syntaxhighlight>
+
+* An item's URI may use any scheme the client supports on a link: <code>send:</code>, <code>prompt:</code>, <code>gmcp:</code>, a web or <code>mailto:</code> address, or <code>telnet:</code>. Each does what the same link would do on its own, such as <code>{"Target it": "gmcp:IRE.Target.Set%20%22rat%22"}</code>.
+* A URI with no scheme, such as <code>flee</code>, is a command, sent to the game exactly as written, without percent-decoding.
+* <code>local:</code> is not used for menu items. A client leaves out an item that uses it.
+* An item the client cannot act on, such as a <code>gmcp:</code> message that is not valid or a telnet address with no host, has nothing to run and shows grayed out.
+* Activating a link with a menu runs the menu's first item, except on a <code>local:</code> link, where it opens the menu. Once a link has a menu, the client does not use the link's own URI. A server SHOULD make the link's URI the same action as the first item, since a client without menus runs the URI instead.
+* A client MUST show labels as plain text.
+* A server MUST NOT put a <code>gmcp:</code> item in a menu unless the client reports <code>OSC_HYPERLINKS_GMCP</code>, since an older client may send an item whose scheme it does not support to the game as a typed command.
+
+<code>title</code> is a heading shown above the menu items, and cannot be chosen. It is either a string, or an object with <code>text</code> and a <code>style</code> that takes the [[#Style|style properties]]. It has no effect on a link without a menu.
+
+<syntaxhighlight lang="json">
+{"title": {"text": "Lamb and Barley Stew", "style": {"bold": true}}, "menu": [{"Eat": "send:eat stew"}, {"Smell": "send:smell stew"}]}
+</syntaxhighlight>
+
+=== Visibility ===
+
+<code>visibility</code> hides or shows a link on a timer, or when something happens in the game. Use it for hints that go away and prompts the player can dismiss.
+
+{| class="wikitable"
+! Property !! Value !! Default !! Meaning
+|-
+| <code>action</code> || <code>"conceal"</code>, <code>"reveal"</code>, <code>"reveal-then-conceal"</code> or <code>["reveal", "conceal"]</code> || none, required || What happens to the link. Not case sensitive. The last two mean the same.
+|-
+| <code>delay</code> || milliseconds, 0 to 86400000 || 0 || How long the action waits. 0 means no timer.
+|-
+| <code>wholeline</code> || boolean || <code>false</code> || Remove the whole line, not only the link
+|-
+| <code>expire</code> || object || none || Events that end the wait, as well as the timer
+|}
+
+* '''<code>"conceal"</code>''': The link shows when printed. It hides at the first <code>expire</code> event or when the player activates it, whichever comes first. Activating it hides it after <code>delay</code>, or at once when there is no delay.
+* '''<code>"reveal"</code>''': The link is hidden when printed. It shows after <code>delay</code> or at the first <code>expire</code> event, whichever comes first. A link with neither shows at once.
+* '''<code>"reveal-then-conceal"</code>''': The link is hidden when printed, and shows as a <code>"reveal"</code> link does. Once shown, it hides at once when the player activates it. <code>["reveal", "conceal"]</code> means the same.
+* A hidden link's text is replaced by spaces, so the rest of the line keeps its place. With <code>wholeline</code>, hiding removes the line from the window instead.
+* A client MUST treat a <code>delay</code> outside its range as the nearest end of it.
+* Only a link on a single line can hide or show.
+
+{| class="wikitable"
+! <code>expire</code> property !! Value !! Default !! The event
+|-
+| <code>input</code> || boolean || <code>false</code> || The player sends a command from the input line
+|-
+| <code>prompt</code> || boolean || <code>false</code> || The game ends a prompt with telnet GA or EOR
+|-
+| <code>output</code> || boolean || <code>false</code> || Game text arrives after a quiet gap
+|-
+| <code>outputDelay</code> || milliseconds || 500 || How long the game must be quiet for <code>output</code> to count
+|}
+
+Events count from when the link is printed. The first prompt after that does not count, since it usually ends the output the link arrived in.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Examples'''
+
+A hint that goes away at the game's next prompt: <code>{"visibility": {"action": "conceal", "expire": {"prompt": true}}}</code>
+
+A hint that appears after five seconds: <code>{"visibility": {"action": "reveal", "delay": 5000}}</code>
+
+A line the player deletes by clicking its link: <code>{"visibility": {"action": "conceal", "wholeline": true}}</code>
+</div>
+
+=== Spoiler ===
+
+<code>"spoiler": true</code> hides the link's text until the player activates it, for hints, puzzle answers and secrets.
+
+* Until revealed, the client draws the text so that it cannot be read, on a background that differs from the window's, so the player can see that something is hidden. If the style gives a background, the client uses that one.
+* The default tooltip says how to reveal the text, such as ''Click to reveal''.
+* The first activation, or the first attempt to open the menu, only reveals the text. After that the link acts as usual.
+* <code>{"spoiler": true, "disabled": true}</code> reveals and then does nothing more. On a <code>local:</code> link, <code>{"spoiler": true}</code> does the same.
+
+=== Disabled ===
+
+<code>"disabled": true</code> shows the link but lets it do nothing. Activating it does not run its action, and its menu does not open. A spoiler still reveals. The client draws it with the <code>disabled</code> state style. A disabled link stays disabled. To enable it, the server sends a new link.
+
+<code>disabled</code> also stops a [[#Selection|selection]] from changing. A <code>disabled</code> member inside <code>selection</code> does the same as the top-level one.
+
+A locked option, drawn gray and struck through, with a tooltip that says why:
+
+<syntaxhighlight lang="json">
+{"disabled": true, "tooltip": "Requires level 10", "style": {"disabled": {"color": "gray", "strikethrough": true}}}
+</syntaxhighlight>
+
+=== Selection ===
+
+<code>selection</code> gives a link a selected state that the player toggles, alone or in a group: radio buttons, checkboxes, reactions and polls.
+
+{| class="wikitable"
+! Property !! Value !! Default !! Meaning
+|-
+| <code>group</code> || string || none, required || The group the link belongs to
+|-
+| <code>value</code> || string || none, required || This link's value within the group
+|-
+| <code>exclusive</code> || boolean || <code>true</code> || One selected link per group, as with radio buttons. <code>false</code> lets each link toggle on its own, as with checkboxes.
+|-
+| <code>toggle</code> || boolean || <code>true</code> || Activating a selected link clears it. With <code>false</code> it stays selected.
+|-
+| <code>selected</code> || boolean || <code>false</code> || The state when printed
+|-
+| <code>disabled</code> || boolean || <code>false</code> || The same as the top-level <code>disabled</code>: the link cannot be selected or activated
+|}
+
+* Each window keeps its own selection state.
+* In an exclusive group, selecting one link clears the others in that window.
+* The client takes a group's exclusivity from each link as it is printed and activated, so a server MUST give every link in a group the same <code>exclusive</code> value.
+* The <code>selected</code> state style shows the state.
+
+'''The callback.''' When the player activates a link with a selection, the client tells the game the new state, in a way that depends on the link's scheme:
+
+* A <code>send:</code> or <code>prompt:</code> link adds a query parameter to its command, <code>selected=true</code> or <code>selected=false</code>. If the command already has a <code>?</code>, sent as <code>%3F</code>, the client adds <code>selected</code> to that query, replacing any <code>selected</code> already there, and percent-encodes the query again. A server SHOULD decode the callback's query.
+* A <code>gmcp:</code> link adds <code>"selected": true</code> or <code>"selected": false</code> to its JSON object, replacing any <code>selected</code> already in it. A link with no JSON sends <code>{"selected": true}</code> or <code>{"selected": false}</code>. A selection link's JSON MUST therefore be an object, or absent, and a selection link with any other JSON is invalid.
+* A <code>local:</code> link sends nothing. Its state is kept and styled in the client only, as for a checklist the player ticks off.
+* A web link sends nothing, and opens its address unchanged.
+* A link with both a menu and a selection sends nothing, since its actions come from the menu items. Its state is still kept and styled.
+* Only the activated link calls back. Links that lose their selection to it send nothing.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Examples''', with each configuration shown unencoded for readability
+
+A radio button with a command:
+ Link:      send:stance%20defensive?config={"selection":{"group":"stance","value":"defensive"}}
+ Selected:  stance defensive?selected=true
+ Cleared:   stance defensive?selected=false
+
+A command that already has a query: <code>send:react%3Ftype=thumbs%20up</code> calls back with <code>react?type=thumbs%20up&selected=true</code>.
+
+A checkbox for a preference, over GMCP:
+ Link:      gmcp:Game.Preference.Set {"preference":"combatHints"}?config={"selection":{"group":"prefs","value":"combatHints","exclusive":false}}
+ Checked:   Game.Preference.Set {"preference":"combatHints","selected":true}
+ Cleared:   Game.Preference.Set {"preference":"combatHints","selected":false}
+</div>
+
+=== Short Names ===
+
+A client that reports <code>OSC_HYPERLINKS_COMPACT</code> reads the short names in the tables above as the full names. A server may mix both.
+
+<syntaxhighlight lang="json">
+{"s": {"c": "red", "b": true, "h": {"c": "yellow"}}}
+</syntaxhighlight>
+
+* A short name means its full name in every object of the configuration: the top level, <code>style</code>, the state objects and the <code>title</code> object. It is not expanded inside arrays, so menu labels are never changed.
+* Servers SHOULD NOT use a full name and its short name in the same object.
+* <code>d</code> means <code>disabled</code> in both places. At the top level it stops the link working, and inside <code>style</code> it is the disabled state's style. <code>sel</code> is <code>selection</code>, and <code>sl</code> is the <code>selected</code> state.
+
+=== Presets ===
+
+A preset is a configuration with a name, defined once and used by many links. A client that reports <code>OSC_HYPERLINKS_PRESETS</code> supports them.
+
+A <code>preset:</code> sequence defines one. It has no link text and creates no link:
+
+ ESC ] 8 ; ; preset:danger?config={"s":{"c":"red","b":true}} ESC \ ESC ] 8 ; ; ESC \
+
+A link uses it with the <code>preset</code> parameter, alone or with a <code>config</code> of its own:
+
+ send:attack?preset=danger
+ send:attack?preset=danger&config=%7B%22t%22%3A%22Attack%22%7D
+
+* The name is everything between <code>preset:</code> and <code>?</code>, compared exactly. Servers SHOULD use letters, digits, <code>-</code> and <code>_</code>.
+* Defining a name again replaces it.
+* A link's own <code>config</code> is merged into the preset. Objects merge member by member, with the link's value winning, and arrays and other values replace the preset's.
+* A link naming a preset the client does not have works without it.
+* A client clears its presets when the connection closes, so a server MUST define them again after every connect.
+* Servers SHOULD use the same names, full or short, in a preset and in the configurations that extend it, so that the two merge as intended.
+
+== Activating a Link ==
+
+A client handles an activation in this order:
+
+# A spoiler not yet revealed is revealed, and nothing else happens.
+# A disabled link does nothing more.
+# A selection changes state, and its [[#Selection|callback]] replaces the command or message.
+# A <code>conceal</code> link starts its delay, or hides at once when it has none. A <code>"reveal-then-conceal"</code> link that is showing hides.
+# The link's action runs, or on a link with a menu, the first item's. A <code>local:</code> link with a menu opens the menu instead.
+# The link becomes visited.
+
+Opening the menu reveals a spoiler not yet revealed, does nothing on a disabled link, and otherwise shows the menu.
+
+Only the player's own action activates a link or opens its menu. Printing a link, hovering over it, focusing it, a visibility timer, and another link taking a radio group's selection never do.
+
+== Accessibility ==
+
+A client SHOULD let a player who cannot use a mouse find and use every link:
+
+* Tab and Shift+Tab move between links, wrapping at the ends of the window. Enter or Space activates the focused link, following the same order as a click. The Menu key or Shift+F10 opens its menu at the link, not at the mouse pointer.
+* On focus, a screen reader announces the tooltip, or the link's command or address when there is none, then the link's role from the table below, then its state: visited, disabled, selected, or that it has a menu. When Tab wraps past the last or first link, the client says so.
+* When links hide, the client announces how many, once for a burst rather than once per link.
+* On Windows, a client exposes link semantics to IAccessible2 as text attributes on each run of characters: <code>text-link:</code> with the link's command, escaping <code>;</code>, <code>:</code> and <code>\</code> as IAccessible2 requires; <code>text-link-visited:true;</code>; <code>text-link-disabled:true;</code>; <code>text-link-selected:true;</code>; and <code>text-link-group:</code> with the selection group's name.
+
+A link is announced by what it does:
+
+{| class="wikitable"
+! Link !! Announced as !! Tab stop
+|-
+| <code>send:</code>, <code>prompt:</code>, <code>gmcp:</code>, web, mail and telnet links || link || Yes
+|-
+| A spoiler, until it is revealed || button || Yes
+|-
+| A selection with <code>"exclusive": true</code> || radio button, checked or not checked || Yes
+|-
+| A selection with <code>"exclusive": false</code> || checkbox, checked or not checked || Yes
+|-
+| A <code>local:</code> link with nothing for a click to do || note || No: read when the caret reaches it
+|}
+
+Servers make links easier to use with:
+
+* tooltips that say what a click does, such as ''Examine the iron gate'';
+* selection group names a person can understand, such as <code>combat_stance</code> rather than <code>g1</code>, since assistive technology reads them.
+
+== Security ==
+
+In a terminal, a link comes from a program the user chose to run. In a MUD client it comes from the game server, and often from another player whose say, tell or channel text the server relays. Clients MUST treat every OSC 8 sequence as untrusted input. Each rule below answers a defect found in a shipped client, such as a link payload run as script, or a risk of <code>gmcp:</code> and <code>telnet:</code> links.
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+'''Servers: strip ESC from player text'''
+
+Strip the ESC character (<code>0x1B</code>) from anything a player typed before showing it to another player. Otherwise one player can write links that another player's client shows and runs, sending commands or GMCP messages as that player.
+</div>
+
+'''Clients:'''
+
+* '''Allow schemes by name and refuse the rest.''' Hand only web and mail addresses to the operating system. Never pass an unsupported scheme to the platform's URL opener.
+* '''Never build program source out of a link.''' If activating a link runs generated script, a payload that ends the string literal it sits in becomes code. Pass the payload to a function as data. If source must be built, quote it so that nothing in the payload can close the literal, including a payload whose last character joins the closing delimiter that is appended after it.
+* '''Validate a <code>gmcp:</code> link when it arrives, and send what was validated.''' Check the name and the JSON, refuse <code>Core</code> and <code>Char.Login</code> messages in any letter case, and build the message from the checked parts.
+* '''Never fall back.''' A <code>gmcp:</code> link sends nothing when GMCP is off, and is never typed at the game. A <code>local:</code> link never sends anything, whatever its configuration.
+* '''Ask before connecting.''' A <code>telnet:</code> link connects only once the player agrees, every time.
+* '''Show the target, and show it honestly.''' In any text that says where a link goes, such as the default tooltip, show invisible and direction-reordering characters as visible escapes such as <code>\u{202E}</code>, so that a link cannot claim one destination while carrying another. In text the game wrote to be read (tooltips, menu labels and titles), apply the same rule but keep the zero-width joiner, the zero-width non-joiner and the Unicode tag characters. Multi-part emoji such as 👨‍🍳 and subdivision flags are built from them, and Persian, Arabic and Indic text needs the non-joiner.
+* '''Show server text as plain text.''' Toolkits such as Qt guess whether text is rich text, and render a server's markup if allowed to. Set the text format explicitly on tooltips, menu labels and titles.
+* '''Cap the length of a sequence''' where it is read, and abandon one with no terminator by the end of its line.
+* '''Let an open link end''' even after the player turns links off.
+* '''Report capability changes''' with <code>INFO</code> at once.
+* '''Keep the selection callback on the action that runs.''' On a link with a menu, the action comes from the item the player chose, so a callback built from the link's own URI would send something the player did not choose.
+
+'''Servers:'''
+
+* '''Treat a <code>gmcp:</code> message as the player's own input.''' A game cannot tell a clicked link from a message the player's own scripts sent, and any player can send any GMCP message. So a handler must allow no more than the player could do by typing.
+* '''Apply the same lag, wait states and permission checks''' as the command a GMCP message stands for. Many games handle GMCP outside the command queue, and a link must not become a way round those checks.
+* '''Rate-limit handlers that do real work.''' A held Enter key repeats.
+* '''Do not put an action that cannot be undone behind a <code>send:</code> or <code>gmcp:</code> link.''' One click fires it, with no confirmation. Ask for confirmation in the game.
+* '''Read the variables again on <code>INFO</code>, and keep a plain-text fallback.''' A player can turn links off mid-session, and the text must still read well without them.
+
+== Guidance for Servers ==
+
+Add features in steps, each behind its variable:
+
+# '''Links.''' With <code>OSC_HYPERLINKS</code>, link to web and mail addresses, and to other games with <code>telnet:</code>. With <code>OSC_HYPERLINKS_SEND</code> and <code>OSC_HYPERLINKS_PROMPT</code>, use <code>send:</code> and <code>prompt:</code>. Without any of them, send MXP or plain text.
+# '''GMCP and local links.''' With <code>OSC_HYPERLINKS_GMCP</code>, while GMCP is on, use <code>gmcp:</code> for actions in the game's interface, and keep actions whose text is part of the game, such as movement and combat, on <code>send:</code>. With <code>OSC_HYPERLINKS_LOCAL</code>, use <code>local:</code> for tooltips, spoilers, menus and checklists with no action.
+# '''Style.''' With <code>OSC_HYPERLINKS_STYLE_BASIC</code>, add color and decoration, and with <code>OSC_HYPERLINKS_STYLE_STATES</code>, hover and visited styles.
+# '''Interaction.''' With the variables for each, add tooltips, menus, visibility, spoilers, disabled links and selection.
+# '''Size.''' With <code>OSC_HYPERLINKS_PRESETS</code>, define presets after each connect and use <code>?preset=</code>. With <code>OSC_HYPERLINKS_COMPACT</code>, use short names. A preset pays off after two or three uses.
+
+* Write a tooltip that says what a click does. It is also what a screen reader reads.
+* Make a link's own URI the same action as its first menu item.
+* Encode commands, messages and configurations with <code>encodeURIComponent()</code> or an equivalent: in Python, <code>urllib.parse.quote(text, safe="")</code>.
+* On a client that reports <code>OSC_HYPERLINKS_DISABLED</code> but not <code>OSC_HYPERLINKS_LOCAL</code>, a disabled <code>send:</code> link with a tooltip comes close to a note, such as <code>send:x?config={"disabled":true,"tooltip":"It needs a silver key"}</code>. Screen readers announce it as a disabled link.
+
+== Guidance for Clients ==
+
+Implement in levels, and report a variable only for what is finished:
+
+# Parse OSC 8, and support <code>send:</code>, <code>prompt:</code>, <code>local:</code>, web and mail addresses, and, with the question before each connection, <code>telnet:</code>. Follow the [[#Security|security rules]].
+# Support <code>gmcp:</code>, if the client speaks GMCP.
+# Parse the configuration, and support style properties.
+# Support states, in priority order.
+# Support tooltips, menus and titles, visibility, spoilers, disabled links and selection.
+# Expand short names.
+# Store presets, and merge them with a link's configuration.
+# Support keyboard use and screen readers.
+
+== Quick Reference ==
+
+Every member, with its full name:
+
+<syntaxhighlight lang="json">
+{
+  "style": {
+    "color": "red", "bg": "black", "bold": true, "italic": true,
+    "underline": "wavy", "overline": true, "strikethrough": true,
+    "text-decoration-color": "yellow",
+    "hover": {}, "active": {}, "focus": {}, "focus-visible": {},
+    "visited": {}, "selected": {}, "disabled": {}, "link": {}, "any-link": {}
+  },
+  "tooltip": "What a click does",
+  "menu": [{"Label": "send:command"}, "-", {"Other label": "prompt:text"}],
+  "title": {"text": "Heading", "style": {"bold": true}},
+  "visibility": {
+    "action": "conceal", "delay": 5000, "wholeline": false,
+    "expire": {"input": true, "prompt": true, "output": true, "outputDelay": 500}
+  },
+  "spoiler": false,
+  "disabled": false,
+  "selection": {"group": "name", "value": "this-link", "exclusive": true, "toggle": true, "selected": false, "disabled": false}
+}
+</syntaxhighlight>
+
+== Open Questions ==
+
+<div style="border:1px solid #36c; background:#eef4ff; padding:0.6em 1em; margin:1em 0;">
+These are open for discussion in the MUDstandards channel of the MUD Discord server:
+
+# '''Which messages a link may never send.''' A client refuses <code>Core</code> and <code>Char.Login</code>. Should other messages a client sends on its own behalf be refused too, such as <code>External.Discord</code>?
+# '''Notes and the Tab key.''' Should a <code>local:</code> note be a Tab stop after all, so that a player who moves only by Tab still finds its tooltip?
+# '''Color in tooltips.''' Smudgy lets a tooltip carry ANSI color (SGR) codes, reported with its own variable, <code>OSC_HYPERLINKS_TOOLTIP_SGR</code>, and discards every other terminal control in the tooltip. Should this standard adopt that variable? Other clients show a tooltip as plain text, with ESC made visible.
+# '''Registering the schemes.''' Should <code>send</code>, <code>prompt</code>, <code>preset</code>, <code>gmcp</code> and <code>local</code> be registered with IANA as provisional URI schemes, so that no one else takes them? Registration is first come, first served ([https://www.rfc-editor.org/rfc/rfc7595 RFC 7595]).
+# '''Other out-of-band protocols.''' Should MSDP get a link scheme on the same pattern, such as <code>msdp:REPORT%20HEALTH</code> with <code>OSC_HYPERLINKS_MSDP</code>? MSDP's client messages are mostly requests for data rather than actions, so this standard leaves it out unless MSDP games want it.
+</div>
+
+== Versions ==
+
+* '''Mudlet 4.20, February 2026:''' <code>send:</code>, <code>prompt:</code> and web links; style properties and states; tooltips; menus; the capability variables. By Mike Conley (mike.conley[at]stickmud.com).
+* '''Mudlet 4.21, June 2026:''' visibility, spoilers, disabled links, selection, short names, presets, and keyboard and screen reader support, by Mike Conley; menu titles, by Morquin.
+* '''Mudlet 5.0, August 2026:''' tooltips, menu labels and titles shown as plain text, with invisible characters made visible; reserved parameter names compared before decoding; no selection callback on links with menus; links can be turned off, with the change reported by <code>INFO</code>; the security rules above. By Mike Conley.
+* '''October 2026, this standard:''' <code>gmcp:</code> and <code>local:</code> links, with <code>OSC_HYPERLINKS_GMCP</code> and <code>OSC_HYPERLINKS_LOCAL</code>; <code>mailto:</code>, <code>telnet:</code> and <code>telnets:</code> links; <code>gmcp:</code>, web, mail and telnet items in menus; menus that open from a left click on <code>local:</code> links; links announced by what they do; <code>disabled</code> inside <code>selection</code>; booleans as strings or numbers, as in Char.Login 2; presets that end with the connection; <code>expire</code> events that count from when a link is printed. Written by Mike Conley from proposals by Sammer (Luke) of PetriaMud and by w, after discussion in the MUDstandards channel.
+* '''November 2026:''' states ranked so that <code>disabled</code> comes first and <code>selected</code> comes before <code>visited</code>, as Mudlet draws them; a state changes only the properties it gives, and one without a style shows the state below it; a client may show its own focus cue on a link with no focus style.
+
+== Authors ==
+
+* Mike Conley (Tamarindo, Co-Administrator at StickMUD and Mudlet contributor) mike.conley[at]stickmud.com
+* Sammer (Luke), PetriaMud: the proposals behind <code>gmcp:</code> and <code>local:</code> links
+* w, author of [https://smudgy.org/ Smudgy]: the form of <code>gmcp:</code> links, and review of this standard
+* Morquin: menu titles
+
+== Clients ==
+
+* Known clients implementing this standard:
+** Mudlet 4.20 and later. See the [[Manual:Supported_Protocols#OSC 8: Hyperlink Protocol|OSC 8 section of the manual]] for examples, and type <code>say !osc8-docs</code> in Mudlet for a working demonstration.
+** [https://iberia.jdai.pt/fado/fado.html Fado], an Android client. Its documentation says that everything is implemented except tooltips. It shows a link's menu items as buttons in its radial menu.
+** [https://github.com/RahjIII/lociterm LociTerm] 2.9.2 and later, a browser client, implements links to web addresses, <code>send:</code> and <code>prompt:</code>.
+** [https://mudforge.org/ MudForge], MudVault's client for Windows, macOS, Linux, iOS, Android and the browser, implements links, styling, tooltips, menus, visibility, spoilers, disabled links, selection, short names and presets.
+** [https://smudgy.org/ Smudgy] 0.4.1 and later, a client for Windows, macOS and Linux, implements links, styling, tooltips, menus, visibility, spoilers, disabled links, selection, short names and presets. It adds a variable of its own, <code>OSC_HYPERLINKS_TOOLTIP_SGR</code>, for ANSI color in tooltips.
+
+== References ==
+
+* [https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda Hyperlinks (a.k.a. HTML-like anchors) in terminal emulators] - Egmont Koblinger, the OSC 8 specification
+* [https://datatracker.ietf.org/doc/html/rfc1572 RFC 1572] - Telnet Environment Option
+* [https://datatracker.ietf.org/doc/html/rfc2119 RFC 2119] - Key words for use in RFCs to Indicate Requirement Levels
+* [https://datatracker.ietf.org/doc/html/rfc3986 RFC 3986] - Uniform Resource Identifier (URI): Generic Syntax
+* [https://www.rfc-editor.org/rfc/rfc7595 RFC 7595] - Guidelines and registration procedures for URI schemes
+* [https://www.w3.org/TR/css-text-decor-3/ CSS Text Decoration Module Level 3] - W3C
+* [[Special:MyLanguage/Standards:GMCP_Authentication|GMCP Extension for MUD Client Authentication]] - Char.Login 2, for its field encoding
+* [https://www.petriamud.com/Mudlet/osc8/osc8_gmcp_uri_proposal.md A gmcp: URI for out-of-band OSC 8 actions] - Sammer, PetriaMud
+* [https://www.petriamud.com/Mudlet/osc8/osc8_info_proposal.md An info: URI for client-local OSC 8 content] - Sammer, PetriaMud
+* [https://gist.github.com/wbk/9a5cbe5de89573fb51af6b213a20b9d9 gmcp: schemed URLs] - w
+* [https://nexus.ironrealms.com/GMCP GMCP] - Iron Realms Nexus documentation, for the client-to-server messages in the examples
+* [https://github.com/Cryosphere-MUD/mudlet-url-munger mudlet-url-munger] - Cryosphere, encodes reserved parameter names
