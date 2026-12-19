@@ -1,4 +1,6 @@
-import type { Color, TextStyle } from "@muddown/shared";
+import type { Color, LinkPresets, LinkRecord, TextStyle } from "@muddown/shared";
+import type { LinkFeature } from "./constants.js";
+import { definePreset, readLink, readPreset } from "./links.js";
 
 export const MAX_OSC = 65536;
 export const MAX_CSI = 256;
@@ -8,7 +10,9 @@ export type AnsiEvent =
   | { kind: "newline" }
   | { kind: "tab"; style: TextStyle | undefined }
   | { kind: "bell" }
-  | { kind: "osc"; code: number; data: string };
+  | { kind: "osc"; code: number; data: string }
+  | { kind: "link"; key: string; uri: string; record: LinkRecord | null }
+  | { kind: "presets"; presets: LinkPresets };
 
 type State = "ground" | "esc" | "skip" | "csi" | "osc" | "oscEsc";
 
@@ -110,13 +114,45 @@ function applySgr(current: TextStyle | undefined, params: string): TextStyle | u
 export class AnsiParser {
   private state: State = "ground";
   private style: TextStyle | undefined = undefined;
-  /** The address of the open OSC 8 link; an SGR reset leaves it, an OSC 8 with an empty address ends it. */
+  /**
+   * The key of the open OSC 8 link. An SGR reset leaves it. Any OSC 8, whole or broken (abandoned, or with no
+   * address), a `preset:` definition, `setLinks(false)` and RIS (ESC c) end it.
+   */
   private link: string | undefined = undefined;
   private buf = "";
+  private readonly features: ReadonlySet<LinkFeature> | undefined;
+  private presets: LinkPresets | undefined = undefined;
+  private linksOn = true;
+  private keys = 0;
+
+  constructor(options: { links?: ReadonlySet<LinkFeature> } = {}) {
+    this.features = options.links;
+  }
+
+  /** Off: ends any open link, and a sequence that opens a link opens none. */
+  setLinks(on: boolean): void {
+    this.linksOn = on;
+    if (!on) this.link = undefined;
+  }
 
   private runStyle(): TextStyle | undefined {
     const s = cloneStyle(this.style);
     return this.link === undefined ? s : { ...s, link: this.link };
+  }
+
+  private openLink(uri: string, out: AnsiEvent[]): void {
+    const features = this.features;
+    const preset = features?.has("OSC_HYPERLINKS_PRESETS") ? readPreset(uri, features.has("OSC_HYPERLINKS_COMPACT")) : null;
+    if (preset) {
+      this.presets = definePreset(this.presets, preset.name, preset.config);
+      out.push({ kind: "presets", presets: this.presets });
+      return;
+    }
+    if (!this.linksOn) return;
+    const key = `l${++this.keys}`;
+    this.link = key;
+    const context = features && this.presets ? { features, presets: this.presets } : features && { features };
+    out.push({ kind: "link", key, uri, record: context ? readLink(uri, context) : null });
   }
 
   push(text: string): AnsiEvent[] {
@@ -147,11 +183,21 @@ export class AnsiParser {
       else if (ch === "c") {
         flush();
         this.style = undefined;
+        this.link = undefined;
         this.state = "ground";
       } else if (ch.charCodeAt(0) < 0x20 && ch !== ESC) {
         this.state = "ground";
         ground(ch);
       } else this.state = "ground";
+    };
+
+    /** Drops an unfinished OSC. One that was an OSC 8 still ends the open link. */
+    const abandonOsc = (): void => {
+      if (/^0*8(?:;|$)/.test(this.buf)) {
+        flush();
+        this.link = undefined;
+      }
+      this.buf = "";
     };
 
     const finishOsc =(): void => {
@@ -163,8 +209,12 @@ export class AnsiParser {
         const code = Number(m[1]);
         const data = m[2] ?? "";
         if (code === 8) {
+          this.link = undefined;
           const sep = data.indexOf(";");
-          if (sep >= 0) this.link = data.slice(sep + 1) || undefined;
+          out.push({ kind: "osc", code, data });
+          const uri = sep < 0 ? "" : data.slice(sep + 1);
+          if (uri !== "") this.openLink(uri, out);
+          return;
         }
         out.push({ kind: "osc", code, data });
       }
@@ -203,7 +253,7 @@ export class AnsiParser {
           if (ch === BEL) finishOsc();
           else if (ch === ESC) this.state = "oscEsc";
           else if (ch === "\n" || this.buf.length >= MAX_OSC) {
-            this.buf = "";
+            abandonOsc();
             this.state = "ground";
             ground(ch);
           } else this.buf += ch;
@@ -211,7 +261,7 @@ export class AnsiParser {
         case "oscEsc":
           if (ch === "\\") finishOsc();
           else {
-            this.buf = "";
+            abandonOsc();
             afterEsc(ch);
           }
           break;

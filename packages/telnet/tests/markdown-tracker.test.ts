@@ -3,7 +3,8 @@ import { AnsiParser } from "../src/ansi.js";
 import { LineAssembler } from "../src/lines.js";
 import { MarkdownTracker } from "../src/markdown.js";
 import type { TrackerEvent } from "../src/markdown.js";
-import { MAX_WAITING } from "../src/constants.js";
+import { LINK_FEATURES, MAX_WAITING } from "../src/constants.js";
+import type { LinkFeature } from "../src/constants.js";
 
 const ON = "\x1b]67;1\x1b\\";
 const OFF = "\x1b]67;0\x1b\\";
@@ -304,5 +305,39 @@ describe("MarkdownTracker", () => {
     const tracker = new MarkdownTracker({ enabled: false });
     tracker.push(new LineAssembler().push(new AnsiParser().push(`abc ${ON}`)));
     expect(tracker.lineEnded()).toEqual([]);
+  });
+});
+
+describe("MarkdownTracker links and presets", () => {
+  const features = new Set<LinkFeature>(LINK_FEATURES);
+  const OPEN = (uri: string): string => `\x1b]8;;${uri}\x1b\\`;
+  const END = "\x1b]8;;\x1b\\";
+  const C = (value: unknown): string => encodeURIComponent(JSON.stringify(value));
+  const lines = (text: string): Extract<TrackerEvent, { kind: "markdown-line" }>[] => {
+    const tracker = new MarkdownTracker({ enabled: true });
+    const events = tracker.push(new LineAssembler().push(new AnsiParser({ links: features }).push(text)));
+    return events.filter((e) => e.kind === "markdown-line");
+  };
+
+  it("keeps the key in the ranges and the record in the links", () => {
+    const [line] = lines(`${ON}${OPEN("send:look")}look${END}\n${OFF}`);
+    expect(line?.ranges).toEqual([{ start: 0, length: 4, style: { link: "l1" } }]);
+    expect(line?.links).toEqual({ l1: { action: { kind: "send", command: "look" } } });
+  });
+  it("does not report a presets event as an event of its own", () => {
+    const tracker = new MarkdownTracker({ enabled: true });
+    const kinds = tracker.push(new LineAssembler().push(new AnsiParser({ links: features }).push(`${OPEN("preset:p")}a\n`))).map((e) => e.kind);
+    expect(kinds).toEqual(["osc", "line"]);
+  });
+  it("carries the presets in force on a Markdown line, and none before any definition", () => {
+    const p = `preset:p?config=${C({ tooltip: "t" })}`;
+    const out = lines(`${ON}one\n${OPEN(p)}two\n${OFF}`);
+    expect(out[0]).not.toHaveProperty("presets");
+    expect(out[1]?.presets).toEqual({ p: { tooltip: "t" } });
+  });
+  it("carries a different table after a redefinition", () => {
+    const def = (tooltip: string): string => OPEN(`preset:p?config=${C({ tooltip })}`);
+    const out = lines(`${ON}${def("a")}one\n${def("b")}two\n${OFF}`);
+    expect(out.map((e) => e.presets)).toEqual([{ p: { tooltip: "a" } }, { p: { tooltip: "b" } }]);
   });
 });

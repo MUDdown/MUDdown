@@ -2,6 +2,7 @@ import {
   DO,
   DONT,
   IAC,
+  LINK_FEATURES,
   MARKDOWN_VARIABLE,
   MARKDOWN_VERSION,
   OPT_CHARSET,
@@ -15,6 +16,7 @@ import {
   WILL,
   WONT,
 } from "./constants.js";
+import type { LinkFeature } from "./constants.js";
 import type { NegotiationVerb, TelnetEvent } from "./parser.js";
 
 export interface NegotiatorOptions {
@@ -26,6 +28,8 @@ export interface NegotiatorOptions {
   rows: number;
   /** Reported as the user variable MARKDOWN: "1" when true, "0" when false or left out. */
   markdown?: boolean;
+  /** The link features the client supports, reported as the user variables OSC_HYPERLINKS and the rest. */
+  links?: readonly LinkFeature[];
 }
 export type Encoding = "utf-8" | "latin1";
 export type NegotiatorEffect =
@@ -61,6 +65,7 @@ const OPTIONS: ReadonlyMap<number, OptionEntry> = new Map([
 
 const ENV_IS = 0;
 const ENV_SEND = 1;
+const ENV_INFO = 2;
 const ENV_VAR = 0;
 const ENV_VALUE = 1;
 const ENV_ESC = 2;
@@ -127,6 +132,9 @@ export class Negotiator {
   private readonly remoteEnabled = new Set<number>();
   private readonly lastLocalRequest = new Map<number, NegotiationVerb>();
   private readonly lastRemoteRequest = new Map<number, NegotiationVerb>();
+  /** The link variables the game has asked about, in the order it first asked. */
+  private readonly askedLinks = new Set<LinkFeature>();
+  private linksOn = true;
 
   constructor(private readonly options: NegotiatorOptions) {
     this.cols = clampSize(options.cols, MIN_COLS);
@@ -148,6 +156,19 @@ export class Negotiator {
     this.cols = clampSize(cols, MIN_COLS);
     this.rows = clampSize(rows, MIN_ROWS);
     return this.localEnabled.has(OPT_NAWS) ? [this.windowSize()] : [];
+  }
+
+  /** Tells the game, with INFO, the link variables it has asked about when the player turns links off or on. */
+  setLinks(on: boolean): NegotiatorEffect[] {
+    if (on === this.linksOn) return [];
+    this.linksOn = on;
+    if (!this.localEnabled.has(OPT_NEW_ENVIRON) || this.askedLinks.size === 0) return [];
+    const body = [...this.askedLinks].flatMap((name) => [ENV_USERVAR, ...escapeEnv(name), ENV_VALUE, ...escapeEnv(this.linkValue(name))]);
+    return [{ kind: "send", bytes: Uint8Array.from([IAC, SB, OPT_NEW_ENVIRON, ENV_INFO, ...body, IAC, SE]) }];
+  }
+
+  private linkValue(name: LinkFeature): string {
+    return this.linksOn && this.options.links?.includes(name) === true ? "1" : "0";
   }
 
   private negotiate(verb: NegotiationVerb, option: number): NegotiatorEffect[] {
@@ -202,7 +223,10 @@ export class Negotiator {
       ["MTTS", String(mttsValue(this.options.secure))],
       ["TERMINAL_TYPE", this.options.terminalType],
     ]);
-    const knownUser = new Map([[MARKDOWN_VARIABLE, this.options.markdown === true ? String(MARKDOWN_VERSION) : "0"]]);
+    const knownUser = new Map([
+      [MARKDOWN_VARIABLE, this.options.markdown === true ? String(MARKDOWN_VERSION) : "0"],
+      ...LINK_FEATURES.map((name): [string, string] => [name, this.linkValue(name)]),
+    ]);
     const table = (type: number) => (type === ENV_VAR ? known : knownUser);
     const every = (type: number): EnvName[] => [...table(type).keys()].map((name) => ({ type, name }));
     const asked = parseEnvNames(request);
@@ -210,6 +234,11 @@ export class Negotiator {
       asked.length > 0
         ? asked.flatMap((entry) => (entry.name === "" ? every(entry.type) : [entry]))
         : [...every(ENV_VAR), ...every(ENV_USERVAR)];
+    for (const { type, name } of wanted) {
+      if (type !== ENV_USERVAR) continue;
+      const feature = LINK_FEATURES.find((candidate) => candidate === name);
+      if (feature !== undefined) this.askedLinks.add(feature);
+    }
     const body = wanted.flatMap(({ type, name }) => {
       const value = table(type).get(name);
       const head = [type, ...escapeEnv(name)];

@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { AnsiParser, MAX_CSI, MAX_OSC } from "../src/ansi.js";
 import type { AnsiEvent } from "../src/ansi.js";
 import type { TextStyle } from "@muddown/shared";
+import { LINK_FEATURES } from "../src/constants.js";
+import type { LinkFeature } from "../src/constants.js";
 
 const E = "\x1b";
 /** Parse, then join adjacent text events that share a style. */
@@ -84,7 +86,7 @@ describe("AnsiParser", () => {
   it("reports tab and bell", () => expect(parse("a\tb\x07")).toEqual([text("a"), { kind: "tab", style: undefined }, text("b"), { kind: "bell" }]));
   it("reports an OSC ended by ST or BEL and keeps the text it wraps", () => {
     expect(parse(`${E}]8;;https://example.com${E}\\link${E}]8;;\x07${E}]67;1${E}\\`)).toEqual([
-      { kind: "osc", code: 8, data: ";https://example.com" }, text("link", { link: "https://example.com" }),
+      { kind: "osc", code: 8, data: ";https://example.com" }, { kind: "link", key: "l1", uri: "https://example.com", record: null }, text("link", { link: "l1" }),
       { kind: "osc", code: 8, data: ";" }, { kind: "osc", code: 67, data: "1" },
     ]);
   });
@@ -94,7 +96,11 @@ describe("AnsiParser", () => {
     expect(parse(`${E}]8;;${"x".repeat(MAX_OSC - 3)}`, "yafter\n")).toEqual([text("yafter"), { kind: "newline" }]);
   });
   it("still accepts an OSC that ends exactly at its limit", () => {
-    expect(parse(`${E}]8;;${"x".repeat(MAX_OSC - 3)}\x07z`)).toEqual([{ kind: "osc", code: 8, data: `;${"x".repeat(MAX_OSC - 3)}` }, text("z", { link: "x".repeat(MAX_OSC - 3) })]);
+    expect(parse(`${E}]8;;${"x".repeat(MAX_OSC - 3)}\x07z`)).toEqual([
+      { kind: "osc", code: 8, data: `;${"x".repeat(MAX_OSC - 3)}` },
+      { kind: "link", key: "l1", uri: "x".repeat(MAX_OSC - 3), record: null },
+      text("z", { link: "l1" }),
+    ]);
   });
   it("abandons a CSI at its limit and shows what follows", () => {
     expect(parse(`${E}[${"1".repeat(MAX_CSI)}`, "2after")).toEqual([text("2after")]);
@@ -104,14 +110,166 @@ describe("AnsiParser", () => {
       { kind: "text", text: "a", style: undefined }, { kind: "newline" }, { kind: "text", text: "b", style: undefined },
     ]);
   });
-  it("puts an OSC 8 address on the runs it covers, across an SGR reset", () => {
+  it("puts an OSC 8 link key on the runs it covers, across an SGR reset", () => {
     const events = new AnsiParser().push("\x1b]8;;send:x\x1b\\a\x1b[0mb\x1b]8;;\x1b\\c");
     const text = events.filter((e) => e.kind === "text");
-    expect(text.map((e) => [e.text, e.style?.link])).toEqual([["a", "send:x"], ["b", "send:x"], ["c", undefined]]);
+    expect(text.map((e) => [e.text, e.style?.link])).toEqual([["a", "l1"], ["b", "l1"], ["c", undefined]]);
   });
   it("gives the same events wherever the text is cut", () => {
     const sample = `a${E}[1;38;5;208mb${E}]8;;u${E}\\c${E}[0m\n${E}(Bd`;
     const whole = parse(sample);
     for (let i = 1; i < sample.length; i++) expect(parse(sample.slice(0, i), sample.slice(i)), `cut at ${i}`).toEqual(whole);
+  });
+});
+
+const OPEN = (uri: string): string => `\x1b]8;;${uri}\x1b\\`;
+const END = "\x1b]8;;\x1b\\";
+const all = new Set<LinkFeature>(LINK_FEATURES);
+const C = (value: unknown): string => encodeURIComponent(JSON.stringify(value));
+const linkOf = (events: AnsiEvent[]) => events.filter((e) => e.kind === "link");
+const textsOf = (events: AnsiEvent[]) => events.flatMap((e) => (e.kind === "text" ? [[e.text, e.style?.link]] : []));
+
+describe("AnsiParser links", () => {
+  it("gives a link a key and a record, and the key goes on its text", () => {
+    const events = new AnsiParser({ links: all }).push(`${OPEN("send:look")}a${END}b`);
+    expect(linkOf(events)).toEqual([{ kind: "link", key: "l1", uri: "send:look", record: { action: { kind: "send", command: "look" } } }]);
+    expect(events.map((e) => e.kind)).toEqual(["osc", "link", "text", "osc", "text"]);
+    expect(textsOf(events)).toEqual([["a", "l1"], ["b", undefined]]);
+  });
+  it("counts keys for each parser, one for each link, even with the same address", () => {
+    const events = new AnsiParser({ links: all }).push(`${OPEN("send:x")}a${END}${OPEN("send:x")}b`);
+    expect(linkOf(events).map((e) => e.key)).toEqual(["l1", "l2"]);
+    expect(textsOf(events)).toEqual([["a", "l1"], ["b", "l2"]]);
+    expect(linkOf(new AnsiParser({ links: all }).push(OPEN("send:x"))).map((e) => e.key)).toEqual(["l1"]);
+  });
+  it("gives a link with no record a key and a link event with no record", () => {
+    const events = new AnsiParser({ links: all }).push(`${OPEN("gmcp:X.Y")}a`);
+    expect(linkOf(events)).toEqual([{ kind: "link", key: "l1", uri: "gmcp:X.Y", record: null }]);
+    expect(textsOf(events)).toEqual([["a", "l1"]]);
+  });
+  it("gives a key and no record when no features are given", () => {
+    const events = new AnsiParser().push(`${OPEN("send:look")}a`);
+    expect(linkOf(events)).toEqual([{ kind: "link", key: "l1", uri: "send:look", record: null }]);
+    expect(textsOf(events)).toEqual([["a", "l1"]]);
+  });
+  it("accepts BEL as the terminator", () => {
+    const events = new AnsiParser({ links: all }).push("\x1b]8;;send:look\x07a\x1b]8;;\x07b");
+    expect(textsOf(events)).toEqual([["a", "l1"], ["b", undefined]]);
+    expect(linkOf(events)).toHaveLength(1);
+  });
+  it("ends an open link when another opens", () => {
+    expect(textsOf(new AnsiParser({ links: all }).push(`${OPEN("send:a")}a${OPEN("send:b")}b`))).toEqual([["a", "l1"], ["b", "l2"]]);
+  });
+  it("keeps a link across an SGR reset and across pushes", () => {
+    const p = new AnsiParser({ links: all });
+    p.push(OPEN("send:a"));
+    expect(textsOf(p.push("x\x1b[0my"))).toEqual([["x", "l1"], ["y", "l1"]]);
+  });
+  it("defines a preset: no key, no link event, and a presets event", () => {
+    const events = new AnsiParser({ links: all }).push(`${OPEN(`preset:danger?config=${C({ style: { color: "red" } })}`)}a`);
+    expect(events.filter((e) => e.kind === "presets")).toEqual([{ kind: "presets", presets: { danger: { style: { color: "red" } } } }]);
+    expect(linkOf(events)).toEqual([]);
+    expect(textsOf(events)).toEqual([["a", undefined]]);
+  });
+  it("ends an open link at a preset", () => {
+    expect(textsOf(new AnsiParser({ links: all }).push(`${OPEN("send:a")}a${OPEN("preset:p")}b`))).toEqual([["a", "l1"], ["b", undefined]]);
+  });
+  it("gives a link the preset it names, as defined before it", () => {
+    const events = new AnsiParser({ links: all }).push(
+      `${OPEN(`preset:p?config=${C({ style: { color: "red" } })}`)}${OPEN("send:a?preset=p")}x${END}`
+      + `${OPEN(`preset:p?config=${C({ style: { color: "blue" } })}`)}${OPEN("send:b?preset=p")}y${END}`,
+    );
+    expect(linkOf(events).map((e) => e.record?.config?.style?.color)).toEqual([{ r: 255, g: 0, b: 0 }, { r: 0, g: 0, b: 255 }]);
+  });
+  it("does not define a preset without the presets feature", () => {
+    const features = new Set<LinkFeature>(["OSC_HYPERLINKS", "OSC_HYPERLINKS_SEND"]);
+    const events = new AnsiParser({ links: features }).push(`${OPEN("preset:p")}a`);
+    expect(events.filter((e) => e.kind === "presets")).toEqual([]);
+    expect(textsOf(events)).toEqual([["a", "l1"]]);
+  });
+  describe("with links off", () => {
+    it("ends an open link at the switch and opens none", () => {
+      const p = new AnsiParser({ links: all });
+      p.push(`${OPEN("send:a")}a`);
+      p.setLinks(false);
+      const events = p.push(`b${END}${OPEN("send:x")}c`);
+      expect(textsOf(events)).toEqual([["b", undefined], ["c", undefined]]);
+      expect(linkOf(events)).toEqual([]);
+    });
+    it("ends a link open before the switch at the switch, and the next OPEN opens none", () => {
+      const p = new AnsiParser({ links: all });
+      p.push(`${OPEN("send:a")}a`);
+      p.setLinks(false);
+      expect(textsOf(p.push(`${OPEN("send:b")}b`))).toEqual([["b", undefined]]);
+    });
+    it("still defines a preset", () => {
+      const p = new AnsiParser({ links: all });
+      p.setLinks(false);
+      expect(p.push(OPEN(`preset:p?config=${C({ tooltip: "t" })}`)).filter((e) => e.kind === "presets")).toHaveLength(1);
+    });
+    it("does not skip keys: the next link after switching back gets the next number", () => {
+      const p = new AnsiParser({ links: all });
+      p.setLinks(false);
+      p.push(OPEN("send:x"));
+      p.setLinks(true);
+      expect(linkOf(p.push(OPEN("send:y"))).map((e) => e.key)).toEqual(["l1"]);
+    });
+  });
+  it("reads a 60,000-character address and abandons a 70,000-character one", () => {
+    expect(linkOf(new AnsiParser({ links: all }).push(`${OPEN(`send:${"x".repeat(60_000)}`)}a`))).toHaveLength(1);
+    const events = new AnsiParser({ links: all }).push(`${OPEN(`send:${"x".repeat(70_000)}`)}a`);
+    expect(linkOf(events)).toEqual([]);
+  });
+  it("reads a link whose parameters are not empty", () => {
+    const events = new AnsiParser({ links: all }).push(`${E}]8;id=7;send:look${E}\\a${END}`);
+    expect(linkOf(events)).toEqual([{ kind: "link", key: "l1", uri: "send:look", record: { action: { kind: "send", command: "look" } } }]);
+    expect(textsOf(events)).toEqual([["a", "l1"]]);
+  });
+  it("keeps everything after the parameters' ; as the address, ; included", () => {
+    const events = new AnsiParser({ links: all }).push(`${OPEN("send:get sword;wield sword")}a${END}`);
+    expect(linkOf(events)).toEqual([
+      { kind: "link", key: "l1", uri: "send:get sword;wield sword", record: { action: { kind: "send", command: "get sword;wield sword" } } },
+    ]);
+  });
+  describe("a broken OSC 8 ends the open link", () => {
+    const after = (broken: string): (string | undefined)[][] =>
+      textsOf(new AnsiParser({ links: all }).push(`${OPEN("send:a")}a${broken}b`));
+    it("abandoned at a line feed", () => {
+      expect(after(`${E}]8;;send:x\n`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
+    it("abandoned at its limit", () => {
+      const texts = after(`${E}]8;;send:${"x".repeat(MAX_OSC)}`);
+      expect(texts[0]).toEqual(["a", "l1"]);
+      expect(texts.slice(1).every(([, key]) => key === undefined)).toBe(true);
+    });
+    it("abandoned at an ESC not followed by \\", () => {
+      expect(after(`${E}]8;;send:x${E}[0m`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
+    it("abandoned with no ;", () => {
+      expect(after(`${E}]8\n`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
+    it("abandoned with its code written 08", () => {
+      expect(after(`${E}]08;;send:x\n`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
+    it("whole, with its code written 08", () => {
+      expect(after(`${E}]08;;${E}\\`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
+    it("but an abandoned OSC with another code leaves it open", () => {
+      expect(after(`${E}]80;;send:x\n`)).toEqual([["a", "l1"], ["b", "l1"]]);
+      expect(after(`${E}]18;x\n`)).toEqual([["a", "l1"], ["b", "l1"]]);
+    });
+    it("with only one ;", () => {
+      expect(after(`${E}]8;${E}\\`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
+    it("with no ;", () => {
+      expect(after(`${E}]8${E}\\`)).toEqual([["a", "l1"], ["b", undefined]]);
+    });
+    it("and a well-formed link after it opens and closes as usual", () => {
+      const events = new AnsiParser({ links: all }).push(`${OPEN("send:a")}a${E}]8;${E}\\b${OPEN("send:c")}c${END}d`);
+      expect(textsOf(events)).toEqual([["a", "l1"], ["b", undefined], ["c", "l2"], ["d", undefined]]);
+    });
+  });
+  it("ends the open link at RIS (ESC c)", () => {
+    expect(textsOf(new AnsiParser({ links: all }).push(`${OPEN("send:a")}a${E}cb`))).toEqual([["a", "l1"], ["b", undefined]]);
   });
 });

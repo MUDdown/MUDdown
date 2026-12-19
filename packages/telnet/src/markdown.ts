@@ -1,5 +1,5 @@
 import { MARK_NAMES } from "@muddown/shared";
-import type { MessageMark, StyleRange, TableHints, TextRun } from "@muddown/shared";
+import type { LinkPresets, LinkTable, MessageMark, StyleRange, TableHints, TextRun } from "@muddown/shared";
 import { MARKDOWN_OSC, MAX_MARKDOWN_NAMES, MAX_MARKDOWN_OSC_DATA, MAX_WAITING } from "./constants.js";
 import type { LineEvent } from "./lines.js";
 
@@ -84,9 +84,9 @@ export function parseMarkdownSequence(data: string): MarkdownSequence | null {
 }
 
 export type TrackerEvent =
-  | LineEvent
+  | Exclude<LineEvent, { kind: "presets" }>
   | { kind: "markdown-open"; message: number; name?: string; mark?: MessageMark; table?: TableHints }
-  | { kind: "markdown-line"; message: number; text: string; ranges: StyleRange[] }
+  | { kind: "markdown-line"; message: number; text: string; ranges: StyleRange[]; links?: LinkTable; presets?: LinkPresets }
   | { kind: "markdown-close"; message: number }
   | { kind: "markdown-change"; message: number; mark?: MessageMark | "none"; check?: number; uncheck?: number };
 
@@ -106,6 +106,8 @@ export class MarkdownTracker {
   private readonly names = new Map<string, number>();
   /** On and off sequences that arrived in the middle of the unfinished line. */
   private waiting: Switch[] = [];
+  /** The link presets in force: the last table a presets event brought. */
+  private presets: LinkPresets | undefined = undefined;
 
   constructor(options: { enabled: boolean }) {
     this.enabled = options.enabled;
@@ -125,8 +127,10 @@ export class MarkdownTracker {
           this.switch(seq, out);
         } else if (this.waiting.length < MAX_WAITING) this.waiting.push(seq);
         else this.waiting[this.waiting.length - 1] = seq;
+      } else if (e.kind === "presets") {
+        this.presets = e.presets;
       } else if (e.kind === "line") {
-        out.push(this.message === undefined ? e : markdownLine(this.message, e.runs));
+        out.push(this.message === undefined ? e : markdownLine(this.message, e, this.presets));
         out.push(...this.lineEnded());
       } else out.push(e);
     }
@@ -184,12 +188,15 @@ export class MarkdownTracker {
   }
 }
 
-function markdownLine(message: number, runs: TextRun[]): TrackerEvent {
+function markdownLine(message: number, line: { runs: TextRun[]; links?: LinkTable }, presets: LinkPresets | undefined): TrackerEvent {
   const ranges: StyleRange[] = [];
   let text = "";
-  for (const run of runs) {
+  for (const run of line.runs) {
     if (run.style) ranges.push({ start: text.length, length: run.text.length, style: run.style });
     text += run.text;
   }
-  return { kind: "markdown-line", message, text, ranges };
+  const event: Extract<TrackerEvent, { kind: "markdown-line" }> = { kind: "markdown-line", message, text, ranges };
+  if (line.links) event.links = line.links;
+  if (presets) event.presets = presets;
+  return event;
 }

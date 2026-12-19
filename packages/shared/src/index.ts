@@ -115,7 +115,7 @@ export interface ServerMessage {
   muddown: string;
   meta?: {
     inventoryState?: WireInventoryState; commandId?: string; commandDone?: true; ready?: true;
-    styles?: StyleRange[][];   // for each line of muddown, ranges that carry colour or an OSC 8 address
+    styles?: StyleRange[][];   // for each line of muddown, ranges that carry colour or an OSC 8 link key
     mark?: MessageMark;
     table?: TableHints;
     continues?: string;        // id of the first envelope of the message this one carries on
@@ -360,7 +360,7 @@ export interface TextStyle {
   fg?: Color; bg?: Color;
   bold?: true; faint?: true; italic?: true; underline?: true;
   strike?: true; overline?: true; inverse?: true;
-  link?: string;   // address of an OSC 8 hyperlink covering the text. Recorded; never drawn or activated.
+  link?: string;   // key of the OSC 8 hyperlink covering the text ("l1", "l2", … for each parser); its record, if it has one, is in the LinkTable of the line
 }
 
 export interface TextRun { text: string; style?: TextStyle }

@@ -1,4 +1,4 @@
-import type { Color, TextRun, TextStyle } from "@muddown/shared";
+import type { Color, LinkPresets, LinkRecord, LinkTable, TextRun, TextStyle } from "@muddown/shared";
 import type { AnsiEvent } from "./ansi.js";
 
 export const MAX_LINE = 8192;
@@ -8,9 +8,11 @@ export const MAX_LINE = 8192;
  * on a `line` it means this line completes the prompt already shown.
  */
 export type LineEvent =
-  | { kind: "line"; runs: TextRun[]; replaces: boolean }
-  | { kind: "prompt"; runs: TextRun[]; replaces: boolean }
+  | { kind: "line"; runs: TextRun[]; replaces: boolean; links?: LinkTable }
+  | { kind: "prompt"; runs: TextRun[]; replaces: boolean; links?: LinkTable }
   | { kind: "bell" }
+  | { kind: "link"; key: string; uri: string; record: LinkRecord | null }
+  | { kind: "presets"; presets: LinkPresets }
   | { kind: "osc"; code: number; data: string; lineStart: boolean }; // lineStart: no character has arrived since the line began or the last prompt mark
 
 function colorEqual(a: Color | undefined, b: Color | undefined): boolean {
@@ -58,6 +60,14 @@ export class LineAssembler {
   private shown = false;
   /** A prompt mark came after the last character. */
   private marked = false;
+  /** Records by key for the unfinished line: the links opened on it, and `opened` carried over from earlier lines. */
+  private records = new Map<string, LinkRecord>();
+  /**
+   * The record of the last link opened, which may still be open at the end of a line, so a link that spans lines
+   * keeps its record. A link with no record clears it. It is kept after that link closes, which is harmless: only
+   * keys that a run of the line holds reach its table.
+   */
+  private opened: { key: string; record: LinkRecord } | undefined = undefined;
 
   /**
    * `keepTabs` is true while the unfinished line is Markdown: a tab stays a `\t` for the
@@ -82,6 +92,14 @@ export class LineAssembler {
           break;
         case "bell":
           out.push({ kind: "bell" });
+          break;
+        case "link":
+          this.opened = e.record ? { key: e.key, record: e.record } : undefined;
+          if (e.record) this.records.set(e.key, e.record);
+          out.push(e);
+          break;
+        case "presets":
+          out.push(e);
           break;
         case "osc":
           out.push({ kind: "osc", code: e.code, data: e.data, lineStart: this.length === 0 || this.marked });
@@ -128,7 +146,18 @@ export class LineAssembler {
       column += text.length;
       return r.style ? { text, style: r.style } : { text };
     });
-    return { kind, runs, replaces: this.shown };
+    const links = this.linkTable();
+    return links ? { kind, runs, replaces: this.shown, links } : { kind, runs, replaces: this.shown };
+  }
+
+  private linkTable(): LinkTable | undefined {
+    let table: LinkTable | undefined;
+    for (const r of this.runs) {
+      const key = r.style?.link;
+      const record = key === undefined ? undefined : this.records.get(key);
+      if (key !== undefined && record) (table ??= {})[key] = record;
+    }
+    return table;
   }
 
   private clear(): void {
@@ -137,6 +166,7 @@ export class LineAssembler {
     this.changed = false;
     this.shown = false;
     this.marked = false;
+    this.records = new Map(this.opened ? [[this.opened.key, this.opened.record]] : []);
   }
 
   private append(text: string, style: TextStyle | undefined, out: LineEvent[]): void {
