@@ -7,12 +7,15 @@ import { WS_CLOSE_QUIT } from "@muddown/shared";
 import { HarnessError } from "./launcher.js";
 import { connectSession } from "./session.js";
 import { startRelay } from "./relay.js";
+import { startTelnetStub } from "./telnet-stub.js";
+import { linksDemoScript } from "./telnet-scripts.js";
 import { startServer } from "./test-server.js";
 
 const USAGE = `Usage:
   muddown-harness serve [--seed <n>] [--world <dir>] [--auth]
   muddown-harness play --url <wsUrl> <command>...
   muddown-harness relay --target <host:port> [--port <n>]
+  muddown-harness stub --script links
 `;
 
 async function serve(args: string[]): Promise<number> {
@@ -151,6 +154,41 @@ async function relay(args: string[]): Promise<number> {
   }
 }
 
+async function stub(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: { script: { type: "string" } },
+    allowPositionals: false,
+  });
+  if (values.script !== "links") throw new UsageError('stub needs --script links');
+  let onSignal: () => void = () => {};
+  const signalled = new Promise<void>((resolve) => {
+    onSignal = resolve;
+  });
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  try {
+    const running = await startTelnetStub({ script: linksDemoScript() });
+    console.log(JSON.stringify({ wsUrl: running.url }));
+    // A failed expect stops the script, which leaves the page blank; say why as soon as it happens.
+    let told = 0;
+    const tell = (): void => {
+      const problems = running.problems();
+      for (const problem of problems.slice(told)) console.error(problem);
+      told = problems.length;
+    };
+    const watch = setInterval(tell, 250);
+    await signalled;
+    clearInterval(watch);
+    tell();
+    await running.stop();
+    return 0;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+  }
+}
+
 function isParseArgsError(err: unknown): err is Error {
   return (
     err instanceof Error && "code" in err && typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS")
@@ -163,6 +201,7 @@ export async function main(argv: string[]): Promise<number> {
     if (subcommand === "serve") return await serve(rest);
     if (subcommand === "play") return await play(rest);
     if (subcommand === "relay") return await relay(rest);
+    if (subcommand === "stub") return await stub(rest);
     throw new UsageError(subcommand ? `unknown subcommand "${subcommand}"` : "missing subcommand");
   } catch (err) {
     if (err instanceof UsageError || isParseArgsError(err)) {
