@@ -23,7 +23,7 @@
   "dependencies": {
     "@muddown/client": "*",
     "@muddown/shared": "*",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2",

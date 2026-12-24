@@ -17,12 +17,12 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.120",
+    "@ai-sdk/anthropic": "^4.0.126",
     "@muddown/parser": "*",
     "@muddown/shared": "*",
-    "ai": "^7.1.5",
+    "ai": "^7.1.16",
     "better-sqlite3": "^13.2.0",
-    "ws": "^8.23.2",
+    "ws": "^8.23.4",
     "zod": "^4.3.6"
   },
   "devDependencies": {
