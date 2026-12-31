@@ -24,13 +24,13 @@
     "@muddown/client": "*",
     "@muddown/parser": "*",
     "@muddown/shared": "*",
-    "discord.js": "^14.16.3",
-    "ws": "^8.23.2"
+    "discord.js": "^14.29.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/ws": "^8.18.2",
-    "rimraf": "^6.1.5",
+    "rimraf": "^6.1.6",
     "tsx": "^4.23.16",
     "vitest": "^5.1.2"
   },
